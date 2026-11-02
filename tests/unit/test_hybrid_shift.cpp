@@ -1,11 +1,10 @@
 // test_hybrid_shift.cpp - a hybrid in D shifts by itself and the manual-mode key works on it (owner 2026-10-18, the engine
 // never shifts into 2nd). Findings:
 //  * hybrid + DUAL-CLUTCH box (hyper_7dct): D shifts through the gears on the box's own schedule; Y / up / down / Y work.
-//  * hybrid + MANUAL box (hyper_7mt, ManualTcu): D never leaves 1st. The physics hybrid supervisor (external/physics_sim
-//    core/src/drivetrain/powertrain.cpp, Powertrain::pre_solve_components, the non-automatic branch of the gear_request
-//    override: gear_request = box at position 0 ? 1 : none) asks for gear 1 whenever the box is at position 0, which it
-//    passes through in EVERY shift, so each upshift the auto-shift starts is reverted to 1st. Not fixable from the game; the
-//    case is [!mayfail] until physics_sim changes.
+//  * hybrid + MANUAL box (hyper_7mt, ManualTcu): the physics hybrid supervisor used to revert every upshift to 1st (gear_request =
+//    box at position 0 ? 1 : none); fixed in physics_sim af2bdb8 (pinned here) and covered there by tests/unit/test_hybrid_shift.cpp
+//    "Hybrid on a manual gearbox ..." (driver presses with auto-shift on/off, and leaving 1st by itself at full pedal). The former
+//    [!mayfail] racing_game case only repeated that on car_hyper's hybrid_battery conversion and was removed.
 // rg_unit_tests "[hybrid_shift]"
 #include "rg/dashboard_info.h"
 #include "rg/driver_actions.h"
@@ -198,15 +197,6 @@ TEST_CASE("hybrid + dual-clutch box: D shifts through the gears by itself", "[hy
         CHECK(g >= prev); // no 1 -> 2 -> 1 hunting in a WOT pull
         prev = g;
     }
-}
-
-TEST_CASE("hybrid + manual ManualTcu box: D shifts 1 -> 2 -> 3 on the schedule", "[hybrid_shift][powertrain_swap][!mayfail]") {
-    // Physics defect (see the file header): Powertrain::pre_solve_components reverts every upshift to 1st.
-    Fx f;
-    Rig r(f, "car_hyper", "", "t_hs_mt");
-    const Pull p = wot_pull(r, 6.0);
-    INFO("max gear " << p.max_gear << " max rpm " << p.max_rpm);
-    CHECK(p.max_gear >= 3);
 }
 
 TEST_CASE("hybrid + dual-clutch box: Y enters manual mode, up/up/down change gears, Y returns to D", "[hybrid_shift][driver_actions][long]") {
