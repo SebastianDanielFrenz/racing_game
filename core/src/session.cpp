@@ -13,6 +13,7 @@
 #include "g2m/phys/resident_heights.h"
 #include "g2m/layer/osm_roads.h"
 #include "g2m/ps_bridge/g2m_terrain_source.h"
+#include "rg/road_tiers.h"
 #include "g2m/world/surface_id_table.h"
 
 #include "ps/backend/shape_desc.h"
@@ -480,8 +481,19 @@ ps::Pose Session::setup_terrain(const TerrainModeConfig& tm_in) {
             const ps::SurfaceId paved = resolve_grip_surface(*surface_table_, "paved", phys.road_surfaces.paved);
             const ps::SurfaceId unpaved = resolve_grip_surface(*surface_table_, "unpaved", phys.road_surfaces.unpaved);
             const ps::SurfaceId off_road = resolve_grip_surface(*surface_table_, "off_road", phys.road_surfaces.off_road);
-            const g2m::RoadValueLut lut = g2m::RoadValueLut::by_land_class(
-                off_road, {{g2m::LandClass::PavedRoad, paved}, {g2m::LandClass::UnpavedRoad, unpaved}});
+            // Road clearing tiers (rg/road_tiers.h, WorldTerrain::road_tiers): a paved road resolves to the physics
+            // surface class of its tier (road_t1 .. road_t6, the segments carry RoadSegment::tier), a missing class
+            // throws. Without tiers the single paved id as before. Class mode (above) has no tier channel; the world
+            // config loader refuses tiers there.
+            g2m::RoadValueLut lut;
+            const std::shared_ptr<const RoadTiersConfig> tiers = tm.world_terrain ? tm.world_terrain->road_tiers() : nullptr;
+            if (tiers) {
+                road_tier_ids_ = resolve_road_tier_surfaces(*surface_table_, *tiers);
+                lut = make_road_tier_lut(*road_tier_ids_, off_road, unpaved);
+            } else {
+                lut = g2m::RoadValueLut::by_land_class(
+                    off_road, {{g2m::LandClass::PavedRoad, paved}, {g2m::LandClass::UnpavedRoad, unpaved}});
+            }
             terrain_ = std::make_unique<Terrain>(tm, g2m::ps_bridge::RoadSurfaceConfig{lut, off_road});
         }
     } else {
@@ -2230,6 +2242,8 @@ WeatherSnapshot Session::capture_weather() const {
     w.cloud_cover = e->cloud_cover;
     w.rh = e->rh;
     w.lightning_per_min = e->lightning_per_min;
+    // Road clearing tiers: the snow pack of each tier's own physics class (what the road shader shows per ribbon).
+    if (road_tier_ids_) w.road_tier_snow_mm = road_tier_snow_mm(e, *road_tier_ids_);
     if (have_vehicle_ && world_->vehicle_wheel_count(vehicle_id_) > 0) {
         const ps::SurfaceId id = world_->wheel_telemetry(vehicle_id_, 0).surface;
         if (id != ps::kInvalidSurfaceId && e->has_surfaces && static_cast<std::int32_t>(id) < e->surface_count) {

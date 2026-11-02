@@ -42,6 +42,30 @@ rg_snow={
 "type": "float",
 "value": 0.0
 }
+rg_snow_t1={
+"type": "float",
+"value": 0.0
+}
+rg_snow_t2={
+"type": "float",
+"value": 0.0
+}
+rg_snow_t3={
+"type": "float",
+"value": 0.0
+}
+rg_snow_t4={
+"type": "float",
+"value": 0.0
+}
+rg_snow_t5={
+"type": "float",
+"value": 0.0
+}
+rg_snow_t6={
+"type": "float",
+"value": 0.0
+}
 
 [xr]
 

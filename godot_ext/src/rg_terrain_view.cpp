@@ -275,9 +275,15 @@ godot::Dictionary RgTerrainView::get_road_visual_tile(int x,int y,double lift,do
     const auto& mesh=paint.mesh;
     out["native_paint_complete"]=paint.complete;out["paint_triangles"]=static_cast<int64_t>(paint.paint_triangles);
     godot::PackedVector3Array points,normals;godot::PackedVector2Array uv,uv2;godot::PackedColorArray colours;godot::PackedInt32Array indices;
+    // Road clearing tier -> ARRAY_CUSTOM0 (one float per vertex, game/scripts/road_stream.gd declares the format). Every
+    // other per-vertex channel is taken: COLOR is 4 x 8 bit (lanes, forward lanes, the flag bytes), UV/UV2 are (u, v) and
+    // (width, fade), NORMAL is a constant up vector the shader reads as geometry. Encoded tier + 1, so a surface built
+    // without the array (a debug script) reads 0 = no tier, the same as RoadRibbonVertex::road_tier 255 (g2m::kNoRoadTier).
+    godot::PackedFloat32Array tiers;
+    for(const auto& v:mesh.vertices){tiers.append(v.road_tier>=0.f&&v.road_tier<6.f?v.road_tier+1.f:0.f);}
     for(const auto& v:mesh.vertices){points.append({-v.y,v.z+static_cast<float>(lift),-v.x});normals.append({0,1,0});uv.append({v.u,v.v});uv2.append({v.width,v.fade});const int flags=static_cast<int>(v.flags)|(v.verge>.5f?256:0);colours.append({v.lanes/32,v.forward/32,static_cast<float>(flags&255)/255,static_cast<float>(flags>>8)/255});}
     for(auto i:mesh.indices)indices.append(i);
-    out["vertices"]=points;out["normals"]=normals;out["uv"]=uv;out["uv2"]=uv2;out["colours"]=colours;out["indices"]=indices;
+    out["vertices"]=points;out["normals"]=normals;out["uv"]=uv;out["uv2"]=uv2;out["colours"]=colours;out["indices"]=indices;out["tiers"]=tiers;
     out["origin_session"]=godot::Vector3(static_cast<double>(x)*1024-terrain_->frame().e0_m(),static_cast<double>(y)*1024-terrain_->frame().n0_m(),0);return out;
 }
 

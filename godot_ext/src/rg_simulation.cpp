@@ -7,6 +7,7 @@
 #include "rg/regen_info.h"
 #include "rg/dashboard_info.h"
 #include "rg/nitrous_info.h"
+#include "rg/road_tiers.h"
 #include "rg/engine_thermal_info.h"
 
 #include "g2m/phys/height_tile_loader.h"
@@ -766,9 +767,13 @@ godot::String RgSimulation::load_wet_look(const godot::String& path) {
 
 godot::Dictionary RgSimulation::get_wet_look(double dt_s) {
     double water = 0.0, precip = 0.0, temp = 15.0, snow = 0.0;
+    std::array<double, rg::kRoadTierCount> tier_snow_mm{};
     if (session_) {
         const rg::WeatherSnapshot& w = frame_snapshot().weather;
-        if (w.installed) { water = w.wheel_water_mm; precip = w.precip_mm_h; temp = w.air_temp_c; snow = w.wheel_snow_mm; }
+        if (w.installed) {
+            water = w.wheel_water_mm; precip = w.precip_mm_h; temp = w.air_temp_c; snow = w.wheel_snow_mm;
+            tier_snow_mm = w.road_tier_snow_mm;
+        }
     }
     const rg::WetLook& v = wet_look_.update(water, precip, temp, dt_s, snow);
     godot::Dictionary d;
@@ -777,6 +782,12 @@ godot::Dictionary RgSimulation::get_wet_look(double dt_s) {
     d["drops"] = v.drops;
     d["flakes"] = v.flakes;
     d["snow"] = v.snow;
+    // Road clearing tiers: snow_cover() (the same 0..1 normalisation as "snow") of the physics classes road_t1 .. road_t6,
+    // the values of the shader globals rg_snow_t1 .. rg_snow_t6 (SurfaceMaterials.set_tier_snow). Six zeros without tiers.
+    const auto tier_cover = rg::road_tier_snow_cover(tier_snow_mm, wet_look_.config());
+    godot::PackedFloat32Array tiers;
+    for (const double c : tier_cover) tiers.append(static_cast<float>(c));
+    d["tier_snow"] = tiers;
     return d;
 }
 

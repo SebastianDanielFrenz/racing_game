@@ -60,10 +60,14 @@ std::optional<WetLookConfig> load_wet_look_config(const std::string& path, std::
     return c;
 }
 
+double snow_cover(double snow_mm, const WetLookConfig& cfg) {
+    return std::isfinite(snow_mm) ? clamp01(snow_mm / cfg.snow_full_mm) : 0.0;
+}
+
 WetLook wet_look_target(double water_mm, double precip_mm_h, double air_temp_c, const WetLookConfig& cfg,
                         double snow_mm) {
     WetLook w;
-    w.snow = std::isfinite(snow_mm) ? clamp01(snow_mm / cfg.snow_full_mm) : 0.0;
+    w.snow = snow_cover(snow_mm, cfg);
     const double water = std::isfinite(water_mm) ? std::max(water_mm, 0.0) : 0.0;
     const double precip = std::isfinite(precip_mm_h) ? std::max(precip_mm_h, 0.0) : 0.0;
     w.wetness = clamp01(water / cfg.wet_full_mm);

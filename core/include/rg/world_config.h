@@ -82,6 +82,9 @@ struct WorldConfig {
         std::string paved = "asphalt";
         std::string unpaved = "dirt";
         std::string off_road = "grass";
+        // Road clearing tiers (rg/road_tiers.h): the resolved path of an rg.road_tiers/1 file, empty = no tiers (default).
+        // Needs road mode (render_classes "osm"); the loader refuses it with class-mode grip.
+        std::string tiers;
     };
 
     struct PhysicsTerrainConfig {

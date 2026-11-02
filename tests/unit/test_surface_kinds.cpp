@@ -34,7 +34,9 @@ TEST_CASE("surface table: the game's surfaces.json loads with every O-2 entry", 
         INFO("surface " << name);
         CHECK(table.id_for(name) != ps::kInvalidSurfaceId);
     }
-    CHECK(table.size() == 13);
+    // The six road clearing tiers (road_t1 .. road_t6, rg/road_tiers.h) are asphalt copies on top of the 13 above.
+    for (int t = 1; t <= 6; ++t) CHECK(table.id_for("road_t" + std::to_string(t)) != ps::kInvalidSurfaceId);
+    CHECK(table.size() == 19);
     // Ids are alphabetical: names() is sorted.
     const auto& names = table.names();
     CHECK(std::is_sorted(names.begin(), names.end()));

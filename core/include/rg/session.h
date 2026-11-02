@@ -30,6 +30,7 @@
 //    g2m::phys::PhysicsTerrainStreamer fills from TerrainModeConfig::fetch,
 //    and every tick attempt passes the clock-freeze gate first (try_step()).
 #pragma once
+#include <array>
 #include <set>
 #include <tuple>
 
@@ -243,6 +244,9 @@ struct WeatherSnapshot {
     std::string wheel_surface;
     double wheel_water_mm = 0, wheel_snow_mm = 0, wheel_ice_mm = 0, wheel_condition_factor = 1;
     double wheel_snow_depth_mm = 0; // snow_mm (water equivalent) over the pack's density
+    // Road clearing tiers (rg/road_tiers.h): the snow pack (mm water equivalent) of the physics classes road_t1 .. road_t6,
+    // zeros unless the session runs road mode with physics.road_surfaces.tiers. The road shader's per-tier snow.
+    std::array<double, 6> road_tier_snow_mm{};
     int wheel_condition = 0;        // 0 dry, 1 damp, 2 wet, 3 snow
 };
 
@@ -907,6 +911,7 @@ private:
     SessionConfig config_;
     EnvironmentSample environment_sample_;
     bool weather_installed_ = false;
+    std::optional<std::array<ps::SurfaceId, 6>> road_tier_ids_; // set by setup_terrain when road tiers are on
     int weather_day_ = -1;
     struct WeatherRequests {
         std::optional<std::pair<ps::environment::WeatherPresetDesc, double>> preset;

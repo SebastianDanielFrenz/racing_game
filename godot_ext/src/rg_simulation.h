@@ -331,8 +331,9 @@ public:
     //  wheel_water_mm, wheel_snow_mm, wheel_ice_mm, wheel_condition_factor}; {} without a Session.
     godot::Dictionary get_weather_state() const;
     // Wet look (rg/wet_look.h): load_wet_look(data/world/wet_look.json) -> "" or the loader error; get_wet_look(dt)
-    // advances the smoothing filter on the current weather snapshot -> {wetness, puddles, drops, flakes} (all 0 with no
-    // Session or no physics weather).
+    // advances the smoothing filter on the current weather snapshot -> {wetness, puddles, drops, flakes, snow, tier_snow}
+    // (all 0 with no Session or no physics weather); tier_snow = PackedFloat32Array(6): the 0..1 snow cover of the road
+    // clearing tiers T1..T6 (rg/road_tiers.h), unsmoothed (it is the physics value), zeros without road tiers.
     godot::String load_wet_look(const godot::String& path);
     godot::Dictionary get_wet_look(double dt_s);
     void configure_traffic(double density,double radius,double minimum,double grip,int maximum);

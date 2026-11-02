@@ -53,6 +53,14 @@ static func set_wet(wetness: float, puddles: float, snow: float = 0.0) -> void:
 	RenderingServer.global_shader_parameter_set("rg_puddles", clampf(puddles, 0.0, 1.0))
 	RenderingServer.global_shader_parameter_set("rg_snow", clampf(snow, 0.0, 1.0))
 
+# Road clearing tiers (core rg/road_tiers.h): the snow cover 0..1 of the physics classes road_t1 .. road_t6 (the "tier_snow"
+# array of RgSimulation.get_wet_look), one shader global per tier (rg_snow_t1 .. rg_snow_t6, read by shaders/road.gdshader
+# for a ribbon of that tier; ribbons without a tier keep rg_snow). Fewer than six values leave the rest at 0.
+const TIER_SNOW_GLOBALS := ["rg_snow_t1", "rg_snow_t2", "rg_snow_t3", "rg_snow_t4", "rg_snow_t5", "rg_snow_t6"]
+static func set_tier_snow(values: PackedFloat32Array) -> void:
+	for i in TIER_SNOW_GLOBALS.size():
+		RenderingServer.global_shader_parameter_set(TIER_SNOW_GLOBALS[i], clampf(values[i] if i < values.size() else 0.0, 0.0, 1.0))
+
 func layer(id: String) -> int:
 	return int(_layer_index.get(id, 0))
 

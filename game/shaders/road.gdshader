@@ -7,6 +7,14 @@ global uniform int rg_surface_detail;   // 0 off (the old procedural colours), 1
 global uniform float rg_wetness;
 global uniform float rg_puddles;
 global uniform float rg_snow;
+// Road clearing tiers (core rg/road_tiers.h): the snow cover (same 0..1 as rg_snow) of the physics classes road_t1 .. road_t6,
+// so a motorway ribbon (tier T1, ploughed first) and a residential one (T6, last) show the snow of their own class.
+global uniform float rg_snow_t1;
+global uniform float rg_snow_t2;
+global uniform float rg_snow_t3;
+global uniform float rg_snow_t4;
+global uniform float rg_snow_t5;
+global uniform float rg_snow_t6;
 uniform sampler2DArray surface_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray surface_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float layer_tile_m[8];
@@ -41,7 +49,11 @@ uniform float puddle_spread = 0.1;
 uniform float depth_pull_per_m = 0.002;
 uniform float depth_pull_near_m = 0.0;
 uniform float depth_pull_max_m = 12.0;
+// The ribbon's clearing tier, tier + 1 (0 = none: no tier map in the config, or a piece of no tier), from the mesh's
+// ARRAY_CUSTOM0 (game/scripts/road_stream.gd; the vertex channels COLOR/UV/UV2/NORMAL are all taken). Flat: one value per ribbon piece.
+varying flat float v_tier;
 void vertex() {
+	v_tier = CUSTOM0.x;
 	// VERTEX is MODEL space here (no skip_vertex_transform): measure the distance
 	// in view space, pull along the view ray there and bring the offset back to
 	// model space (a pull taken in model space would move the ribbon toward the
@@ -55,6 +67,16 @@ void vertex() {
 float stripe(float distance_m, float width_m) {
 	float aa = max(fwidth(distance_m),0.008);
 	return 1.0-smoothstep(width_m*0.5-aa,width_m*0.5+aa,abs(distance_m));
+}
+// The snow cover that applies to a ribbon of tier index `t` (tier + 1, 0 = none): its own class's global, rg_snow without a tier.
+float snow_for_tier(int t) {
+	if (t == 1) { return rg_snow_t1; }
+	if (t == 2) { return rg_snow_t2; }
+	if (t == 3) { return rg_snow_t3; }
+	if (t == 4) { return rg_snow_t4; }
+	if (t == 5) { return rg_snow_t5; }
+	if (t == 6) { return rg_snow_t6; }
+	return rg_snow;
 }
 void fragment() {
 	float width = UV2.x;
@@ -187,14 +209,16 @@ void fragment() {
 	rough = mix(mix(rough,0.6,paint),wet_roughness,wet);
 	ROUGHNESS = mix(rough,puddle_roughness,puddle);
 	SPECULAR = rg_surface_detail > 0 ? mix(0.25,wet_specular,max(wet,puddle)) : 0.0;
-	// Snow lying (rg_snow): patchy first, more towards the edges, white over the markings at rg_snow 1.
-	if (rg_snow > 0.0) {
-		float cover = rg_snow;
+	// Snow lying (the ribbon tier's own global, rg_snow without a tier): patchy first, more towards the edges, white over the
+	// markings at 1.
+	float snow = snow_for_tier(int(round(v_tier)));
+	if (snow > 0.0) {
+		float cover = snow;
 		if (rg_surface_detail > 1) {
 			float sn = texture(surface_albedo,vec3(vec2(UV.x,UV.y)/puddle_tile_m+vec2(0.11,0.53),float(layer_macro)),3.0).r;
 			float side = smoothstep(0.3,0.9,abs(lateral)/max(half_width,0.5));
-			float st = layer_mean[layer_macro].r+puddle_spread*(2.4*rg_snow*(0.7+0.6*side)-1.0);
-			cover = max(smoothstep(st+0.03,st-0.03,sn),smoothstep(0.8,1.0,rg_snow));
+			float st = layer_mean[layer_macro].r+puddle_spread*(2.4*snow*(0.7+0.6*side)-1.0);
+			cover = max(smoothstep(st+0.03,st-0.03,sn),smoothstep(0.8,1.0,snow));
 		}
 		ALBEDO = mix(ALBEDO,vec3(0.86,0.88,0.92),cover);
 		ROUGHNESS = mix(ROUGHNESS,0.8,cover);
