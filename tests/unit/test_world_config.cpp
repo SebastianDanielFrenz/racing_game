@@ -926,18 +926,30 @@ TEST_CASE("load_world_config: road_surfaces.tiers is resolved, absent means no t
     CHECK(fs::path(cfg->physics.road_surfaces.tiers) == fs::path(abs).lexically_normal());
 }
 
-TEST_CASE("load_world_config: road_surfaces.tiers needs road mode (osm) and enabled road surfaces", "[world_config][road_tiers]") {
+TEST_CASE("load_world_config: road_surfaces.tiers needs osm or none (not served) and enabled road surfaces", "[world_config][road_tiers]") {
     ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
     const std::string abs = (fs::temp_directory_path() / "road_tiers_test.json").string();
-    for (const char* mode : {"none", "served"}) {
+    // "osm" (road mode) and "none" (route-stamped class tiles, the shipped mode) carry a tier channel, "served" does not.
+    for (const char* mode : {"osm", "none"}) {
         json j = valid_world_config_json();
         j["render_classes"] = mode;
         j["physics"] = {{"road_surfaces", {{"enabled", true}, {"tiers", abs}}}};
         TempFile file = TempFile::from_json(j);
         std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        INFO(mode << ": " << err);
+        REQUIRE(cfg.has_value());
+        CHECK(fs::path(cfg->physics.road_surfaces.tiers) == fs::path(abs).lexically_normal());
+    }
+    {
+        json j = valid_world_config_json();
+        j["render_classes"] = "served";
+        j["physics"] = {{"road_surfaces", {{"enabled", true}, {"tiers", abs}}}};
+        TempFile file = TempFile::from_json(j);
+        std::string err;
         CHECK_FALSE(rg::load_world_config(file.path(), &err).has_value());
         CHECK(err.find("tier") != std::string::npos);
-        CHECK(err.find("osm") != std::string::npos);
+        CHECK(err.find("served") != std::string::npos);
     }
     {
         json j = valid_world_config_json();

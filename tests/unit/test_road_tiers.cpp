@@ -13,17 +13,29 @@
 //       physics steps the same grid): snow falls, the motorway pack (road_t1) is ploughed after 3 env hours while the
 //       residential pack (road_t6) still lies and is ploughed only after 12 env hours; every tier at its own time; the
 //       six shader values follow
+//  RT7  every shipped world config (render_classes "none") sets physics.road_surfaces.tiers to the shipped file
+//  RT8  class mode (the shipped path): ribbon vertex tier -> stamp_route_surface_classes (TerrainClassTile::road_tier) ->
+//       the class SurfaceIdTable with the tier ids: a motorway carriageway node is road_t1, a residential one road_t6,
+//       an unpaved strip keeps the unpaved id, empty land the off-road id; the resolved class of every stamped node is
+//       the class the per-tier snow value of THAT tier reads (grip and the road shader's snow agree)
 //
 // RECORDED SABOTAGES (performed by hand, reverted, 2026-11-03):
 //  S1 data/world/road_tiers.json: tier of the primary rule 2 -> 0                                 -> RT1, RT3 fail
 //  S2 road_tiers.cpp resolve_road_tier_surfaces: ids of tier 0 and 1 swapped                      -> RT3, RT4, RT6 fail
 //  S3 road_tiers.cpp road_tier_snow_mm: every tier reads ids[0] (the per-tier selection removed)  -> RT5, RT6 fail
 //  S4 road_tiers.cpp make_road_tier_lut: LUT built with tier 0 everywhere (by_tier given 1 value) -> RT3 fails
+//  S5 road_tiers.cpp apply_road_tiers_to_class_table: ids of tier 0 and 5 swapped                 -> RT8 fails
+//  S6 route_surface_mesh.cpp stamp_route_surface_classes: road_tier not written                   -> RT8 fails
 #include "rg/road_tiers.h"
+#include "rg/route_surface_mesh.h"
 #include "rg/wet_look.h"
+#include "rg/world_config.h"
 
 #include "g2m/core/geo/utm.h"
+#include "g2m/core/tile_key.h"
 #include "g2m/layer/osm_roads.h"
+#include "g2m/layer/terrain_class.h"
+#include "g2m/world/road_ribbons.h"
 #include "ps/environment/surface_condition.h"
 #include "ps/environment/surface_conditions_io.h"
 
@@ -328,5 +340,121 @@ TEST_CASE("road tiers: the motorway pack is ploughed after 3 env hours, the resi
             CHECK(cover[5] == 1.0);
         }
         if (t == 5) CHECK(cover[5] < 0.5);
+    }
+}
+
+TEST_CASE("road tiers: every shipped world config enables the tiers in class mode", "[road_tiers][world_config]") {
+    for (const char* name : {"world_config.json", "world_config_rhein_main_corridor.json", "world_config_rhein_main_hessen.json",
+                              "world_config_rhein_main_hessen_rail.json"}) {
+        INFO(name);
+        std::string err;
+        const auto cfg = rg::load_world_config(kRoot + "/data/world/" + name, &err);
+        INFO(err);
+        REQUIRE(cfg);
+        CHECK(cfg->render_classes_none);
+        CHECK(cfg->physics.road_surfaces.enabled);
+        CHECK(std::filesystem::path(cfg->physics.road_surfaces.tiers) ==
+              std::filesystem::path(kRoot + "/data/world/road_tiers.json").lexically_normal());
+        std::string tiers_err;
+        CHECK(rg::load_road_tiers_config(cfg->physics.road_surfaces.tiers, &tiers_err));
+    }
+}
+
+namespace {
+
+// One flat rectangle of the route mesh: tile-local metres, 4 vertices, 2 triangles. `tier` as the ribbon builder stores it.
+void add_strip(g2m::world::RoadRibbonTile& mesh, float x0, float x1, float y0, float y1, float tier, float flags, float surface) {
+    const auto first = static_cast<std::int32_t>(mesh.vertices.size());
+    const float xs[4] = {x0, x1, x0, x1}, ys[4] = {y0, y0, y1, y1};
+    for (int i = 0; i < 4; ++i) {
+        g2m::world::RoadRibbonVertex v{};
+        v.x = xs[i]; v.y = ys[i]; v.z = 100.0f; v.width = 4.0f; v.fade = 1.0f; v.lanes = surface; v.flags = flags; v.verge = 0.0f;
+        v.road_tier = tier;
+        mesh.vertices.push_back(v);
+    }
+    mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2, first + 1, first + 3, first + 2});
+}
+
+} // namespace
+
+TEST_CASE("road tiers: class mode - stamped ribbon tiers resolve to the tier classes and match the snow of their tier", "[road_tiers]") {
+    const rg::RoadTiersConfig cfg = shipped();
+    const rg::RoadTierSurfaceIds ids = rg::resolve_road_tier_surfaces(game_table(), cfg);
+    const ps::SurfaceId grass = game_table().id_for("grass"), dirt = game_table().id_for("dirt"), asphalt = game_table().id_for("asphalt");
+
+    // The class table as Session::setup_terrain builds it (paved -> asphalt, unpaved -> dirt, else off-road), plus the tiers.
+    g2m::classes::SurfaceIdTable table = g2m::classes::SurfaceIdTable::uniform(static_cast<std::uint16_t>(grass));
+    table.by_land_class[static_cast<std::size_t>(g2m::LandClass::PavedRoad)] = static_cast<std::uint16_t>(asphalt);
+    table.by_land_class[static_cast<std::size_t>(g2m::LandClass::UnpavedRoad)] = static_cast<std::uint16_t>(dirt);
+    table.by_surface_kind[static_cast<std::size_t>(g2m::SurfaceKind::Asphalt)] = static_cast<std::uint16_t>(asphalt);
+    table.by_surface_kind[static_cast<std::size_t>(g2m::SurfaceKind::Concrete)] = static_cast<std::uint16_t>(game_table().id_for("concrete"));
+    table.by_surface_kind[static_cast<std::size_t>(g2m::SurfaceKind::Dirt)] = static_cast<std::uint16_t>(dirt);
+    rg::apply_road_tiers_to_class_table(table, ids);
+
+    // Level-0 class tile (zone 32N, 358400 / 5580800) inside the level-2 route mesh tile that holds it.
+    g2m::TileKey l0{kZone, 0, 1400, 21800};
+    g2m::world::RoadRibbonTile mesh;
+    mesh.key = g2m::TileKey{kZone, 2, 350, 5450};
+    REQUIRE(l0.min_easting() == mesh.key.min_easting());
+    REQUIRE(l0.min_northing() == mesh.key.min_northing());
+    const float asphalt_kind = static_cast<float>(g2m::SurfaceKind::Asphalt);
+    const float concrete_flag = 4096.0f;
+    struct Strip { const char* highway; bool motorroad; float y0; };
+    const Strip strips[] = {{"motorway", false, 10}, {"trunk", false, 20}, {"primary", false, 30}, {"secondary", false, 40},
+                            {"tertiary", false, 50}, {"residential", false, 60}};
+    for (const Strip& s : strips) {
+        const float tier = static_cast<float>(cfg.map.tier_for(s.highway, s.motorroad));
+        add_strip(mesh, 10, 40, s.y0, s.y0 + 4, tier, 0.0f, asphalt_kind);
+    }
+    add_strip(mesh, 10, 40, 70, 74, 0.0f, concrete_flag, asphalt_kind);             // a concrete motorway: the tier still wins
+    add_strip(mesh, 10, 40, 80, 84, static_cast<float>(g2m::kNoRoadTier), 0.0f, asphalt_kind); // paved, no tier information
+    add_strip(mesh, 10, 40, 90, 94, static_cast<float>(g2m::kNoRoadTier), 8192.0f, static_cast<float>(g2m::SurfaceKind::Dirt)); // unpaved strip
+
+    g2m::TerrainClassTile classes;
+    classes.reset(l0);
+    rg::stamp_route_surface_classes(classes, mesh, g2m::world::RoadRibbonGround{});
+    REQUIRE(classes.road_tier.size() == g2m::kTerrainClassNodes);
+
+    const auto id_at = [&](int x, int y) {
+        const auto at = g2m::TerrainClassTile::index(x, y);
+        return table.resolve(static_cast<g2m::LandClass>(classes.land_class[at]), static_cast<g2m::SurfaceKind>(classes.surface[at]),
+                             classes.road_tier[at]);
+    };
+    // A motorway sample is road_t1, a residential one road_t6, in between the other classes.
+    CHECK(id_at(25, 12) == game_table().id_for("road_t1"));
+    CHECK(id_at(25, 22) == game_table().id_for("road_t2"));
+    CHECK(id_at(25, 32) == game_table().id_for("road_t3"));
+    CHECK(id_at(25, 42) == game_table().id_for("road_t4"));
+    CHECK(id_at(25, 52) == game_table().id_for("road_t5"));
+    CHECK(id_at(25, 62) == game_table().id_for("road_t6"));
+    CHECK(id_at(25, 72) == game_table().id_for("road_t1"));   // concrete bed of a motorway tier: the tier class
+    CHECK(id_at(25, 82) == asphalt);                           // paved without tier information
+    CHECK(id_at(25, 92) == dirt);                              // unpaved strip: never a tier
+    CHECK(id_at(25, 100) == grass);                            // empty land
+    CHECK(classes.road_tier[g2m::TerrainClassTile::index(25, 92)] == 0);
+
+    // Grip equals snow: the class a node resolves to is the class road_tier_snow_mm reads for that node's tier.
+    ps::environment::EnvironmentSnapshot snap;
+    snap.has_surfaces = true;
+    snap.surface_count = static_cast<std::int32_t>(game_table().size());
+    const double mm[6] = {1.5, 0.75, 0.25, 0.1, 5.0, 0.0};
+    for (int t = 0; t < 6; ++t) snap.surfaces[ids[static_cast<std::size_t>(t)]].snow_mm = mm[t];
+    snap.surfaces[asphalt].snow_mm = 9.0;
+    const auto per_tier = rg::road_tier_snow_mm(&snap, ids);
+    for (int t = 0; t < 6; ++t) {
+        INFO("tier " << t);
+        const int y = 12 + 10 * t;
+        CHECK(snap.surfaces[id_at(25, y)].snow_mm == per_tier[static_cast<std::size_t>(t)]);
+        CHECK(snap.surfaces[id_at(25, y)].snow_mm == mm[t]);
+    }
+    CHECK(snap.surfaces[id_at(25, 12)].snow_mm != snap.surfaces[id_at(25, 62)].snow_mm);
+
+    // Tiers off on the table: a tiered node reads exactly as a node without the feature.
+    g2m::classes::SurfaceIdTable plain = table;
+    plain.tiers = false;
+    for (const int y : {12, 22, 62, 72}) {
+        const auto at = g2m::TerrainClassTile::index(25, y);
+        CHECK(plain.resolve(g2m::LandClass::PavedRoad, static_cast<g2m::SurfaceKind>(classes.surface[at]), classes.road_tier[at]) ==
+              plain.resolve(g2m::LandClass::PavedRoad, static_cast<g2m::SurfaceKind>(classes.surface[at])));
     }
 }

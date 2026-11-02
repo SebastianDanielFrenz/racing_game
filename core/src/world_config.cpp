@@ -693,8 +693,10 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
                 }
             }
             // Optional road clearing tiers (rg/road_tiers.h): a repo-root-relative rg.road_tiers/1 file. Physics grip with
-            // tiers exists only in road mode (render_classes "osm"): class-mode cells have no tier channel, so the
-            // combination is refused here rather than silently showing tiers the wheels do not feel.
+            // tiers exists in road mode (render_classes "osm") and in the route-stamped class mode ("none", the shipped
+            // path: the stamped physics class tile carries the ribbon's tier). "served" class cells come from the server's
+            // carve ownership and have no tier channel, so that combination is refused here rather than silently
+            // showing tiers the wheels do not feel.
             if (road_surfaces.contains("tiers")) {
                 std::string tiers_raw;
                 if (!get_string(road_surfaces, "tiers", path, "\"physics.road_surfaces\"", &tiers_raw, err)) {
@@ -704,8 +706,8 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
                     fail(err, path, "\"physics.road_surfaces.tiers\" must not be empty");
                     return std::nullopt;
                 }
-                if (cfg.render_classes_served || cfg.render_classes_none) {
-                    fail(err, path, "\"physics.road_surfaces.tiers\" needs \"render_classes\": \"osm\" (class-mode road grip has no tier channel)");
+                if (cfg.render_classes_served && !cfg.render_classes_none) {
+                    fail(err, path, "\"physics.road_surfaces.tiers\" needs \"render_classes\": \"osm\" or \"none\" (served class cells have no tier channel)");
                     return std::nullopt;
                 }
                 if (!cfg.physics.road_surfaces.enabled) {

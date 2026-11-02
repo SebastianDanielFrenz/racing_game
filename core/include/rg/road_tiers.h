@@ -10,6 +10,7 @@
 // g2m::RoadValueLut of the physics grip, and the six per-tier snow values read from the physics EnvironmentSnapshot.
 #include "g2m/layer/road_tier.h"
 #include "g2m/layer/osm_roads.h"
+#include "g2m/world/surface_id_table.h"
 #include "ps/environment/environment_snapshot.h"
 #include "ps/io/surface_table.h"
 #include "ps/types.h"
@@ -42,6 +43,11 @@ RoadTierSurfaceIds resolve_road_tier_surfaces(const ps::io::SurfaceTable& table,
 // The physics grip table of road mode with tiers: paved roads of tier t resolve to ids[t], unpaved roads to `unpaved`,
 // everything else to `off_road` (g2m::RoadValueLut::by_tier).
 g2m::RoadValueLut make_road_tier_lut(const RoadTierSurfaceIds& ids, ps::SurfaceId off_road, ps::SurfaceId unpaved);
+
+// Class mode (render_classes "none": the route-stamped physics class tiles carry TerrainClassTile::road_tier): turns the
+// tier ids on in `table`, a PavedRoad node with tier t resolves to ids[t] whatever its surface kind. The slots past the
+// six tiers repeat the last one.
+void apply_road_tiers_to_class_table(g2m::classes::SurfaceIdTable& table, const RoadTierSurfaceIds& ids);
 
 // Physics snow pack (mm water equivalent) of the six tier classes from an environment snapshot; zeros without an
 // environment or surface classes (id out of range, non-finite value).

@@ -171,8 +171,9 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
         wt->rail_config_ = std::make_shared<const RailConfig>(std::move(*rail_config));
     }
     if (!config.physics.road_surfaces.tiers.empty()) {
-        if (!wt->road_profiles_enabled_ || wt->served_terrain_class_)
-            return fail("WorldTerrain::open: road tiers need physics.road_surfaces.enabled and render_classes \"osm\"");
+        // "osm" (road mode) and "none" (route-stamped class tiles) carry tiers; "served" class cells have no tier channel.
+        if (!wt->road_profiles_enabled_ || (config.render_classes_served && !config.render_classes_none))
+            return fail("WorldTerrain::open: road tiers need physics.road_surfaces.enabled and render_classes \"osm\" or \"none\"");
         std::string tiers_err;
         auto tiers = load_road_tiers_config(config.physics.road_surfaces.tiers, &tiers_err);
         if (!tiers) return fail("WorldTerrain::open: road tiers: " + tiers_err);

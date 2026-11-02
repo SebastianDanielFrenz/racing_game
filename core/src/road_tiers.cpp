@@ -144,6 +144,12 @@ g2m::RoadValueLut make_road_tier_lut(const RoadTierSurfaceIds& ids, ps::SurfaceI
     return g2m::RoadValueLut::by_tier(static_cast<std::uint16_t>(off_road), static_cast<std::uint16_t>(unpaved), paved);
 }
 
+void apply_road_tiers_to_class_table(g2m::classes::SurfaceIdTable& table, const RoadTierSurfaceIds& ids) {
+    table.tiers = true;
+    for (std::size_t t = 0; t < table.by_tier.size(); ++t)
+        table.by_tier[t] = static_cast<std::uint16_t>(ids[t < ids.size() ? t : ids.size() - 1]);
+}
+
 std::array<double, kRoadTierCount> road_tier_snow_mm(const ps::environment::EnvironmentSnapshot* snapshot,
                                                      const RoadTierSurfaceIds& ids) {
     std::array<double, kRoadTierCount> out{};

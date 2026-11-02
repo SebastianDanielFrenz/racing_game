@@ -455,7 +455,7 @@ ps::Pose Session::setup_terrain(const TerrainModeConfig& tm_in) {
             const ps::SurfaceId paved = resolve_grip_surface(*surface_table_, "paved", phys.road_surfaces.paved);
             const ps::SurfaceId unpaved = resolve_grip_surface(*surface_table_, "unpaved", phys.road_surfaces.unpaved);
             const ps::SurfaceId off_road = resolve_grip_surface(*surface_table_, "off_road", phys.road_surfaces.off_road);
-            const auto classes = g2m::classes::SurfaceIdTable::build(
+            auto classes = g2m::classes::SurfaceIdTable::build(
                 [this, paved](g2m::SurfaceKind kind) -> std::uint16_t {
                     if (kind == g2m::SurfaceKind::Unknown) return static_cast<std::uint16_t>(paved);
                     const std::string name(rg::surface_name_for_kind(kind));
@@ -471,6 +471,13 @@ ps::Pose Session::setup_terrain(const TerrainModeConfig& tm_in) {
                     if (land == g2m::LandClass::UnpavedRoad) return static_cast<std::uint16_t>(unpaved);
                     return static_cast<std::uint16_t>(off_road);
                 });
+            // Road clearing tiers in class mode (render_classes "none": the route-stamped physics class tiles carry the
+            // ribbon's tier in TerrainClassTile::road_tier): a paved node with a tier resolves to its tier class
+            // (road_t1 .. road_t6), a missing class throws; without tiers the table is as before.
+            if (const std::shared_ptr<const RoadTiersConfig> tiers = tm.world_terrain ? tm.world_terrain->road_tiers() : nullptr) {
+                road_tier_ids_ = resolve_road_tier_surfaces(*surface_table_, *tiers);
+                apply_road_tiers_to_class_table(classes, *road_tier_ids_);
+            }
             terrain_ = std::make_unique<Terrain>(
                 tm, g2m::ps_bridge::ClassSurfaceConfig{classes, static_cast<ps::SurfaceId>(off_road)});
         } else {
@@ -483,8 +490,7 @@ ps::Pose Session::setup_terrain(const TerrainModeConfig& tm_in) {
             const ps::SurfaceId off_road = resolve_grip_surface(*surface_table_, "off_road", phys.road_surfaces.off_road);
             // Road clearing tiers (rg/road_tiers.h, WorldTerrain::road_tiers): a paved road resolves to the physics
             // surface class of its tier (road_t1 .. road_t6, the segments carry RoadSegment::tier), a missing class
-            // throws. Without tiers the single paved id as before. Class mode (above) has no tier channel; the world
-            // config loader refuses tiers there.
+            // throws. Without tiers the single paved id as before. Class mode (above) takes the tier from the class tile.
             g2m::RoadValueLut lut;
             const std::shared_ptr<const RoadTiersConfig> tiers = tm.world_terrain ? tm.world_terrain->road_tiers() : nullptr;
             if (tiers) {
