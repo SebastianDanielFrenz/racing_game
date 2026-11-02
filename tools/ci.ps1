@@ -11,13 +11,13 @@
     TWO LEVELS (plus a by-hand topic run) - pick the smallest that fits:
 
       tools\ci.ps1                    DEFAULT, per change and per merge batch:
-          the release leg only (configure + build + ctest -LE long, parallel).
-          Every test tagged [long] is skipped (the Catch2 tags become CTest
+          the release leg only (configure + build + ctest -LE "long|niche", parallel).
+          Every test tagged [long] or [niche] is skipped (the Catch2 tags become CTest
           labels via catch_discover_tests ADD_TAGS_AS_LABELS), no debug leg,
           no smoke test. Target: a few minutes.
       tools\ci.ps1 -Topic garage,dyno same build, but only the tests carrying
           one of these Catch2 tags (ctest -L '^(garage|dyno)$'), still without
-          [long]. -WithLong includes the [long] ones of those tags.
+          [long] and [niche]. -WithLong includes the [long] and [niche] ones of those tags.
       tools\ci.ps1 -Smoke             default plus tools/smoke_test.ps1 (all
           the Godot-driven smoke legs below). Use when Godot-facing code,
           the GDExtension or game/ scripts changed.
@@ -30,14 +30,17 @@
           area changed.
 
     A test that takes >= 5 s in a release build gets the [long] tag (same
-    rule as physics_sim). Where a [long] test is the only coverage of
+    rule as physics_sim). [niche] marks a narrow edge case or a one-off regression/
+    calibration check that need not run per change (cheap or not; it duplicates
+    physics_sim coverage, or guards a corner nobody is changing). -Full and -WithLong
+    run both tags. Where a [long] test is the only coverage of
     something cheap and important, a short variant without [long] sits next
     to it (e.g. the sedan + electric car instead of every catalog entry).
 
 .PARAMETER Only
     Run only the named leg(s) (debug, release). Default: release; with -Full:
     debug and release. Tests are filtered the same way as for the level
-    (-LE long unless -Full/-WithLong); smoke runs only with -Smoke/-Full.
+    (-LE "long|niche" unless -Full/-WithLong); smoke runs only with -Smoke/-Full.
 
 .PARAMETER Full
     Both legs, all tests including [long], and the smoke runs.
@@ -55,7 +58,8 @@
     them. Implies no smoke unless -Smoke is given.
 
 .PARAMETER WithLong
-    Include the [long] tests without -Full (e.g. -Topic turbo_kit -WithLong).
+    Include the [long] and [niche] tests without -Full (e.g. -Topic turbo_kit -WithLong:
+    a thorough run of one area).
 
 .PARAMETER Jobs
     ctest --parallel value (default 8; the cost data in out/test_costs.tsv
@@ -102,7 +106,7 @@ Write-Host "repo root: $repoRoot"
 Write-Host "legs: $($Only -join ', ')"
 $ctestFilter = @()
 if ($Topic -and $Topic.Count -gt 0) { $ctestFilter += @('-L', ('^(' + (($Topic | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')$')) }
-if (-not $includeLong) { $ctestFilter += @('-LE', 'long') }
+if (-not $includeLong) { $ctestFilter += @('-LE', 'long|niche') }
 Write-Host ("ctest filter: " + $(if ($ctestFilter.Count) { $ctestFilter -join ' ' } else { '(none: every test)' }) + "  parallel: $Jobs")
 Write-Host ("smoke: " + $(if ($runSmoke) { 'yes' } else { 'no' }))
 
