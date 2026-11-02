@@ -1,0 +1,130 @@
+{
+  "format": "rg.cabin_acoustics/1",
+  "source": "Cabin sound insulation of every car (owner 2026-11-02: the hypercar was as loud as an electric saloon at 40-80 km/h, wind and tyre noise alike; a car's own sound dampening must scale both). Each interior part (the catalog `interior` map, part_masses.json keys) has an insertion loss in dB for two paths: `wind_db` = airborne noise through doors, glass, seals and the bulkhead; `tyre_db` = the floor / wheelhouse path (structure-borne and airborne from the tyres). A car's cabin loss is its shell term (cabin_shells, chosen per body type or per car) plus the sum of its fitted parts' losses, each x the garage's mass factor for a lightened part (a stripped dashboard, lightweight door cards); a removed part (the garage can strip them) contributes nothing. The wind and tyre layers are then scaled by 10^((reference loss - car loss) / 20), so the REFERENCE car (car_sedan with its stock interior) is exactly 1.0 and the levels that were tuned for it do not move (rg/cabin_acoustics.h). Every number is [AS] (assumed: no per-part acoustic data is published for these cars); the sums are calibrated to published interior levels - saloons 65-68 dBA at 100 km/h, small hatchbacks 2-3 dB above them, supercars in the mid to high 70s dBA, an open car with the top down 10 dB or more above a saloon, a saloon stripped of its deadening, carpets and door trim 10-12 dB above itself (race-car conversions) - the sources of the single numbers are one line each below.",
+  "reference": {
+    "note": "The car every level in wind_noise.json and tyre_sound.json was tuned for: car_sedan's stock interior (data/vehicles/catalog.json). A test pins that car_sedan resolves to exactly 0 dB.",
+    "shell": "closed_saloon",
+    "interior": {
+      "audio": "audio_system",
+      "carpets": "carpets",
+      "dashboard": "dash_full",
+      "door_trim": "door_trim_4door",
+      "fasteners": "fasteners_steel",
+      "hood": "hood_steel",
+      "rear_seats": "rear_bench",
+      "seat_driver": "seat_comfort",
+      "seat_passenger": "seat_comfort",
+      "sound_deadening": "sound_deadening_sedan",
+      "spare_wheel": "spare_wheel_compact"
+    }
+  },
+  "limits": {
+    "min_gain_db": -12.0,
+    "max_gain_db": 24.0,
+    "note": "The linear multipliers are clamped to this range of dB re the reference car (quieter than -12 would need a limousine nobody ships; louder than +24 is a test value, not a car)."
+  },
+  "cabin_shells": {
+    "closed_saloon": {
+      "wind_db": 0.0, "tyre_db": 0.0,
+      "source": "[AS] reference term: a sealed steel body with laminated side glass and double door seals (the saloons, the SUV and the electric saloon share it)."
+    },
+    "closed_small": {
+      "wind_db": -0.8, "tyre_db": 0.0,
+      "source": "[AS] a small hatchback: thinner panels, single-layer glass and shorter door seals, about 1 dB worse at the doors than a saloon (small cars read 2-3 dB above saloons in interior-noise tests; the rest comes from their lighter deadening)."
+    },
+    "closed_classic": {
+      "wind_db": -0.5, "tyre_db": 0.0,
+      "source": "[AS] an older coupe: long doors with frameless-style glass and softer seals, about 0.5 dB worse than a saloon at the doors."
+    },
+    "carbon_tub": {
+      "wind_db": 0.0, "tyre_db": 0.0,
+      "source": "[AS] no extra term: a carbon tub is stiff and sealed; the hypercar's noisy cabin comes from its minimal interior parts below (published supercar interiors read 8-10 dB above saloons at 100 km/h)."
+    },
+    "open_tourer": {
+      "wind_db": -3.0, "tyre_db": 0.0,
+      "source": "[AS] no roof and no side glass: the airflow reaches the occupants directly, about 3 dB on top of what the missing insulation parts already give (an open car with the top down reads 10 dB or more above a saloon)."
+    }
+  },
+  "body_type_shell": {
+    "sedan": "closed_saloon",
+    "suv": "closed_saloon",
+    "sports": "closed_saloon",
+    "race": "closed_saloon",
+    "hatchback": "closed_small",
+    "coupe": "closed_classic",
+    "hypercar": "carbon_tub",
+    "tourer": "open_tourer"
+  },
+  "car_shell": {
+    "note": "Per base car override of the body type's shell (a preset takes its base car's shell, whatever body_type the preset shows in the browser). Empty today.",
+    "cars": {}
+  },
+  "model_options": {
+    "roof": {
+      "wind_db": 4.0, "tyre_db": 0.0,
+      "source": "[AS] the folding top (catalog model_options / the garage's Folding top switch): a fabric top closes the cabin and gives about 4 dB insertion loss against no roof at all."
+    }
+  },
+  "parts": {
+    "sound_deadening_sedan": {
+      "wind_db": 5.5, "tyre_db": 7.0,
+      "source": "[AS] bitumen pads, foam and felt over the floor, doors and bulkhead of a saloon: the largest single item (a stripped race conversion reads 10-12 dB louder with deadening, carpets and door cards gone)."
+    },
+    "sound_deadening_small": {
+      "wind_db": 4.2, "tyre_db": 5.5,
+      "source": "[AS] the same for a small car: 10 kg against the saloon's 18 kg, about 3/4 of the effect."
+    },
+    "sound_deadening_classic": {
+      "wind_db": 2.8, "tyre_db": 4.8,
+      "source": "[AS] tar-board pads and jute of an older car: about half of a modern saloon's wind loss, 2/3 of its floor loss."
+    },
+    "sound_deadening_hyper": {
+      "wind_db": 1.0, "tyre_db": 1.5,
+      "source": "[AS] the 3 kg of insulation a carbon hypercar has around the cabin."
+    },
+    "carpets": {
+      "wind_db": 1.0, "tyre_db": 3.5,
+      "source": "[AS] moulded carpet with underlay and boot liner: little against the wind, a large share of the floor path (carpet absorbs the tyre noise radiated under the car)."
+    },
+    "carpets_small": {
+      "wind_db": 0.7, "tyre_db": 2.6,
+      "source": "[AS] the carpets of a small car or an open tourer, about 3/4 of the saloon's."
+    },
+    "carpets_hyper": {
+      "wind_db": 0.2, "tyre_db": 0.7,
+      "source": "[AS] thin floor mats on a carbon tub."
+    },
+    "door_trim_4door": {
+      "wind_db": 4.0, "tyre_db": 0.5,
+      "source": "[AS] four insulated door cards: the doors are the main airborne path for wind noise (glass and seals), the cards add absorption and a second seal line."
+    },
+    "door_trim_2door": {
+      "wind_db": 2.8, "tyre_db": 0.3,
+      "source": "[AS] two long coupe door cards: fewer doors but larger ones, 70 % of the four-door figure."
+    },
+    "door_trim_hyper": {
+      "wind_db": 0.5, "tyre_db": 0.1,
+      "source": "[AS] two thin carbon/Alcantara door panels without insulation."
+    },
+    "dash_full": {
+      "wind_db": 0.5, "tyre_db": 0.5,
+      "source": "[AS] the dashboard carrier is the bulkhead's inner skin; a small share of its loss (the garage's stripped dashboard keeps 45 % of it)."
+    },
+    "dash_compact": {
+      "wind_db": 0.3, "tyre_db": 0.3,
+      "source": "[AS] the simpler dashboard of a small car."
+    },
+    "dash_classic": {
+      "wind_db": 0.3, "tyre_db": 0.3,
+      "source": "[AS] a padded steel dash of an older car."
+    },
+    "dash_vintage": {
+      "wind_db": 0.0, "tyre_db": 0.0,
+      "source": "[AS] a wooden dash board with a few gauges: no bulkhead lining, no loss."
+    },
+    "dash_hyper": {
+      "wind_db": 0.1, "tyre_db": 0.1,
+      "source": "[AS] a carbon dash carrier without padding."
+    }
+  }
+}

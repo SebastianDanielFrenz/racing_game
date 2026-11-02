@@ -112,3 +112,14 @@ marks include the same engine/tyre diagnostics. Output/endpoint missing frames
 identify actual output starvation; source polling shortages alone are not
 audible-dropout evidence. Runner timing distinguishes synthesis overruns.
 The update also includes upstream signed-RPM auto-clutch safety ca118ec.
+
+## Cabin insulation (wind and tyre level per car)
+
+The wind layer (`rg/wind_noise.h`) and the whole tyre layer (`rg/tyre_sound.h`: roll hiss, tread tone, squeal) are tuned for the
+reference saloon (car_sedan, stock interior). Every car scales both by its own cabin insulation: `data/vehicles/cabin_acoustics.json`
+gives each interior part a wind and a tyre insertion loss in dB, `rg/cabin_acoustics.h` sums them (shell + fitted parts, a removed
+part counts nothing) against the reference and returns a linear multiplier per path, applied on every surface. Hypercars read about
++9 dB (x2.9) on both, a small hatchback +2.6 dB, the open Runabout +13 dB wind, a saloon stripped of deadening, carpets and door
+trim +10.5/+11 dB. `Garage::prepare_drive` computes it from the setup (`DriveSelection::cabin`), `vehicle_audio.gd` passes it to
+`RgWindNoise`/`RgTyreSound.set_cabin_gain`, and the start-up log prints `RG_AUDIO cabin: wind +x dB tyre +y dB`
+(`RG_AUDIO_STATS` carries `cabin_wind_db`/`cabin_tyre_db`). The engine and exhaust voices are not scaled.

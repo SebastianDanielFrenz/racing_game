@@ -243,6 +243,7 @@ const PartNode* PartNode::find(const std::string& node_id) const {
 
 PartTree build_part_tree(const PartMassTable& table, const PartTreeInput& in) {
     PartTree tree;
+    tree.trim = in.trim; // the fitted interior, for the cabin acoustics (rg/cabin_acoustics.h)
     Builder b{table, in, {}};
     const auto doc = detail::parse_json(in.vehicle_json);
     if (!doc || !doc->is_object()) {

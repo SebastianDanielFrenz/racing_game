@@ -1813,6 +1813,7 @@ func _process_body(delta: float) -> void:
 		_vehicle_audio.simulation = _simulation
 		_vehicle_audio.director = _director
 		_vehicle_audio.vehicle_name = VEHICLE_NAME
+		_vehicle_audio.cabin = _drive_selection.get("cabin", {}) # the car's cabin insulation (wind / tyre level re the reference saloon)
 		add_child(_vehicle_audio)
 		_fpv_audio = Node.new()
 		_fpv_audio.name = "FpvAudio"
