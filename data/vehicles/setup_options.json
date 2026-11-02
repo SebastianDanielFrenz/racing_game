@@ -1186,7 +1186,7 @@
       "label": "Door trim",
       "group": "Weight reduction",
       "area": "overview",
-      "help": "Thin lightweight door cards, or bare door skins. The car shows it only where its model has a separate part for it.",
+      "help": "Thin lightweight door cards, or bare door skins (a louder cabin, mostly wind noise). The car shows it only where its model has a separate part for it.",
       "kind": "part_choice",
       "slot": "door_trim",
       "parts": [
@@ -1223,7 +1223,7 @@
       "label": "Sound deadening",
       "group": "Weight reduction",
       "area": "overview",
-      "help": "Strip the insulation from the floor, doors and bulkhead (louder cabin, not modelled). The car shows it only where its model has a separate part for it.",
+      "help": "Strip the insulation from the floor, doors and bulkhead (a much louder cabin: wind and tyre noise rise, data/vehicles/cabin_acoustics.json). The car shows it only where its model has a separate part for it.",
       "kind": "part_choice",
       "slot": "sound_deadening",
       "parts": [
@@ -1239,7 +1239,7 @@
       "label": "Carpets",
       "group": "Weight reduction",
       "area": "overview",
-      "help": "Take the carpets and boot liner out. The car shows it only where its model has a separate part for it.",
+      "help": "Take the carpets and boot liner out (a louder cabin, mostly tyre noise). The car shows it only where its model has a separate part for it.",
       "kind": "part_choice",
       "slot": "carpets",
       "parts": [

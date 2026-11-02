@@ -54,6 +54,7 @@ godot::Dictionary RgTyreSound::get_roll_state() const {
     d["hiss_hz"] = s.hiss_hz;
     d["tone_hz"] = s.tone_hz;
     d["speed_mps"] = s.speed;
+    d["cabin_gain"] = bank_->cabin_gain();
     return d;
 }
 
@@ -94,6 +95,7 @@ void RgTyreSound::_bind_methods() {
     godot::ClassDB::bind_method(godot::D_METHOD("setup", "wheels", "base_seed", "squeal_pcm", "roll_pcm", "roll_channels", "config_json"), &RgTyreSound::setup);
     godot::ClassDB::bind_method(godot::D_METHOD("update_wheel", "wheel", "speed", "tread_speed", "slip_ratio", "slip_angle", "load_n", "fx", "fy", "wetness", "surface"),
                                 &RgTyreSound::update_wheel, DEFVAL(godot::String("asphalt")));
+    godot::ClassDB::bind_method(godot::D_METHOD("set_cabin_gain", "gain"), &RgTyreSound::set_cabin_gain);
     godot::ClassDB::bind_method(godot::D_METHOD("get_roll_state"), &RgTyreSound::get_roll_state);
     godot::ClassDB::bind_method(godot::D_METHOD("render", "frames", "gain"), &RgTyreSound::render);
     godot::ClassDB::bind_static_method("RgTyreSound", godot::D_METHOD("channel_to_stereo", "samples", "channels", "channel"), &RgTyreSound::channel_to_stereo);

@@ -14,6 +14,7 @@
 // run is removed when the garage opens.
 #pragma once
 
+#include "rg/cabin_acoustics.h"
 #include "rg/damage.h"
 #include "rg/car_browser.h"
 #include "rg/engine_store.h"
@@ -47,6 +48,7 @@ struct GarageConfig {
     std::string part_masses_path; // data/vehicles/part_masses.json ("" = <repo_root>/data/vehicles/part_masses.json if it exists, else no part-mass tree)
     std::string damage_config_path; // data/vehicles/damage.json ("" = <repo_root>/data/vehicles/damage.json if it exists, else no damage model)
     std::string strip_visual_path; // data/vehicles/strip_visual.json ("" = <repo_root>/data/vehicles/strip_visual.json if it exists, else nothing is hidden)
+    std::string cabin_acoustics_path; // data/vehicles/cabin_acoustics.json ("" = <repo_root>/data/vehicles/cabin_acoustics.json if it exists, else every car sounds like the reference saloon)
     std::string user_dir;      // selection and setups are saved under <user_dir>/garage/
     std::string work_root;     // scratch and drive materialisations
     std::string engine_map_cache_dir; // .psmaps cache for the loader ("" = the per-vehicle default rg::Session uses)
@@ -74,6 +76,12 @@ struct DriveSelection {
     bool manual_gearbox = true;      // the vehicle has a manual_tcu controller
     std::string engine_title;        // the installed engine's name when the setup swapped it ("" = the car's own)
     std::vector<std::string> swap_lines; // what the engine/fuel choice changed (for the wait screen and the garage)
+    // Cabin insulation (rg/cabin_acoustics.h): how much louder than the reference saloon (car_sedan, stock interior) the wind and
+    // tyre layers are in THIS car with the setup's interior - wind_gain / tyre_gain are the linear multipliers (1.0 = the reference,
+    // also without the data file or when cabin_error is set).
+    CabinLevels cabin;
+    std::string cabin_shell;   // the shell the level was resolved with ("" = none)
+    std::string cabin_error;   // why the car has no cabin level (unknown shell ...); "" = fine
     PartTree parts;            // the driven car's part-mass tree (rg/part_mass.h); when parts.ok, chassis.mass_kg == parts.chassis_kg
     std::string warning;       // e.g. the saved setup no longer validates and the stock car is used
     // Damage model (rg/damage.h): the rules file and this car's saved health (<user dir>/garage/damage/<id>.json, which
@@ -198,6 +206,8 @@ public:
     [[nodiscard]] std::string working_rim() const;
     // The model parts the working setup switches on (setup options with a model_option, e.g. "roof").
     [[nodiscard]] std::vector<std::string> working_model_options() const;
+    // The loaded cabin insulation table (rg/cabin_acoustics.h), nullptr without the data file.
+    [[nodiscard]] const CabinAcoustics* cabin_acoustics() const { return cabin_.get(); }
     // The model nodes the working setup's weight reduction takes off the car (rg/strip_visual.h; empty without the table).
     [[nodiscard]] std::vector<std::string> working_hidden_nodes() const;
 
@@ -240,6 +250,7 @@ private:
     std::optional<DamageConfig> damage_;    // data/vehicles/damage.json, nullopt = no damage model
     std::string damage_config_path_;
     std::shared_ptr<const StripVisualTable> strip_visual_; // null = nothing is hidden
+    std::shared_ptr<const CabinAcoustics> cabin_;          // null = every car sounds like the reference saloon
     [[nodiscard]] std::vector<std::string> hidden_nodes_for(const CatalogEntry& e, const VehicleSetup& setup) const;
     std::shared_ptr<EngineStore> store_;
     std::string selected_;

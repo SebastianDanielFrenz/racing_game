@@ -19,10 +19,16 @@
 //   fade: A is multiplied by smoothstep(0, full_above_mps, U) so the layer is exactly 0 at rest; with the power law the
 //   level at walking pace is already > 50 dB below the level at the reference speed, so the fade is not audible as a threshold.
 //   gust modulation: a slow (gust_rate_hz) smoothed noise multiplies the level by (1 + gust_depth * g), g ~ unit std.
+//   cabin insulation (2026-11-02, owner: the hypercar was as quiet as an electric saloon at 40-80 km/h): every number above is the
+//   level in the REFERENCE saloon (car_sedan, stock interior). A car's own sound dampening scales the output by a linear factor
+//   (set_cabin_gain, from rg/cabin_acoustics.h + data/vehicles/cabin_acoustics.json): a carbon hypercar cabin about +9 dB, a saloon
+//   stripped of deadening and trim about +11 dB, a small hatchback +2..3 dB; the reference itself is exactly 1.0.
 #pragma once
 
 #include "rg/biquad.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -57,6 +63,11 @@ public:
     const WindNoiseConfig& config() const { return cfg_; }
     // Target airspeed in m/s (non-finite -> 0). Smoothed inside render().
     void set_airspeed(double mps);
+    // Cabin insulation (rg/cabin_acoustics.h): the linear multiplier of the car's wind level against the reference saloon the
+    // config was tuned for. Applied to the output after the caller's gain clamp, on every surface; 1.0 (default) = unchanged,
+    // bit-identical to a voice without it. Non-finite -> 1.0; clamped to [0, 64].
+    void set_cabin_gain(double g) { cabin_gain_ = std::isfinite(g) ? std::min(std::max(g, 0.0), 64.0) : 1.0; }
+    double cabin_gain() const { return cabin_gain_; }
     // Mono, `frames` clamped to [0, 16384].
     std::vector<float> render(int frames, double gain);
     // Adds `frames` mono samples to every channel of an interleaved buffer.
@@ -70,6 +81,7 @@ private:
     double noise();
     WindNoiseConfig cfg_;
     std::uint64_t rng_;
+    double cabin_gain_ = 1.0;
     double target_ = 0.0, u_ = 0.0, amp_ = 0.0, centre_ = 700.0, gust_ = 0.0, norm_ = 1.0;
     int block_ = 0;
     BandPass band_;
