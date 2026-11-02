@@ -38,6 +38,10 @@ rg_puddles={
 "type": "float",
 "value": 0.0
 }
+rg_snow={
+"type": "float",
+"value": 0.0
+}
 
 [xr]
 

@@ -96,7 +96,7 @@ func _process(delta: float) -> void:
 	if not _ok:
 		return
 	wet_look = simulation.get_wet_look(delta)
-	SurfaceMaterials.set_wet(float(wet_look.get("wetness", 0.0)), float(wet_look.get("puddles", 0.0)))
+	SurfaceMaterials.set_wet(float(wet_look.get("wetness", 0.0)), float(wet_look.get("puddles", 0.0)), float(wet_look.get("snow", 0.0)))
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null:
 		return

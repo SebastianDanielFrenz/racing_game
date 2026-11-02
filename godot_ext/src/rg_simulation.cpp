@@ -765,17 +765,18 @@ godot::String RgSimulation::load_wet_look(const godot::String& path) {
 }
 
 godot::Dictionary RgSimulation::get_wet_look(double dt_s) {
-    double water = 0.0, precip = 0.0, temp = 15.0;
+    double water = 0.0, precip = 0.0, temp = 15.0, snow = 0.0;
     if (session_) {
         const rg::WeatherSnapshot& w = frame_snapshot().weather;
-        if (w.installed) { water = w.wheel_water_mm; precip = w.precip_mm_h; temp = w.air_temp_c; }
+        if (w.installed) { water = w.wheel_water_mm; precip = w.precip_mm_h; temp = w.air_temp_c; snow = w.wheel_snow_mm; }
     }
-    const rg::WetLook& v = wet_look_.update(water, precip, temp, dt_s);
+    const rg::WetLook& v = wet_look_.update(water, precip, temp, dt_s, snow);
     godot::Dictionary d;
     d["wetness"] = v.wetness;
     d["puddles"] = v.puddles;
     d["drops"] = v.drops;
     d["flakes"] = v.flakes;
+    d["snow"] = v.snow;
     return d;
 }
 
@@ -795,6 +796,8 @@ godot::Dictionary RgSimulation::get_weather_state() const {
     d["wheel_snow_mm"] = w.wheel_snow_mm;
     d["wheel_ice_mm"] = w.wheel_ice_mm;
     d["wheel_condition_factor"] = w.wheel_condition_factor;
+    d["wheel_condition"] = w.wheel_condition;
+    d["wheel_snow_depth_mm"] = w.wheel_snow_depth_mm;
     return d;
 }
 

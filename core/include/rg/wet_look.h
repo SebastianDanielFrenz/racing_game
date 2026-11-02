@@ -16,9 +16,10 @@ struct WetLookConfig {
     double rain_min_mm_h = 0.05;     // no drops below this rate
     double snow_below_c = 1.0;       // precipitation falls as snow below this air temperature
     double response_s = 2.0;         // smoothing time constant (wheel contact changes, surface changes)
+    double snow_full_mm = 2.0;       // snow pack (water equivalent) at full white cover; optional key, default 2
 };
 
-// Strict loader: every field above is required, all >= 0, puddle_full_mm > puddle_start_mm, wet_full_mm > 0,
+// Strict loader: every field above except snow_full_mm is required, all >= 0, puddle_full_mm > puddle_start_mm, wet_full_mm > 0,
 // rain_full_mm_h > rain_min_mm_h. std::nullopt + *err on failure.
 std::optional<WetLookConfig> load_wet_look_config(const std::string& path, std::string* err);
 
@@ -27,16 +28,19 @@ struct WetLook {
     double puddles = 0;      // 0 none .. 1 full puddle cover
     double drops = 0;        // falling rain density 0..1
     double flakes = 0;       // falling snow density 0..1
+    double snow = 0;         // snow lying on the ground 0 none .. 1 fully white
 };
 
-// The instantaneous target from one weather sample (no smoothing).
-WetLook wet_look_target(double water_mm, double precip_mm_h, double air_temp_c, const WetLookConfig& cfg);
+// The instantaneous target from one weather sample (no smoothing). snow_mm: the physics snow pack under the car
+// (water equivalent).
+WetLook wet_look_target(double water_mm, double precip_mm_h, double air_temp_c, const WetLookConfig& cfg,
+                        double snow_mm = 0.0);
 
 // First-order smoothing toward the target (time constant response_s); the first update jumps to the target.
 class WetLookFilter {
 public:
     explicit WetLookFilter(WetLookConfig cfg = {}) : cfg_(cfg) {}
-    const WetLook& update(double water_mm, double precip_mm_h, double air_temp_c, double dt_s);
+    const WetLook& update(double water_mm, double precip_mm_h, double air_temp_c, double dt_s, double snow_mm = 0.0);
     const WetLook& value() const { return value_; }
     void reset() { primed_ = false; value_ = {}; }
     const WetLookConfig& config() const { return cfg_; }

@@ -33,6 +33,7 @@ private:
     bool first_ = true;
     std::uint64_t clock_revision_ = 0;
     int day_index_ = -1;
+    double rate_ = 0; // the rate last sent
     std::string weather_id_;
     double temp_c_ = 0;
 };

@@ -18,6 +18,7 @@ global uniform int rg_surface_detail;   // 0 off (plain colours), 1 colour textu
 global uniform vec2 rg_origin_mod;      // render origin (session east, north) modulo 1024 m
 global uniform float rg_wetness;        // 0..1 (rg/wet_look.h)
 global uniform float rg_puddles;        // 0..1
+global uniform float rg_snow;           // 0..1 snow lying (rg/wet_look.h)
 
 // A small ambient floor so the unlit side of a slope does not go black (no GI here).
 uniform float ambient_floor : hint_range(0.0, 1.0) = 0.12;
@@ -172,6 +173,21 @@ void fragment() {
 		ALBEDO = albedo;
 		ROUGHNESS = rough;
 		SPECULAR = mix(0.0, mix(ground_wet_specular, wet_specular, max(wr, puddle)), max(wet, puddle));
+		// Snow lying (rg_snow, the physics snow pack under the car): patchy at first (the low spots of a coarse
+		// noise), full white towards rg_snow 1; less on steep faces.
+		if (rg_snow > 0.0) {
+			float cover = rg_snow;
+			if (rg_surface_detail > 1) {
+				float sn = texture(surface_albedo, vec3(p / puddle_tile_m + vec2(0.11, 0.53), float(layer_macro)), 3.0).r;
+				float st = mean_colour(layer_macro).r + puddle_spread * (2.4 * rg_snow - 1.0);
+				cover = max(smoothstep(st + 0.03, st - 0.03, sn), smoothstep(0.8, 1.0, rg_snow));
+			}
+			cover *= smoothstep(0.55, 0.85, world_n.y);
+			ALBEDO = mix(ALBEDO, vec3(0.86, 0.88, 0.92), cover);
+			ROUGHNESS = mix(ROUGHNESS, 0.8, cover);
+			SPECULAR = mix(SPECULAR, 0.3, cover);
+			relief *= 1.0 - 0.7 * cover;
+		}
 		if (local_uv && grid_spacing_m > 0.0) {
 			vec2 g = abs(mod(p + grid_spacing_m * 0.5, grid_spacing_m) - grid_spacing_m * 0.5);
 			float aa = max(max(fwidth(p.x), fwidth(p.y)), 0.01);

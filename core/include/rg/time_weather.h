@@ -95,6 +95,7 @@ struct SkyConfig {
     double start_local_time_h = 12;
     double default_rate = 1;
     std::vector<double> rate_options;                  // game seconds per real second
+    std::vector<double> temperature_options_c;         // fixed air temperatures the menu offers next to "Climate"
     std::vector<TimePreset> time_presets;
     std::vector<WeatherPreset> weather_presets;
     std::string default_weather;
@@ -139,8 +140,8 @@ private:
 };
 
 struct SkyMenuItem {
-    std::string id;    // "time:<preset>", "rate:<index>", "weather:<preset>"
-    std::string group; // "time", "rate", "weather"
+    std::string id;    // "time:<preset>", "rate:<index>", "temp:auto" / "temp:<index>", "weather:<preset>"
+    std::string group; // "time", "rate", "temp", "weather"
     std::string label;
     bool enabled = true;
     bool selected = false;
@@ -218,6 +219,10 @@ public:
     // A preset is wired when it is dry (sky only) or the climate maps it to a physics weather preset.
     bool weather_wired(const WeatherPreset& preset) const;
     void set_climate(std::shared_ptr<const ClimateConfig> climate) { climate_ = std::move(climate); }
+    // A fixed air temperature (menu "temp:<i>") instead of the climate's; NaN = the climate ("temp:auto"). It is the
+    // state's air_temp_c, so WeatherSync pins it into the physics, and it gates the changing weather's snow/rain.
+    void set_temperature_override_c(double c);
+    double temperature_override_c() const { return temp_override_c_; }
     const std::shared_ptr<const ClimateConfig>& climate() const { return climate_; }
 
     // Weather source. Without a schedule the menu's preset is the weather (the pre-schedule behaviour). With
@@ -246,6 +251,7 @@ private:
     std::vector<std::string> requests_;
     std::uint64_t weather_snaps_ = 0; // manual changes (snap the exposure)
     std::shared_ptr<const ClimateConfig> climate_;
+    double temp_override_c_ = std::numeric_limits<double>::quiet_NaN();
     ExposureController exposure_;
     double exposure_dt_ = 0;
     std::uint64_t exposure_revision_ = ~std::uint64_t{0};

@@ -1,6 +1,6 @@
 {
   "format": "rg.wet_look/1",
-  "_comment": "Wet look (core rg/wet_look.h): physics water film under the car (mm) and rain rate (mm/h) -> what the renderer shows. A road reads fully wet from a thin film already; puddles need standing water. Drop/flake density 1 at rain_full_mm_h (heavy rain); below snow_below_c the precipitation shows as snow. response_s smooths the change (the film is read under wheel 0 only, which jumps when it leaves the ground).",
+  "_comment": "Wet look (core rg/wet_look.h): physics water film under the car (mm) and rain rate (mm/h) -> what the renderer shows. A road reads fully wet from a thin film already; puddles need standing water. Drop/flake density 1 at rain_full_mm_h (heavy rain); below snow_below_c the precipitation shows as snow. response_s smooths the change (the film is read under wheel 0 only, which jumps when it leaves the ground). snow_full_mm: the physics snow pack under the car (mm water equivalent, ~10 mm of fresh snow per mm) at which the ground shows fully white (shader global rg_snow; patchy below).",
   "wet_full_mm": 0.1,
   "puddle_start_mm": 0.3,
   "puddle_full_mm": 1.5,
@@ -8,6 +8,7 @@
   "rain_min_mm_h": 0.05,
   "snow_below_c": 1.0,
   "response_s": 2.0,
+  "snow_full_mm": 2.0,
   "particles": {
     "_comment": "Rain / snow around the active camera (game/scripts/weather_fx.gd, presentation only): at most max_drops / max_flakes particles at density 1 (scaled by the graphics.rain_density setting), emitted in a box of box_m (x, y, z half extents, y up) centred height_m above the camera; streaks are drop_size_m (width, length), falling at drop_speed_mps; flakes flake_size_m, flake_speed_mps with flake_drift_mps sideways.",
     "max_drops": 6000,

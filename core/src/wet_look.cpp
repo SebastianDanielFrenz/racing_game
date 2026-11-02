@@ -41,6 +41,13 @@ std::optional<WetLookConfig> load_wet_look_config(const std::string& path, std::
             return std::nullopt;
         }
     }
+    if (doc->contains("snow_full_mm")) {
+        if (!detail::get_number(*doc, "snow_full_mm", c.snow_full_mm) || !std::isfinite(c.snow_full_mm) ||
+            c.snow_full_mm <= 0.0) {
+            fail(err, path + ": snow_full_mm must be a number > 0");
+            return std::nullopt;
+        }
+    }
     if (c.wet_full_mm <= 0.0) { fail(err, path + ": wet_full_mm must be > 0"); return std::nullopt; }
     if (c.puddle_full_mm <= c.puddle_start_mm) {
         fail(err, path + ": puddle_full_mm must be > puddle_start_mm");
@@ -53,8 +60,10 @@ std::optional<WetLookConfig> load_wet_look_config(const std::string& path, std::
     return c;
 }
 
-WetLook wet_look_target(double water_mm, double precip_mm_h, double air_temp_c, const WetLookConfig& cfg) {
+WetLook wet_look_target(double water_mm, double precip_mm_h, double air_temp_c, const WetLookConfig& cfg,
+                        double snow_mm) {
     WetLook w;
+    w.snow = std::isfinite(snow_mm) ? clamp01(snow_mm / cfg.snow_full_mm) : 0.0;
     const double water = std::isfinite(water_mm) ? std::max(water_mm, 0.0) : 0.0;
     const double precip = std::isfinite(precip_mm_h) ? std::max(precip_mm_h, 0.0) : 0.0;
     w.wetness = clamp01(water / cfg.wet_full_mm);
@@ -67,8 +76,9 @@ WetLook wet_look_target(double water_mm, double precip_mm_h, double air_temp_c, 
     return w;
 }
 
-const WetLook& WetLookFilter::update(double water_mm, double precip_mm_h, double air_temp_c, double dt_s) {
-    const WetLook t = wet_look_target(water_mm, precip_mm_h, air_temp_c, cfg_);
+const WetLook& WetLookFilter::update(double water_mm, double precip_mm_h, double air_temp_c, double dt_s,
+                                     double snow_mm) {
+    const WetLook t = wet_look_target(water_mm, precip_mm_h, air_temp_c, cfg_, snow_mm);
     if (!primed_ || cfg_.response_s <= 0.0) {
         value_ = t;
         primed_ = true;
@@ -80,6 +90,7 @@ const WetLook& WetLookFilter::update(double water_mm, double precip_mm_h, double
     value_.puddles += (t.puddles - value_.puddles) * a;
     value_.drops += (t.drops - value_.drops) * a;
     value_.flakes += (t.flakes - value_.flakes) * a;
+    value_.snow += (t.snow - value_.snow) * a;
     return value_;
 }
 

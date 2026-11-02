@@ -6,6 +6,7 @@ uniform float line_width_m = 0.15;
 global uniform int rg_surface_detail;   // 0 off (the old procedural colours), 1 colour textures, 2 + relief + puddles
 global uniform float rg_wetness;
 global uniform float rg_puddles;
+global uniform float rg_snow;
 uniform sampler2DArray surface_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray surface_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float layer_tile_m[8];
@@ -186,6 +187,20 @@ void fragment() {
 	rough = mix(mix(rough,0.6,paint),wet_roughness,wet);
 	ROUGHNESS = mix(rough,puddle_roughness,puddle);
 	SPECULAR = rg_surface_detail > 0 ? mix(0.25,wet_specular,max(wet,puddle)) : 0.0;
+	// Snow lying (rg_snow): patchy first, more towards the edges, white over the markings at rg_snow 1.
+	if (rg_snow > 0.0) {
+		float cover = rg_snow;
+		if (rg_surface_detail > 1) {
+			float sn = texture(surface_albedo,vec3(vec2(UV.x,UV.y)/puddle_tile_m+vec2(0.11,0.53),float(layer_macro)),3.0).r;
+			float side = smoothstep(0.3,0.9,abs(lateral)/max(half_width,0.5));
+			float st = layer_mean[layer_macro].r+puddle_spread*(2.4*rg_snow*(0.7+0.6*side)-1.0);
+			cover = max(smoothstep(st+0.03,st-0.03,sn),smoothstep(0.8,1.0,rg_snow));
+		}
+		ALBEDO = mix(ALBEDO,vec3(0.86,0.88,0.92),cover);
+		ROUGHNESS = mix(ROUGHNESS,0.8,cover);
+		SPECULAR = mix(SPECULAR,0.3,cover);
+		relief_n = normalize(mix(relief_n,NORMAL,cover));
+	}
 	NORMAL = relief_n;
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }
 }

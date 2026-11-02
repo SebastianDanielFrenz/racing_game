@@ -115,18 +115,36 @@ func _process(delta: float) -> void:
 	_server_label.text = "World server" if status == "connected" else "World server: connecting" if status == "connecting" else "World server: disconnected"
 	_server_label.tooltip_text = status
 	_icon.icon = s["icon"]
-	_time_label.text = s["clock_text"]
 	var temperature := "-- °C"
 	var aero: Dictionary = simulation.get_aero_state() if simulation != null and simulation.has_method("get_aero_state") else {}
 	if aero.has("temperature_k"):
 		temperature = sky.format_temperature_c(float(aero["temperature_k"]))
 	elif s.has("air_temp_c") and not is_nan(float(s["air_temp_c"])):
 		temperature = sky.format_temperature_c(float(s["air_temp_c"]) + 273.15)
-	_info_label.text = "%s  %s  %s" % [temperature, s["weather_label"], s["date_text"]]
+	_time_label.text = "%s   %s" % [s["clock_text"], temperature]
+	var road := _road_text()
+	_info_label.text = "%s  %s" % [s["weather_label"], s["date_text"]] + ("\n" + road if road != "" else "")
 	if _menu.visible and not _slider_guard and _slider != null:
 		_slider_guard = true
 		_slider.value = float(s["local_time_h"])
 		_slider_guard = false
+
+# The ground under the car from the physics weather (wheel 0's surface): dry / damp / wet (film) / snow (depth).
+func _road_text() -> String:
+	if simulation == null or not simulation.has_method("get_weather_state"):
+		return ""
+	var w: Dictionary = simulation.get_weather_state()
+	if not bool(w.get("installed", false)) or str(w.get("wheel_surface", "")) == "":
+		return ""
+	var surface := str(w["wheel_surface"]).replace("_", " ")
+	var depth := float(w.get("wheel_snow_depth_mm", 0.0))
+	if int(w.get("wheel_condition", 0)) == 3 or depth >= 0.5:
+		return "%s: snow %s" % [surface, ("%.1f cm" % (depth / 10.0)) if depth >= 10.0 else ("%d mm" % roundi(depth))]
+	var water := float(w.get("wheel_water_mm", 0.0))
+	match int(w.get("wheel_condition", 0)):
+		1: return "%s: damp" % surface
+		2: return "%s: wet (%.1f mm water)" % [surface, water]
+	return "%s: dry" % surface
 
 func _on_panel_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -155,12 +173,16 @@ func _rebuild_menu() -> void:
 	_slider.custom_minimum_size = Vector2(260, 20)
 	_slider.value_changed.connect(_on_slider)
 	_menu_box.add_child(_slider)
-	var groups := {"time": null, "rate": null, "weather": null}
+	var groups := {"time": null, "rate": null, "temp": null, "weather": null}
 	for item in sky.get_menu():
 		var group: String = item["group"]
+		if not groups.has(group):
+			continue
 		if groups[group] == null:
 			if group == "rate":
-				_menu_box.add_child(_heading("Time speed"))
+				_menu_box.add_child(_heading("Time speed (also road drying, snow melt)"))
+			elif group == "temp":
+				_menu_box.add_child(_heading("Temperature"))
 			elif group == "weather":
 				_menu_box.add_child(_heading("Weather"))
 			var flow := HFlowContainer.new()

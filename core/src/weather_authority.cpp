@@ -241,7 +241,9 @@ int WeatherAuthority::gate(int state, double at_game_s) const {
         CivilDate d;
         double ut = 0;
         civil_of(at_game_s, d, ut);
-        const double t = climate_station_temperature_c(*climate_, d, ut, location_.longitude_deg, cover);
+        const double t = std::isfinite(temp_override_c_)
+                             ? temp_override_c_
+                             : climate_station_temperature_c(*climate_, d, ut, location_.longitude_deg, cover);
         if (t > s.max_air_temp_c) state = schedule_.state_index(s.too_warm);
         else if (t < s.min_air_temp_c) state = schedule_.state_index(s.too_cold);
         else break;

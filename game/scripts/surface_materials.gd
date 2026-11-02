@@ -48,9 +48,10 @@ static func set_render_origin(origin_session: Vector3) -> void:
 	# Taken in double precision here (GDScript floats are 64-bit), so the shader only ever sees 0..1024 m.
 	RenderingServer.global_shader_parameter_set("rg_origin_mod", Vector2(fposmod(origin_session.x, ORIGIN_PERIOD_M), fposmod(origin_session.y, ORIGIN_PERIOD_M)))
 
-static func set_wet(wetness: float, puddles: float) -> void:
+static func set_wet(wetness: float, puddles: float, snow: float = 0.0) -> void:
 	RenderingServer.global_shader_parameter_set("rg_wetness", clampf(wetness, 0.0, 1.0))
 	RenderingServer.global_shader_parameter_set("rg_puddles", clampf(puddles, 0.0, 1.0))
+	RenderingServer.global_shader_parameter_set("rg_snow", clampf(snow, 0.0, 1.0))
 
 func layer(id: String) -> int:
 	return int(_layer_index.get(id, 0))

@@ -36,7 +36,17 @@ int WeatherSync::sync(const TimeWeather& tw, const WeatherSnapshot& published, S
     // re-sent at once (ramp 0) at the new time instead of falling back to the base preset or ramping from it.
     const bool jumped = !first_ && gap > c.resync_clock_s;
     if (first_ || tw.clock().revision() != clock_revision_ || p.day_index != day_index_ || drift) {
-        session.set_environment_clock(p.env_s, p.day_index, rate);
+        // Only a real jump may move the physics clock backwards: the surface-condition grid restarts (spin-up) on any
+        // backward step, which wiped the road water and snow on a rate change whose clock point lagged the physics
+        // by a few seconds.
+        // At a high rate the physics leads or lags by up to a frame of game time, so the window scales with the faster
+        // of the old and new rate.
+        const bool real_jump =
+            gap > std::fmax(c.resync_clock_s, c.resync_clock_real_s * std::fmax(rate, rate_));
+        double env_s = p.env_s;
+        if (!first_ && !real_jump && published.installed && published.env_time_s > env_s) env_s = published.env_time_s;
+        session.set_environment_clock(env_s, p.day_index, rate);
+        rate_ = rate;
         clock_revision_ = tw.clock().revision();
         day_index_ = p.day_index;
         sent |= Clock;

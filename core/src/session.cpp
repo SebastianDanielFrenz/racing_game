@@ -2239,6 +2239,8 @@ WeatherSnapshot Session::capture_weather() const {
             w.wheel_snow_mm = sc.snow_mm;
             w.wheel_ice_mm = sc.ice_mm;
             w.wheel_condition_factor = sc.condition_factor;
+            w.wheel_condition = sc.condition;
+            if (sc.snow_mm > 0 && sc.snow_density_kg_m3 > 0) w.wheel_snow_depth_mm = sc.snow_mm * 1000.0 / sc.snow_density_kg_m3;
         }
     }
     return w;

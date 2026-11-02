@@ -85,6 +85,9 @@ public:
     bool handle_request(const std::string& menu_id, double now_game_s);
     const WeatherBroadcast& current() const { return current_; }
     const WeatherScheduleConfig& schedule() const { return schedule_; }
+    // A fixed air temperature for the snow/rain gate (the menu's temperature); NaN = the climate's. Applies to the
+    // segments chosen from now on.
+    void set_temperature_override_c(double c) { temp_override_c_ = c; }
 
 private:
     struct Segment {
@@ -102,6 +105,7 @@ private:
     std::vector<WeatherPreset> presets_;
     std::shared_ptr<const ClimateConfig> climate_;
     GeoLocation location_;
+    double temp_override_c_ = std::numeric_limits<double>::quiet_NaN();
     bool dynamic_ = false;
     double epoch_ = 0;
     int initial_ = 0;

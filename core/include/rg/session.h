@@ -242,6 +242,8 @@ struct WeatherSnapshot {
     // The surface under wheel 0 (empty when it has no contact or no surface id) and its condition.
     std::string wheel_surface;
     double wheel_water_mm = 0, wheel_snow_mm = 0, wheel_ice_mm = 0, wheel_condition_factor = 1;
+    double wheel_snow_depth_mm = 0; // snow_mm (water equivalent) over the pack's density
+    int wheel_condition = 0;        // 0 dry, 1 damp, 2 wet, 3 snow
 };
 
 struct WheelSnapshot {

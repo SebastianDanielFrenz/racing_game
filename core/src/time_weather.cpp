@@ -174,6 +174,15 @@ std::optional<SkyConfig> load_sky_config(const std::string& path, std::string* e
             c.rate_options.push_back(v.get<double>());
         }
     }
+    if (const auto temp = j.find("temperature"); temp != j.end()) {
+        const auto opts = temp->is_object() ? temp->find("options_c") : temp->end();
+        if (opts == temp->end() || !opts->is_array()) return bad("temperature needs options_c (an array)");
+        for (const auto& v : *opts) {
+            if (!v.is_number() || !std::isfinite(v.get<double>()) || v.get<double>() < -60 || v.get<double>() > 60)
+                return bad("temperature.options_c must be numbers in [-60, 60]");
+            c.temperature_options_c.push_back(v.get<double>());
+        }
+    }
     if (const auto tp = j.find("time_presets"); tp != j.end() && tp->is_array()) {
         for (const auto& p : *tp) {
             TimePreset preset;
@@ -360,6 +369,7 @@ void TimeWeather::set_weather_schedule(const WeatherScheduleConfig& schedule) {
     remote_ = false;
     local_ = std::make_unique<WeatherAuthority>(schedule, config_.weather_presets, climate_, location_, game_seconds(clock_),
                                                 weather_.weather_id, weather_.revision);
+    local_->set_temperature_override_c(temp_override_c_);
     apply_broadcast(local_->current());
 }
 
@@ -381,6 +391,11 @@ std::vector<std::string> TimeWeather::take_weather_requests() {
     std::vector<std::string> out;
     out.swap(requests_);
     return out;
+}
+
+void TimeWeather::set_temperature_override_c(double c) {
+    temp_override_c_ = std::isfinite(c) ? c : std::numeric_limits<double>::quiet_NaN();
+    if (local_) local_->set_temperature_override_c(temp_override_c_);
 }
 
 bool TimeWeather::weather_wired(const WeatherPreset& p) const {
@@ -420,7 +435,9 @@ TimeWeatherState TimeWeather::state() const {
         CivilDate d;
         double ut = 0;
         clock_.ut_instant(d, ut);
-        s.air_temp_c = climate_station_temperature_c(*climate_, d, ut, location_.longitude_deg, s.weather.cloud_cover);
+        s.air_temp_c = std::isfinite(temp_override_c_)
+                           ? temp_override_c_
+                           : climate_station_temperature_c(*climate_, d, ut, location_.longitude_deg, s.weather.cloud_cover);
     }
     s.adapted_lux = clamp_adapted_lux(config_.exposure, s.lighting.illuminance_lux);
     s.exposure = exposure_for_lux(config_.exposure, s.adapted_lux);
@@ -452,6 +469,16 @@ std::vector<SkyMenuItem> TimeWeather::menu() const {
         else std::snprintf(label, sizeof label, "x%g", r);
         items.push_back({"rate:" + std::to_string(i), "rate", label, true, r == clock_.rate(), ""});
     }
+    // Temperature exists only with a climate (it drives the physics air); remote clients follow the server's.
+    if (climate_ && !remote_ && !config_.temperature_options_c.empty()) {
+        items.push_back({"temp:auto", "temp", "Climate", true, !std::isfinite(temp_override_c_), ""});
+        for (std::size_t i = 0; i < config_.temperature_options_c.size(); ++i) {
+            const double t = config_.temperature_options_c[i];
+            char label[32];
+            std::snprintf(label, sizeof label, "%g °C", t);
+            items.push_back({"temp:" + std::to_string(i), "temp", label, true, t == temp_override_c_, ""});
+        }
+    }
     // "Changing" (the schedule) exists only where something runs one: a local authority, or a server (remote).
     if (local_ || remote_) items.push_back({"weather:auto", "weather", "Changing", true, weather_.dynamic, ""});
     for (const auto& p : config_.weather_presets) {
@@ -472,6 +499,9 @@ bool TimeWeather::choose(const std::string& id) {
                 if (p.id == key) clock_.set_local_time_h(p.local_time_h);
         } else if (item.group == "rate") {
             clock_.set_rate(config_.rate_options[std::stoul(key)]);
+        } else if (item.group == "temp") {
+            set_temperature_override_c(key == "auto" ? std::numeric_limits<double>::quiet_NaN()
+                                                     : config_.temperature_options_c[std::stoul(key)]);
         } else if (remote_) {
             requests_.push_back(id); // the server decides; its broadcast comes back through apply_broadcast()
         } else if (local_) {
