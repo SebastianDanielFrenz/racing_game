@@ -866,9 +866,11 @@ TEST_CASE("Hybrid conversions retain modes through AT DCT and CVT installation a
   CHECK(p.engine_state==ps::drivetrain::EngineState::Running);CHECK(p.hybrid_ice_requested);
  }
 }
-TEST_CASE("Hybrid supported gearboxes charge the battery in mechanical neutral", "[powertrain_swap][automatic]") {
- Fixture f;
- for(const auto& box:{"auto_8at","dct_7","cvt_clutch"}) {
+// The garage-materialised hybrid conversion on one automatic box: low SOC in mechanical neutral starts the generator and charges to the
+// upper band (the control law itself is physics_sim's tests/unit/test_electric_drive.cpp). Each box is a different conversion path, so
+// the default run holds the CVT and the [niche] case below the other two.
+static void hybrid_charges_in_neutral(Fixture& f,const char* box) {
+ {
   INFO(box);rg::VehicleSetup setup;setup.vehicle_id="car_sedan";
   setup.values["powertrain_install"]=std::string("hybrid_dual_hydrogen");setup.values["gearbox_install"]=std::string(box);
   rg::ScopedWorkDir dir(f.ctx.work_root,"hybrid_charge_"+std::string(box));
@@ -888,6 +890,14 @@ TEST_CASE("Hybrid supported gearboxes charge the battery in mechanical neutral",
   const auto p=w.powertrain_state(session.vehicle_id());CHECK(charged);CHECK(p.battery_soc>=.799);CHECK_FALSE(p.hybrid_charging);CHECK(p.engine_state==ps::drivetrain::EngineState::Off);
   const auto motion=w.get_motion(session.chassis_body());CHECK(std::hypot(motion.linear.x,motion.linear.y)<.1);
  }
+}
+TEST_CASE("Hybrid supported gearboxes charge the battery in mechanical neutral", "[powertrain_swap][automatic]") {
+ Fixture f;
+ hybrid_charges_in_neutral(f,"cvt_clutch");
+}
+TEST_CASE("Hybrid supported gearboxes charge the battery in mechanical neutral: the automatic and dual-clutch boxes", "[powertrain_swap][automatic][niche]") {
+ Fixture f;
+ for(const auto& box:{"auto_8at","dct_7"})hybrid_charges_in_neutral(f,box);
 }
 TEST_CASE("Hybrid READY and respawn recover electric drive and ICE startup", "[powertrain_swap][hybrid_reset][niche]") {
  Fixture f;
