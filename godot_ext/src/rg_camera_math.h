@@ -18,10 +18,16 @@ class RgCameraMath : public godot::RefCounted {
     GDCLASS(RgCameraMath, godot::RefCounted)
 
 public:
-    // ["chase", "bumper", "cockpit", "orbit", "cinematic"] (cycling order).
-    static godot::PackedStringArray drive_view_names();
-    // The next view in the cycle; an unknown name returns "chase".
-    static godot::String next_drive_view(const godot::String& view);
+    // The views of a camera context in cycling order: "driving" (default: chase, bumper, cockpit, orbit) or "spectating" (all five).
+    static godot::PackedStringArray drive_view_names(const godot::String& context = "driving");
+    // The next view in the context's cycle; an unknown name counts as "chase".
+    static godot::String next_drive_view(const godot::String& view, const godot::String& context = "driving");
+    // `view` if the context offers it, else "chase" (a saved cinematic view while driving).
+    static godot::String allowed_drive_view(const godot::String& view, const godot::String& context = "driving");
+    // Whether the orbit view drifts when idle in this context.
+    static bool idle_drift(const godot::String& context = "driving");
+    // Reads data/controls/camera_views.json (absolute path); "" = ok, else the error and the defaults stay.
+    static godot::String load_camera_contexts(const godot::String& path);
     // Tab: cockpit -> chase, anything else -> cockpit.
     static godot::String toggle_cockpit_view(const godot::String& view);
     // {azimuth_rad, elevation_rad, distance_m, idle_s}

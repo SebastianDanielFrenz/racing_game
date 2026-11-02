@@ -22,6 +22,8 @@ extends Node3D
 const CLEARANCE_M := 0.6 # terrain clearance (rg::OrbitRigParams::clearance_m)
 
 var camera: Camera3D
+# The turntable drift when idle: set by the camera director from the camera context (data/controls/camera_views.json): off while driving.
+var idle_drift := false
 
 var _state: Dictionary = {} # RgCameraMath.orbit_rig_* state
 
@@ -57,6 +59,7 @@ func update_rig(delta: float, simulation: Node, input_map: Node, input_live: boo
 		"zoom_steps": 0.0,
 		"zoom_key": 0.0,
 		"live": input_live,
+		"idle_drift": idle_drift,
 	}
 	if input_live and input_map != null:
 		# Right/up on the stick or arrow keys moves the camera right/up; the

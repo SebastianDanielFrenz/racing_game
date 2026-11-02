@@ -98,7 +98,7 @@ var ready_sim_time: float = -1.0 # sim time when the current world became "runni
 var _steering = preload("res://scripts/adaptive_steering.gd").new()
 var _simulation: Node
 var _input_map: Node
-var _drive_view: String = "chase" # chase / bumper / cockpit / orbit / cinematic (rg::DriveView)
+var _drive_view: String = "chase" # chase / bumper / cockpit / orbit (/ cinematic while spectating) (rg::DriveView)
 var _drone_target_seen: int = -1 # last drone_target_id printed (-1 = own car)
 var _walker_rig: Node3D
 var _fpv_audio: Node
@@ -1762,7 +1762,7 @@ func _process_body(delta: float) -> void:
 				_walker_rig.toggle_first_person()
 		if tab_mode == "drive":
 			for _i in range(view_presses):
-				set_drive_view(RgCameraMath.next_drive_view(_drive_view))
+				set_drive_view(RgCameraMath.next_drive_view(_drive_view, _director.camera_context))
 	var mode_presses: int = _input_map.consume_cycle_mode()
 	for _i in range(mode_presses if in_drive else 0):
 		print("RG_WORLD mode -> %s" % _simulation.cycle_player_mode())
@@ -2354,8 +2354,15 @@ func _on_escape() -> void:
 				return
 			_toggle_pause()
 
+# The camera context ("driving" by default, "spectating" for a mode that watches): the director holds it; a view the new context does not
+# offer (a remembered cinematic view) falls back to chase.
+func set_camera_context(context: String) -> void:
+	_director.set_camera_context(context)
+	set_drive_view(_drive_view)
+
 # The driving view (rg::DriveView): the director's rig for Drive mode.
 func set_drive_view(view: String) -> void:
+	view = RgCameraMath.allowed_drive_view(view, _director.camera_context if _director != null else "driving")
 	if view == _drive_view:
 		return
 	_drive_view = view

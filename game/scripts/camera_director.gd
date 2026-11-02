@@ -52,8 +52,22 @@ var lead_enabled: bool = true
 var body_motion_strength: float = 1.0
 var _motion: RgCameraMotion = RgCameraMotion.new() # --no-render-lead switches the velocity lead off (A/B measurements)
 
+# The camera context (rg::CameraContext): "driving" (the default - the view cycle without the cinematic camera, the orbit view holds still) or
+# "spectating" (every view, the orbit drifts). The view lists are data/controls/camera_views.json; a mode that watches instead of drives
+# calls set_camera_context("spectating") and back.
+var camera_context: String = "driving"
+
+func set_camera_context(context: String) -> void:
+	camera_context = context
+	var rig: Node = rigs.get("orbit", null)
+	if rig != null:
+		rig.idle_drift = RgCameraMath.idle_drift(context)
+
 func _ready() -> void:
 	set_process_priority(-1000)
+	var views_error := RgCameraMath.load_camera_contexts(ProjectSettings.globalize_path("res://../data/controls/camera_views.json"))
+	if views_error != "":
+		push_warning("camera_views.json: " + views_error + " (built-in view lists in use)")
 	_motion.initialize(ProjectSettings.globalize_path("res://../data/controls/camera_motion.json"))
 
 func set_body_motion_strength(strength: float) -> void:
@@ -64,6 +78,8 @@ func camera_motion() -> RgCameraMotion:
 
 func add_rig(rig_name: String, rig: Node3D) -> void:
 	rigs[rig_name] = rig
+	if rig_name == "orbit":
+		rig.idle_drift = RgCameraMath.idle_drift(camera_context)
 
 func active_rig() -> Node3D:
 	return rigs.get(active_name, null)

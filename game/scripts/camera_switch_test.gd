@@ -169,8 +169,16 @@ func _run() -> void:
 	sim.set_paused(true)
 	await _frames(5)
 
-	var views: PackedStringArray = RgCameraMath.drive_view_names()
-	_check(views.size() == 5, "five driving views (%s)" % ", ".join(views))
+	# The default (driving) context offers four views and no cinematic camera, and the orbit view holds still; the pair/baseline
+	# coverage below runs in the spectating context so the cinematic rig stays covered.
+	var driving_views: PackedStringArray = RgCameraMath.drive_view_names()
+	_check(driving_views.size() == 4 and not driving_views.has("cinematic"), "four driving views, no cinematic (%s)" % ", ".join(driving_views))
+	_check(director.camera_context == "driving" and not RgCameraMath.idle_drift("driving"), "the default camera context is driving, without idle drift")
+	main.set_drive_view("cinematic")
+	_check(main.drive_view() != "cinematic", "a driving context refuses the cinematic view (%s)" % main.drive_view())
+	main.set_camera_context("spectating")
+	var views: PackedStringArray = RgCameraMath.drive_view_names("spectating")
+	_check(views.size() == 5 and RgCameraMath.idle_drift("spectating"), "five spectating views with idle drift (%s)" % ", ".join(views))
 	for view_name in views:
 		_check(director.rigs.has(view_name), "the director has a rig for '%s'" % view_name)
 	_check(director.rigs.has("free"), "the director has the free rig")
