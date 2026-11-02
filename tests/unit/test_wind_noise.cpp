@@ -416,26 +416,22 @@ TEST_CASE("W8 airspeed is relative to the air: a headwind makes the same ground 
 
 // ---- mix ------------------------------------------------------------------------------------------------------------------
 
-TEST_CASE("W9 balance: tyre noise dominates in town and on the motorway, wind above about 200 km/h", "[wind_noise][tyre_sound]") {
+TEST_CASE("W9 balance: tyre noise dominates at every speed up to 400 km/h", "[wind_noise][tyre_sound]") {
     const auto tc = shipped_tyre();
     const auto wc = shipped_wind();
     const auto loop = shipped_loop(tc);
     REQUIRE(loop);
+    // 2026-11-02 (owner: wind excessive at low and high speeds): the wind's base level is 12 dB lower than the 2026-10-21
+    // level (0.0172 at 100 km/h), so the 40-vs-35 dB-per-decade layers no longer cross below 400 km/h. Before: margins
+    // 4.2 / 3.3 / 2.6 dB at 30 / 50 / 70 km/h, -0.9 dB at 300 km/h, crossover ~200 km/h. Measured now: 16.2 / 15.3 / 14.6 /
+    // 14.0 / 12.0 / 11.1 / 10.7 dB at 30 / 50 / 70 / 100 / 200 / 300 / 400 km/h. The old level fails the pin and 300/400 km/h.
+    CHECK(wc.rms_at_reference == Catch::Approx(0.0172 * std::pow(10.0, -12.0 / 20.0)).epsilon(1e-3));
     auto margin = [&](double v) { return db(tyre_layer_rms(tc, loop, kmh(v)), wind_rms(wc, kmh(v))); }; // + = tyre louder
-    // 2026-10-21 (owner: the wind scaled too aggressively): wind at 40 dB per decade against the tyre's 35 with the 100 km/h
-    // level kept moves the crossover from ~130 to ~200 km/h; measured margins 4.2 / 3.3 / 2.6 dB at 30 / 50 / 70 km/h,
-    // -0.9 dB at 300 km/h (was 9.6 / 6.2 / 4.0 / -5.4 at 50 dB per decade).
-    CHECK(margin(30.0) > 3.5);
-    CHECK(margin(50.0) > 2.5);
-    CHECK(margin(70.0) > 2.0);
-    CHECK(margin(300.0) < 0.0);
-    CHECK(margin(400.0) < -1.0);
-    double crossover = 0.0;
-    for (double v = 40.0; v <= 300.0; v += 2.0)
-        if (margin(v) < 0.0) { crossover = v; break; }
-    INFO("crossover km/h " << crossover);
-    CHECK(crossover >= 170.0);
-    CHECK(crossover <= 230.0);
+    for (double v : {30.0, 50.0, 70.0, 100.0, 200.0, 300.0, 400.0}) {
+        const double m = margin(v);
+        INFO("km/h " << v << " margin " << m << " dB");
+        CHECK(m > 8.0);
+    }
     // Total level at 300 km/h stays below full scale (no clipping of the sum at the loudest speed).
     CHECK(tyre_layer_rms(tc, loop, kmh(300.0)) + wind_rms(wc, kmh(300.0)) < 0.5);
 }

@@ -31,7 +31,7 @@ namespace rg {
 
 struct WindNoiseConfig {
     double reference_speed_mps = 100.0 / 3.6; // [AS] speed the levels below are given at
-    double rms_at_reference = 0.0172;         // [AS] output RMS (full scale = 1) at the reference speed, before the master gain
+    double rms_at_reference = 0.00432;        // [AS] output RMS (full scale = 1) at the reference speed, before the master gain
     double level_db_per_decade = 40.0;        // [AS] interior slope, see the header comment
     double max_speed_mps = 500.0 / 3.6;       // the law stops growing here - above the hyper's 446 km/h top speed
     double full_above_mps = 1.0;              // smoothstep(0, this, U): exactly 0 at rest
