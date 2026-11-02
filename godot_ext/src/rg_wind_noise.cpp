@@ -26,12 +26,14 @@ godot::Dictionary RgWindNoise::get_state() const {
     d["amplitude"] = voice_.current_amplitude();
     d["centre_hz"] = voice_.current_centre_hz();
     d["airspeed_mps"] = voice_.smoothed_airspeed();
+    d["cabin_gain"] = voice_.cabin_gain();
     return d;
 }
 
 void RgWindNoise::_bind_methods() {
     godot::ClassDB::bind_method(godot::D_METHOD("setup", "config_json"), &RgWindNoise::setup);
     godot::ClassDB::bind_method(godot::D_METHOD("set_airspeed", "mps"), &RgWindNoise::set_airspeed);
+    godot::ClassDB::bind_method(godot::D_METHOD("set_cabin_gain", "gain"), &RgWindNoise::set_cabin_gain);
     godot::ClassDB::bind_method(godot::D_METHOD("mix_into", "interleaved", "channels", "gain"), &RgWindNoise::mix_into);
     godot::ClassDB::bind_method(godot::D_METHOD("get_state"), &RgWindNoise::get_state);
 }

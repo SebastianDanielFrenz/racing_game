@@ -279,6 +279,32 @@ std::unique_ptr<Garage> Garage::open(const GarageConfig& config, std::string* er
         }
     }
     {
+        // Cabin insulation of every car (rg/cabin_acoustics.h): optional file, strict when present. A part key that is not in the
+        // part-mass table is a typo (the interior map speaks part_masses.json keys), so it is refused when both are loaded.
+        std::string path = config.cabin_acoustics_path;
+        if (path.empty()) {
+            const std::string dflt = config.repo_root + "/data/vehicles/cabin_acoustics.json";
+            std::error_code ec;
+            if (fs::is_regular_file(fs::path(dflt), ec)) path = dflt;
+        }
+        if (!path.empty()) {
+            auto table = load_cabin_acoustics(path, &e);
+            if (!table) {
+                if (err != nullptr) *err = e;
+                return nullptr;
+            }
+            if (g->ctx_.part_masses) {
+                for (const auto& [key, loss] : table->parts) {
+                    if (g->ctx_.part_masses->find(key) == nullptr) {
+                        if (err != nullptr) *err = path + ": parts." + key + " is not a part in part_masses.json";
+                        return nullptr;
+                    }
+                }
+            }
+            g->cabin_ = std::make_shared<const CabinAcoustics>(std::move(*table));
+        }
+    }
+    {
         const std::string cat = config.gearbox_catalog_path.empty() ? config.repo_root + "/data/gearboxes/gearbox_catalog.json"
                                                                      : config.gearbox_catalog_path;
         auto boxes = GearboxCatalog::open(cat, config.repo_root, &e);
@@ -1125,6 +1151,26 @@ DriveSelection Garage::prepare_drive(const std::string& id) {
     if (d.parts.ok) {
         d.chassis.mass_kg = d.parts.chassis_kg;
         d.chassis.source = "part-mass tree: " + fmt_kg(d.parts.total_kg) + " total";
+    }
+
+    // Cabin insulation: the wind and tyre layers' level against the reference saloon, from the interior as fitted. Without the
+    // part tree the catalog's stock interior stands in (nothing can have been stripped without it).
+    if (cabin_) {
+        const CatalogEntry* base = e->preset_of.empty() ? e : catalog_.find(e->preset_of);
+        std::vector<FittedPart> trim = d.parts.trim;
+        if (!d.parts.ok) {
+            for (const auto& [slot, key] : e->interior) trim.push_back(FittedPart{slot, key, 1.0, ""});
+        }
+        std::string shell, cabin_err;
+        if (base == nullptr) {
+            d.cabin_error = "cabin acoustics: the preset's base car \"" + e->preset_of + "\" is not in the catalog";
+        } else if (!cabin_->shell_for(base->id, base->body_type, shell, &cabin_err) ||
+                   !cabin_levels(*cabin_, shell, trim, d.model_options, d.cabin, &cabin_err)) {
+            d.cabin = CabinLevels{};
+            d.cabin_error = cabin_err;
+        } else {
+            d.cabin_shell = shell;
+        }
     }
 
     // Assist defaults of the vehicle file that will be driven (the setup may have changed them).

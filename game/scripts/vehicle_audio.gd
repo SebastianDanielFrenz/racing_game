@@ -9,6 +9,10 @@ var tyre_bank: RgTyreSound # native tyre voices (rg/tyre_sound.h)
 var wind_noise: RgWindNoise # native wind layer driven by the airspeed (rg/wind_noise.h), mixed into the tyre channels
 var _wheel_count := 0
 var tyre_points := PackedVector3Array()
+# Cabin insulation of THIS car (RgGarage.prepare_drive()["cabin"], rg/cabin_acoustics.h): wind_db / tyre_db = how much louder
+# than the reference saloon the wind and tyre layers are, wind_gain / tyre_gain the linear multipliers. Set by main.gd before
+# the node enters the tree; {} = the reference saloon (1.0).
+var cabin: Dictionary = {}
 var _param_log: FileAccess # RG_AUDIO_PARAM_LOG=<csv>: one row per frame of the sound-source parameters (measurement runs)
 var _param_log_t := 0.0
 var tyre_spatial: RefCounted
@@ -101,10 +105,16 @@ func _initialize_audio() -> void:
 		var tyre_error: String = tyre_bank.setup(_wheel_count, 1234, squeal_pcm, roll_pcm, roll_channels, tyre_json)
 		if tyre_error != "":
 			push_warning("tyre_sound.json: " + tyre_error + " (defaults used)")
+		tyre_bank.set_cabin_gain(float(cabin.get("tyre_gain", 1.0)))
 		wind_noise = RgWindNoise.new()
 		var wind_error: String = wind_noise.setup(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://../data/controls/wind_noise.json")))
 		if wind_error != "":
 			push_warning("wind_noise.json: " + wind_error + " (defaults used)")
+		wind_noise.set_cabin_gain(float(cabin.get("wind_gain", 1.0)))
+		print("RG_AUDIO cabin: wind %+.1f dB tyre %+.1f dB re the reference saloon (gain wind %.3f tyre %.3f, shell %s)%s" % [
+			float(cabin.get("wind_db", 0.0)), float(cabin.get("tyre_db", 0.0)), float(cabin.get("wind_gain", 1.0)),
+			float(cabin.get("tyre_gain", 1.0)), str(cabin.get("shell", "")),
+			(" ERROR " + str(cabin.get("error", ""))) if str(cabin.get("error", "")) != "" else ""])
 		var log_path := OS.get_environment("RG_AUDIO_PARAM_LOG")
 		if log_path != "":
 			_param_log = FileAccess.open(log_path, FileAccess.WRITE)
@@ -305,7 +315,8 @@ func _log_params(delta: float, ground_speed: float, airspeed: float) -> void:
 		float(wind.get("amplitude", 0.0)), float(wind.get("centre_hz", 0.0)), tread * 3.6])
 
 func get_audio_diagnostics() -> Dictionary:
-	var result := {"engine_native": _engine_native, "electric_motor": _motor_sound != null}
+	var result := {"engine_native": _engine_native, "electric_motor": _motor_sound != null,
+		"cabin_wind_db": float(cabin.get("wind_db", 0.0)), "cabin_tyre_db": float(cabin.get("tyre_db", 0.0))}
 	if tyre_bank != null and wind_noise != null:
 		result["tyre_roll"] = tyre_bank.get_roll_state()
 		result["wind"] = wind_noise.get_state()

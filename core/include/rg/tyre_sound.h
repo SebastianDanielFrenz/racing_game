@@ -5,6 +5,8 @@
 
 #include "rg/biquad.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -126,10 +128,18 @@ public:
     void update(int wheel, const TyreSoundInput& in);
     // `frames` output frames at 48 kHz, interleaved wheels, scaled by `gain`.
     std::vector<float> render(int frames, float gain);
+    // Cabin insulation (rg/cabin_acoustics.h; 2026-11-02, owner: the hypercar's tyre noise was as quiet as an electric saloon's at
+    // 40-80 km/h): the linear multiplier of the WHOLE tyre layer (roll recording, hiss, tread tone, per-wheel procedural roll and
+    // skid squeal, on every surface - the cabin attenuates whatever reaches it) against the reference saloon every level in
+    // tyre_sound.json was tuned for. Applied on top of render()'s gain; 1.0 (default) = unchanged, bit-identical. Non-finite -> 1.0;
+    // clamped to [0, 64].
+    void set_cabin_gain(double g) { cabin_gain_ = std::isfinite(g) ? static_cast<float>(std::min(std::max(g, 0.0), 64.0)) : 1.0f; }
+    float cabin_gain() const { return cabin_gain_; }
 
 private:
     std::vector<TyreVoice> voices_;
     std::vector<float> values_;
+    float cabin_gain_ = 1.0f;
     bool even_ = true;
     // car-level roll: recording + hiss + tread tone
     std::shared_ptr<const std::vector<float>> roll_loop_;

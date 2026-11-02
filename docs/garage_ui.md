@@ -607,6 +607,12 @@ or remove one interior part per slot; the catalog's per-car `interior` map names
 part_masses.json). The model shows the removal where it has a node for the part ("Visual removal" below). A preset's stats mass is its tree with its
 `preset_setup` applied.
 
+Cabin noise: the same interior parts insulate the cabin. data/vehicles/cabin_acoustics.json gives each part an insertion loss for
+wind and for tyre noise; removing the sound deadening, carpets or door cards (or lightening the door cards / dashboard) makes the
+wind and tyre layers louder on the next drive (about +5.5 dB wind / +7 dB tyre for the deadening alone on a saloon, +10 dB and
+more with the carpets and door cards too); the stock saloon is the reference. Not part of the garage's own stats; the drive logs
+`RG_AUDIO cabin: wind ... tyre ...` at start-up.
+
 A drivetrain layout other than the stock one carries a penalty (owner: "the drivetrain needs to run across the entire
 car, like in an AWD setup"): the new axle's differential and half shafts and an AWD transfer case come from the file;
 the `layout_conversion` node adds 15 kg of mounting hardware, an 18 kg transfer drive for a 2WD result, and a 14 kg

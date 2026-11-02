@@ -127,6 +127,7 @@ struct PartTree {
     double chassis_kg = 0.0;     // total - physics_carried: the physics chassis body mass
     std::string layout;          // "FWD" | "RWD" | "AWD" ("" = no driven axle found)
     std::string stock_layout;    // the stock file's layout ("" without PartTreeInput::stock_vehicle_json)
+    std::vector<FittedPart> trim; // the removable / swappable parts as fitted (PartTreeInput::trim; a removed part is absent): rg/cabin_acoustics.h reads it
 };
 
 PartTree build_part_tree(const PartMassTable& table, const PartTreeInput& input);

@@ -340,6 +340,7 @@ float TyreSoundBank::roll_sample(double dt) {
 
 std::vector<float> TyreSoundBank::render(int frames, float gain) {
     const std::size_t w = voices_.size();
+    gain *= cabin_gain_;
     std::vector<float> out(static_cast<std::size_t>(std::max(frames, 0)) * w);
     for (int f = 0; f < frames; ++f) {
         if (even_) roll_value_ += (roll_sample(1.0 / kLayerRate) - roll_value_) * 0.65f;

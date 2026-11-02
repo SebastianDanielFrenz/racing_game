@@ -28,7 +28,10 @@ public:
     // `surface`: the wheel's surface NAME; sealed-ness and the level offset come from the config's "surfaces" table.
     void update_wheel(int wheel, double speed, double tread_speed, double slip_ratio, double slip_angle, double load_n,
                       double fx, double fy, double wetness, const godot::String& surface);
-    // Parameters the car-level layer used at the last render: gain, rate, hiss_hz, tone_hz, speed (m/s).
+    // Cabin insulation: the linear multiplier of the whole tyre layer against the reference saloon (rg/cabin_acoustics.h; from
+    // RgGarage.prepare_drive()["cabin"]["tyre_gain"]). 1.0 = the reference.
+    void set_cabin_gain(double gain) { if (bank_) bank_->set_cabin_gain(gain); }
+    // Parameters the car-level layer used at the last render: gain, rate, hiss_hz, tone_hz, speed (m/s), cabin_gain.
     godot::Dictionary get_roll_state() const;
     // `frames` frames, interleaved wheels, scaled by gain.
     godot::PackedFloat32Array render(int frames, double gain);

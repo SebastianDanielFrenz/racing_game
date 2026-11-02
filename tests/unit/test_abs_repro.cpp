@@ -282,6 +282,12 @@ TEST_CASE("ABS regression (game cars): a fitted ABS keeps the wheels from lockin
     CHECK(off.lock_s > 1.5);
     CHECK(off.peak_abs_slip > 0.95);
     CHECK(off.toggles == 0);
+}
+
+// The wet-road and shipped-car runs of the same regression: they exercise the ABS law (physics_sim tests/unit/test_abs_esc.cpp A1-A3, L3a-d);
+// racing_game's own claim, the garage/Session wiring of assist.abs, is the dry on/off case above.
+TEST_CASE("ABS regression (game cars): wet road and the shipped car", "[abs_regression][assist][niche]") {
+    Fixture f;
     const Result wet = run(f, "car_sedan", "assists_street_abs_esc", "wet", -1, 0);
     const Result wet_stock = run(f, "car_sedan", "assists_street", "wet", -1, 0); // a unit without ABS: what the car did before it got one
     CHECK(wet.lock_s < 0.05);

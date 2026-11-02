@@ -38,7 +38,37 @@ inline constexpr int kDriveViewCount = 5;
 
 const char* to_string(DriveView v); // "chase", "bumper", "cockpit", "orbit", "cinematic"
 std::optional<DriveView> drive_view_from_string(const std::string& name);
-// chase -> bumper -> cockpit -> orbit -> cinematic -> chase.
+
+// Which context the camera is in. DRIVING (the default): the player sits in a vehicle - the view cycle is chase -> bumper -> cockpit ->
+// orbit -> chase, and the orbit view holds still when nothing is touched. SPECTATING: watching (a helper at work, a replay, a sit-in
+// without driving) - the cycle offers every view including the cinematic one, and the orbit view drifts as a turntable after
+// idle_delay_s. The lists are data (data/controls/camera_views.json, load_camera_contexts_json); these are the defaults when no file
+// is read. The camera director holds the context (camera_director.gd); a game mode only says which one applies.
+enum class CameraContext { Driving, Spectating };
+const char* to_string(CameraContext c); // "driving", "spectating"
+std::optional<CameraContext> camera_context_from_string(const std::string& name);
+
+struct CameraContextConfig {
+    std::vector<DriveView> views;  // the cycle, in DriveView declaration order
+    bool idle_drift = false;       // orbit: the slow turntable drift after idle_delay_s
+};
+
+struct CameraContexts {
+    CameraContextConfig driving;
+    CameraContextConfig spectating;
+    [[nodiscard]] const CameraContextConfig& of(CameraContext c) const { return c == CameraContext::Driving ? driving : spectating; }
+};
+
+CameraContexts default_camera_contexts();
+// {"format": "rg.camera_views/1", "driving": {"views": [...], "idle_drift": false}, "spectating": {...}}. An unknown key or view name, an
+// empty list or a duplicate is an error (message in `error`), never a silent fallback.
+std::optional<CameraContexts> load_camera_contexts_json(const std::string& path, std::string& error);
+
+// `v` if the context offers it, else chase (else the first view it offers): a remembered cinematic view after the player got into a car.
+DriveView allowed_drive_view(DriveView v, const CameraContextConfig& context);
+// The next view the context offers after `v`, wrapping; a `v` it does not offer counts as chase.
+DriveView next_drive_view(DriveView v, const CameraContextConfig& context);
+// The default (driving) context's cycle: chase -> bumper -> cockpit -> orbit -> chase. Cinematic is only reachable while spectating.
 DriveView next_drive_view(DriveView v);
 // The Tab key: cockpit -> chase, anything else -> cockpit.
 DriveView toggle_cockpit_view(DriveView v);
@@ -126,6 +156,7 @@ struct OrbitInput {
     double zoom_steps = 0.0;  // wheel ticks, + = in
     double zoom_key = 0.0;    // -1..1, + = in
     bool live = true;         // camera inputs enabled (false while a panel is open)
+    bool idle_drift = false;  // the turntable drift after idle_delay_s: off while driving, on while spectating (CameraContext)
 };
 
 // One frame of orbit control; azimuth wraps to (-pi, pi], elevation and
@@ -526,6 +557,7 @@ struct OrbitRigInput {
     double zoom_steps = 0.0;
     double zoom_key = 0.0;
     bool live = true;
+    bool idle_drift = false;           // see OrbitInput::idle_drift
 };
 
 struct OrbitRigFrame {

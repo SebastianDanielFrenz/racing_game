@@ -43,8 +43,83 @@ std::optional<DriveView> drive_view_from_string(const std::string& name) {
     return std::nullopt;
 }
 
+const char* to_string(CameraContext c) { return c == CameraContext::Driving ? "driving" : "spectating"; }
+
+std::optional<CameraContext> camera_context_from_string(const std::string& name) {
+    if (name == "driving") return CameraContext::Driving;
+    if (name == "spectating") return CameraContext::Spectating;
+    return std::nullopt;
+}
+
+CameraContexts default_camera_contexts() {
+    CameraContexts c;
+    c.driving.views = {DriveView::Chase, DriveView::Bumper, DriveView::Cockpit, DriveView::Orbit};
+    c.driving.idle_drift = false;
+    c.spectating.views = {DriveView::Chase, DriveView::Bumper, DriveView::Cockpit, DriveView::Orbit, DriveView::Cinematic};
+    c.spectating.idle_drift = true;
+    return c;
+}
+
+namespace {
+bool offers(const CameraContextConfig& c, DriveView v) { return std::find(c.views.begin(), c.views.end(), v) != c.views.end(); }
+} // namespace
+
+DriveView allowed_drive_view(DriveView v, const CameraContextConfig& context) {
+    if (offers(context, v)) return v;
+    if (context.views.empty() || offers(context, DriveView::Chase)) return DriveView::Chase;
+    return context.views.front();
+}
+
+DriveView next_drive_view(DriveView v, const CameraContextConfig& context) {
+    if (context.views.empty()) return DriveView::Chase;
+    v = allowed_drive_view(v, context);
+    for (int step = 1; step <= kDriveViewCount; ++step) {
+        const auto cand = static_cast<DriveView>((static_cast<int>(v) + step) % kDriveViewCount);
+        if (offers(context, cand)) return cand;
+    }
+    return v;
+}
+
 DriveView next_drive_view(DriveView v) {
-    return static_cast<DriveView>((static_cast<int>(v) + 1) % kDriveViewCount);
+    static const CameraContexts defaults = default_camera_contexts();
+    return next_drive_view(v, defaults.driving);
+}
+
+std::optional<CameraContexts> load_camera_contexts_json(const std::string& path, std::string& error) {
+    const auto fail = [&](const std::string& what) -> std::optional<CameraContexts> {
+        error = path + ": " + what;
+        return std::nullopt;
+    };
+    const auto text = detail::read_text_file(path);
+    if (!text) return fail("cannot read");
+    const auto root = detail::parse_json(*text);
+    if (!root || !root->is_object()) return fail("not a JSON object");
+    for (auto it = root->begin(); it != root->end(); ++it)
+        if (it.key() != "format" && it.key() != "note" && it.key() != "driving" && it.key() != "spectating" && it.key() != "sources")
+            return fail("unknown key '" + it.key() + "'");
+    std::string format;
+    if (!detail::get_string(*root, "format", format) || format != "rg.camera_views/1") return fail("format must be rg.camera_views/1");
+    CameraContexts out;
+    for (const CameraContext which : {CameraContext::Driving, CameraContext::Spectating}) {
+        const std::string name = to_string(which);
+        const auto ctx = root->find(name);
+        if (ctx == root->end() || !ctx->is_object()) return fail(name + " must be an object");
+        for (auto it = ctx->begin(); it != ctx->end(); ++it)
+            if (it.key() != "views" && it.key() != "idle_drift") return fail("unknown key '" + it.key() + "' in " + name);
+        const auto views = ctx->find("views");
+        if (views == ctx->end() || !views->is_array() || views->empty()) return fail(name + ".views must be a non-empty list");
+        CameraContextConfig cfg;
+        for (const auto& v : *views) {
+            const auto view = v.is_string() ? drive_view_from_string(v.get<std::string>()) : std::nullopt;
+            if (!view) return fail(name + ".views: unknown view " + v.dump());
+            if (offers(cfg, *view)) return fail(name + ".views: " + v.get<std::string>() + " twice");
+            cfg.views.push_back(*view);
+        }
+        std::sort(cfg.views.begin(), cfg.views.end(), [](DriveView a, DriveView b) { return static_cast<int>(a) < static_cast<int>(b); });
+        if (!detail::get_bool(*ctx, "idle_drift", cfg.idle_drift)) return fail(name + ".idle_drift must be true or false");
+        (which == CameraContext::Driving ? out.driving : out.spectating) = cfg;
+    }
+    return out;
 }
 
 DriveView toggle_cockpit_view(DriveView v) { return v == DriveView::Cockpit ? DriveView::Chase : DriveView::Cockpit; }
@@ -131,7 +206,7 @@ OrbitState orbit_step(const OrbitState& s, const OrbitInput& in, double dt, cons
     }
     if (touched) n.idle_s = 0.0;
     else n.idle_s += dt;
-    if (n.idle_s >= p.idle_delay_s) n.azimuth_rad += p.idle_rate_rad_s * dt;
+    if (in.idle_drift && n.idle_s >= p.idle_delay_s) n.azimuth_rad += p.idle_rate_rad_s * dt;
     n.azimuth_rad = wrap_pi(n.azimuth_rad);
     n.elevation_rad = std::clamp(n.elevation_rad, p.min_elevation_rad, p.max_elevation_rad);
     n.distance_m = std::clamp(n.distance_m, p.min_distance_m, p.max_distance_m);
@@ -814,6 +889,7 @@ OrbitRigFrame orbit_rig_step(OrbitRigState& s, const OrbitRigInput& in, double d
 
     OrbitInput oi;
     oi.live = in.live;
+    oi.idle_drift = in.idle_drift;
     if (in.live) {
         // Right/up moves the camera right/up; the captured mouse drags it the same way.
         oi.look_x = std::clamp(in.look_x + in.mouse_x * p.mouse_look_per_px, -1.0, 1.0);

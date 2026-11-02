@@ -19,6 +19,9 @@ public:
     godot::String setup(const godot::String& config_json);
     // Speed relative to the air in m/s (the sim's aero airspeed, wind and gusts included).
     void set_airspeed(double mps) { voice_.set_airspeed(mps); }
+    // Cabin insulation: the linear wind multiplier of this car against the reference saloon (rg/cabin_acoustics.h; the number comes
+    // from RgGarage.prepare_drive()["cabin"]["wind_gain"]). 1.0 = the reference.
+    void set_cabin_gain(double gain) { voice_.set_cabin_gain(gain); }
     // Adds `frames` mono wind samples to every channel of the interleaved buffer; returns the sum buffer.
     godot::PackedFloat32Array mix_into(const godot::PackedFloat32Array& interleaved, int channels, double gain);
     // gain, centre_hz, airspeed (smoothed) of the voice.

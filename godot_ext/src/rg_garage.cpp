@@ -695,6 +695,18 @@ godot::Dictionary RgGarage::prepare_drive(const String& id) {
     d["damage_config_path"] = from_std(s.damage_config_path);
     d["damage_state_path"] = from_std(s.damage_state_path);
     d["modified"] = s.modified;
+    {
+        // Cabin insulation (rg/cabin_acoustics.h): dB louder than the reference saloon and the linear multipliers the wind and
+        // tyre layers take (1.0 without the data file or on an error).
+        godot::Dictionary cabin;
+        cabin["wind_db"] = s.cabin.wind_db;
+        cabin["tyre_db"] = s.cabin.tyre_db;
+        cabin["wind_gain"] = s.cabin.wind_gain;
+        cabin["tyre_gain"] = s.cabin.tyre_gain;
+        cabin["shell"] = from_std(s.cabin_shell);
+        cabin["error"] = from_std(s.cabin_error);
+        d["cabin"] = cabin;
+    }
     godot::Dictionary chassis;
     chassis["mass_kg"] = s.chassis.mass_kg;
     chassis["half_extents"] = godot::Vector3(static_cast<float>(s.chassis.half_extents[0]),

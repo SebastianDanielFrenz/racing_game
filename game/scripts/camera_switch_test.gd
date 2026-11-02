@@ -97,6 +97,17 @@ func _wait_until(condition: Callable, timeout_s: float) -> bool:
 		await get_tree().process_frame
 	return true
 
+# Waits for the condition like _wait_until and returns how long it took in seconds, or -1.0 on timeout. The checks that follow a mode
+# switch use it instead of a fixed number of frames: the sim thread can run at 50-100 Hz on a busy PC, so "3 frames" is not 3 ticks.
+func _wait_measured(condition: Callable, timeout_s: float) -> float:
+	var t0 := Time.get_ticks_msec()
+	var deadline := t0 + int(timeout_s * 1000.0)
+	while not condition.call():
+		if Time.get_ticks_msec() > deadline:
+			return -1.0
+		await get_tree().process_frame
+	return float(Time.get_ticks_msec() - t0) / 1000.0
+
 # The camera's pose relative to the chassis, in Godot axes (rebase invariant).
 func _sample() -> Dictionary:
 	var camera: Camera3D = main._director.active_camera()
@@ -169,8 +180,16 @@ func _run() -> void:
 	sim.set_paused(true)
 	await _frames(5)
 
-	var views: PackedStringArray = RgCameraMath.drive_view_names()
-	_check(views.size() == 5, "five driving views (%s)" % ", ".join(views))
+	# The default (driving) context offers four views and no cinematic camera, and the orbit view holds still; the pair/baseline
+	# coverage below runs in the spectating context so the cinematic rig stays covered.
+	var driving_views: PackedStringArray = RgCameraMath.drive_view_names()
+	_check(driving_views.size() == 4 and not driving_views.has("cinematic"), "four driving views, no cinematic (%s)" % ", ".join(driving_views))
+	_check(director.camera_context == "driving" and not RgCameraMath.idle_drift("driving"), "the default camera context is driving, without idle drift")
+	main.set_drive_view("cinematic")
+	_check(main.drive_view() != "cinematic", "a driving context refuses the cinematic view (%s)" % main.drive_view())
+	main.set_camera_context("spectating")
+	var views: PackedStringArray = RgCameraMath.drive_view_names("spectating")
+	_check(views.size() == 5 and RgCameraMath.idle_drift("spectating"), "five spectating views with idle drift (%s)" % ", ".join(views))
 	for view_name in views:
 		_check(director.rigs.has(view_name), "the director has a rig for '%s'" % view_name)
 	_check(director.rigs.has("free"), "the director has the free rig")
@@ -338,8 +357,8 @@ func _run() -> void:
 			fpv_checks += 1
 			sim.set_player_mode("drive")
 			sim.set_paused(false)
-			await _frames(3)
-			_check(sim.get_fpv_state().is_empty(), "%s: leaving the mode removes the drone" % tag)
+			var gone_after: float = await _wait_measured(func(): return sim.get_fpv_state().is_empty(), 10.0)
+			_check(gone_after >= 0.0, "%s: leaving the mode removes the drone (waited %s)" % [tag, ("%.2f s" % gone_after) if gone_after >= 0.0 else "more than 10 s"])
 			sim.set_paused(true)
 			await _frames(2)
 			main.set_drive_view("chase")
@@ -353,10 +372,12 @@ func _run() -> void:
 	await _wait_until(func(): return not sim.get_fpv_state().is_empty(), 10.0)
 	var st0: Dictionary = sim.get_fpv_state()
 	main.scripted_fpv_input = [0.0, 0.0, 1.0, 0.0, 0.0] # main._forward_flying re-sends every frame; a direct set_fpv_input is overwritten with zeros
+	# Wait until it has moved (at least 1 s of flight, at most 10 s): a slow sim thread covers less ground per second.
 	await _settle(1.0)
+	var moved_after: float = await _wait_measured(func(): return (sim.get_fpv_state()["position"] - st0["position"]).length() > 3.0, 10.0)
 	var st1: Dictionary = sim.get_fpv_state()
 	var moved_v: Vector3 = st1["position"] - st0["position"]
-	_check(moved_v.length() > 3.0, "forward input moves the drone (%.1f m)" % moved_v.length())
+	_check(moved_v.length() > 3.0, "forward input moves the drone (%.1f m, %s)" % [moved_v.length(), ("after %.2f s more" % moved_after) if moved_after >= 0.0 else "not within 10 s more"])
 	_check(moved_v.normalized().dot(st0["facing"]) > 0.95, "... along its heading")
 	_check(float(st1["speed"]) <= 25.0 + 0.01, "... never above the maximum speed (%.2f m/s)" % float(st1["speed"]))
 	main.scripted_fpv_input = [0.0, -1.0, 0.0, 0.0, 0.0]
@@ -407,8 +428,8 @@ func _run() -> void:
 			walker_checks += 1
 			sim.set_player_mode("drive")
 			sim.set_paused(false)
-			await _frames(3)
-			_check(sim.get_walker_state().is_empty(), "%s: leaving the mode removes the walker" % tag)
+			var gone_after: float = await _wait_measured(func(): return sim.get_walker_state().is_empty(), 10.0)
+			_check(gone_after >= 0.0, "%s: leaving the mode removes the walker (waited %s)" % [tag, ("%.2f s" % gone_after) if gone_after >= 0.0 else "more than 10 s"])
 			sim.set_paused(true)
 			await _frames(2)
 			main.set_drive_view("chase")

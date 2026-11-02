@@ -41,17 +41,19 @@ rg::CarKinematics car_at(double x, double y, double speed, double heading_rad) {
 
 TEST_CASE("camera math: the view cycle", "[camera_math]") {
     using rg::DriveView;
-    // Cycles through every view once and returns to the start.
+    // The default (driving) cycle: chase -> bumper -> cockpit -> orbit -> chase; the cinematic view is not reachable.
     std::set<int> seen;
     DriveView v = DriveView::Chase;
-    for (int i = 0; i < rg::kDriveViewCount; ++i) {
+    for (int i = 0; i < 4; ++i) {
         seen.insert(static_cast<int>(v));
         v = rg::next_drive_view(v);
     }
-    CHECK(seen.size() == static_cast<std::size_t>(rg::kDriveViewCount));
+    CHECK(seen.size() == 4);
+    CHECK_FALSE(seen.count(static_cast<int>(DriveView::Cinematic)));
     CHECK(v == DriveView::Chase);
     CHECK(rg::next_drive_view(DriveView::Chase) == DriveView::Bumper);
-    CHECK(rg::next_drive_view(DriveView::Cinematic) == DriveView::Chase);
+    CHECK(rg::next_drive_view(DriveView::Orbit) == DriveView::Chase);
+    CHECK(rg::next_drive_view(DriveView::Cinematic) == DriveView::Bumper); // a remembered cinematic view counts as chase
 
     // The Tab key.
     CHECK(rg::toggle_cockpit_view(DriveView::Chase) == DriveView::Cockpit);
@@ -68,6 +70,59 @@ TEST_CASE("camera math: the view cycle", "[camera_math]") {
     }
     CHECK_FALSE(rg::drive_view_from_string("free").has_value());
     CHECK_FALSE(rg::drive_view_from_string("").has_value());
+}
+
+// The camera contexts: driving (the default) has no cinematic view and no idle drift, spectating has both.
+// Sabotage (2026-11-02): default_camera_contexts() with Cinematic in the driving list -> the cycle and context checks fail;
+// orbit_step ignoring OrbitInput::idle_drift -> "driving never drifts" fails; the shipped file differing from the defaults -> the pin fails.
+TEST_CASE("camera math: camera contexts", "[camera_math]") {
+    using rg::DriveView;
+    const rg::CameraContexts c = rg::default_camera_contexts();
+
+    // driving: four views, no cinematic, no drift
+    CHECK(c.driving.views.size() == 4);
+    CHECK_FALSE(c.driving.idle_drift);
+    DriveView v = DriveView::Chase;
+    for (int i = 0; i < 12; ++i) {
+        v = rg::next_drive_view(v, c.driving);
+        CHECK(v != DriveView::Cinematic);
+    }
+    CHECK(rg::allowed_drive_view(DriveView::Cinematic, c.driving) == DriveView::Chase);
+    CHECK(rg::allowed_drive_view(DriveView::Orbit, c.driving) == DriveView::Orbit);
+
+    // spectating: all five, cinematic reachable, drift on
+    CHECK(c.spectating.views.size() == 5);
+    CHECK(c.spectating.idle_drift);
+    CHECK(rg::next_drive_view(DriveView::Orbit, c.spectating) == DriveView::Cinematic);
+    CHECK(rg::next_drive_view(DriveView::Cinematic, c.spectating) == DriveView::Chase);
+    CHECK(rg::allowed_drive_view(DriveView::Cinematic, c.spectating) == DriveView::Cinematic);
+
+    // the orbit drifts only where the context says so
+    const rg::OrbitParams p;
+    for (const bool spectating : {false, true}) {
+        rg::OrbitInput idle;
+        idle.idle_drift = (spectating ? c.spectating : c.driving).idle_drift;
+        rg::OrbitState s;
+        for (int i = 0; i < 400; ++i) s = rg::orbit_step(s, idle, 0.016, p); // 6.4 s
+        if (spectating) CHECK(s.azimuth_rad > 0.0);
+        else CHECK_THAT(s.azimuth_rad, WithinAbs(0.0, 1e-12));
+    }
+
+    // the shipped data file is the defaults; mouse/stick orbit is unchanged while driving
+    std::string err;
+    const auto loaded = rg::load_camera_contexts_json(std::string(RG_SOURCE_DIR) + "/data/controls/camera_views.json", err);
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->driving.views == c.driving.views);
+    CHECK(loaded->spectating.views == c.spectating.views);
+    CHECK(loaded->driving.idle_drift == c.driving.idle_drift);
+    CHECK(loaded->spectating.idle_drift == c.spectating.idle_drift);
+    rg::OrbitInput look;
+    look.look_x = 1.0;
+    CHECK(rg::orbit_step(rg::OrbitState{}, look, 0.1, p).azimuth_rad > 0.0);
+
+    // the loader rejects a bad file instead of falling back
+    CHECK_FALSE(rg::load_camera_contexts_json(std::string(RG_SOURCE_DIR) + "/data/controls/does_not_exist.json", err).has_value());
+    CHECK_FALSE(rg::camera_context_from_string("flying").has_value());
 }
 
 TEST_CASE("camera math: the bumper eye follows the wheels of the shipped cars", "[camera_math]") {
@@ -107,8 +162,14 @@ TEST_CASE("camera math: the bumper eye follows the wheels of the shipped cars", 
 TEST_CASE("camera math: orbit controller", "[camera_math]") {
     const rg::OrbitParams p;
     rg::OrbitState s;
-    // Idle input leaves the pose alone until the idle delay, then drifts.
+    // Idle input leaves the pose alone until the idle delay, then drifts - with the drift switched on (the spectating context);
+    // the default (driving) input never drifts.
     rg::OrbitInput none;
+    rg::OrbitState held = s;
+    for (int i = 0; i < 300; ++i) held = rg::orbit_step(held, none, 0.016, p);
+    CHECK(held.idle_s > p.idle_delay_s);
+    CHECK_THAT(held.azimuth_rad, WithinAbs(0.0, 1e-12));
+    none.idle_drift = true;
     rg::OrbitState a = s;
     for (int i = 0; i < 100; ++i) a = rg::orbit_step(a, none, 0.016, p); // 1.6 s
     CHECK_THAT(a.azimuth_rad, WithinAbs(0.0, 1e-12));

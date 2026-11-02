@@ -120,7 +120,7 @@ float WindNoise::next(double gain) {
 
 std::vector<float> WindNoise::render(int frames, double gain) {
     frames = std::clamp(frames, 0, 16384);
-    gain = std::isfinite(gain) ? std::clamp(gain, 0.0, 1.0) : 0.0;
+    gain = std::isfinite(gain) ? std::clamp(gain, 0.0, 1.0) * cabin_gain_ : 0.0;
     std::vector<float> out(static_cast<std::size_t>(frames));
     for (auto& s : out) s = next(gain);
     return out;
@@ -128,7 +128,7 @@ std::vector<float> WindNoise::render(int frames, double gain) {
 
 void WindNoise::mix_into(float* interleaved, int channels, int frames, double gain) {
     if (!interleaved || channels <= 0 || frames <= 0) return;
-    gain = std::isfinite(gain) ? std::clamp(gain, 0.0, 1.0) : 0.0;
+    gain = std::isfinite(gain) ? std::clamp(gain, 0.0, 1.0) * cabin_gain_ : 0.0;
     for (int f = 0; f < frames; ++f) {
         const float s = next(gain);
         for (int c = 0; c < channels; ++c) interleaved[static_cast<std::size_t>(f) * static_cast<std::size_t>(channels) + static_cast<std::size_t>(c)] += s;

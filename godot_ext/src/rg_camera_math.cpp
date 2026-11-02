@@ -22,6 +22,17 @@ rg::DriveView view_from(const String& name) {
     return parsed.value_or(rg::DriveView::Chase);
 }
 
+// The view lists per camera context: the compiled defaults until load_camera_contexts reads data/controls/camera_views.json.
+rg::CameraContexts& contexts() {
+    static rg::CameraContexts c = rg::default_camera_contexts();
+    return c;
+}
+
+rg::CameraContext context_from(const String& name) {
+    const godot::CharString utf8 = name.utf8();
+    return rg::camera_context_from_string(std::string(utf8.get_data())).value_or(rg::CameraContext::Driving);
+}
+
 double num(const Dictionary& d, const char* key, double fallback) {
     const godot::Variant v = d.get(String(key), godot::Variant(fallback));
     return static_cast<double>(v);
@@ -225,18 +236,35 @@ std::vector<std::optional<double>> grounds_from(const godot::Array& grounds) {
 
 } // namespace
 
-godot::PackedStringArray RgCameraMath::drive_view_names() {
+godot::PackedStringArray RgCameraMath::drive_view_names(const String& context) {
     godot::PackedStringArray names;
-    rg::DriveView v = rg::DriveView::Chase;
-    for (int i = 0; i < rg::kDriveViewCount; ++i) {
+    const rg::CameraContextConfig& cfg = contexts().of(context_from(context));
+    rg::DriveView v = rg::allowed_drive_view(rg::DriveView::Chase, cfg);
+    for (std::size_t i = 0; i < cfg.views.size(); ++i) {
         names.push_back(String(rg::to_string(v)));
-        v = rg::next_drive_view(v);
+        v = rg::next_drive_view(v, cfg);
     }
     return names;
 }
 
-String RgCameraMath::next_drive_view(const String& view) {
-    return String(rg::to_string(rg::next_drive_view(view_from(view))));
+String RgCameraMath::next_drive_view(const String& view, const String& context) {
+    return String(rg::to_string(rg::next_drive_view(view_from(view), contexts().of(context_from(context)))));
+}
+
+String RgCameraMath::allowed_drive_view(const String& view, const String& context) {
+    return String(rg::to_string(rg::allowed_drive_view(view_from(view), contexts().of(context_from(context)))));
+}
+
+bool RgCameraMath::idle_drift(const String& context) { return contexts().of(context_from(context)).idle_drift; }
+
+// "" on success, else the loader's message (the compiled defaults stay in force).
+String RgCameraMath::load_camera_contexts(const String& path) {
+    const godot::CharString utf8 = path.utf8();
+    std::string error;
+    const auto loaded = rg::load_camera_contexts_json(std::string(utf8.get_data()), error);
+    if (!loaded) return String(error.c_str());
+    contexts() = *loaded;
+    return String();
 }
 
 String RgCameraMath::toggle_cockpit_view(const String& view) {
@@ -259,6 +287,7 @@ Dictionary RgCameraMath::orbit_step(const Dictionary& state, const Dictionary& i
     s.distance_m = num(state, "distance_m", p.default_distance_m);
     s.idle_s = num(state, "idle_s", 0.0);
     rg::OrbitInput in;
+    in.idle_drift = static_cast<bool>(input.get(String("idle_drift"), godot::Variant(false)));
     in.look_x = num(input, "look_x", 0.0);
     in.look_y = num(input, "look_y", 0.0);
     in.zoom_steps = num(input, "zoom_steps", 0.0);
@@ -487,6 +516,7 @@ Dictionary RgCameraMath::orbit_rig_step(const Dictionary& state, const Dictionar
     in.zoom_steps = num(input, "zoom_steps", 0.0);
     in.zoom_key = num(input, "zoom_key", 0.0);
     in.live = flag(input, "live", true);
+    in.idle_drift = flag(input, "idle_drift", false);
     const rg::OrbitRigFrame f = rg::orbit_rig_step(s, in, dt);
     Dictionary d = orbit_rig_state_to(s);
     d["position"] = to_godot(f.position);
@@ -497,8 +527,11 @@ Dictionary RgCameraMath::orbit_rig_step(const Dictionary& state, const Dictionar
 void RgCameraMath::_bind_methods() {
     godot::ClassDB::bind_static_method("RgCameraMath",godot::D_METHOD("cockpit_look_step","state","input","dt","config"),&RgCameraMath::cockpit_look_step);
     godot::ClassDB::bind_static_method("RgCameraMath",godot::D_METHOD("steering_wheel_angle_rad","steer","lock_deg"),&RgCameraMath::steering_wheel_angle_rad);
-    godot::ClassDB::bind_static_method("RgCameraMath", godot::D_METHOD("drive_view_names"), &RgCameraMath::drive_view_names);
-    godot::ClassDB::bind_static_method("RgCameraMath", godot::D_METHOD("next_drive_view", "view"), &RgCameraMath::next_drive_view);
+    godot::ClassDB::bind_static_method("RgCameraMath", godot::D_METHOD("drive_view_names", "context"), &RgCameraMath::drive_view_names, godot::String("driving"));
+    godot::ClassDB::bind_static_method("RgCameraMath", godot::D_METHOD("next_drive_view", "view", "context"), &RgCameraMath::next_drive_view, godot::String("driving"));
+    godot::ClassDB::bind_static_method("RgCameraMath", godot::D_METHOD("allowed_drive_view", "view", "context"), &RgCameraMath::allowed_drive_view, godot::String("driving"));
+    godot::ClassDB::bind_static_method("RgCameraMath", godot::D_METHOD("idle_drift", "context"), &RgCameraMath::idle_drift, godot::String("driving"));
+    godot::ClassDB::bind_static_method("RgCameraMath", godot::D_METHOD("load_camera_contexts", "path"), &RgCameraMath::load_camera_contexts);
     godot::ClassDB::bind_static_method("RgCameraMath", godot::D_METHOD("toggle_cockpit_view", "view"), &RgCameraMath::toggle_cockpit_view);
     godot::ClassDB::bind_static_method("RgCameraMath", godot::D_METHOD("orbit_default_state"), &RgCameraMath::orbit_default_state);
     godot::ClassDB::bind_static_method("RgCameraMath", godot::D_METHOD("orbit_step", "state", "input", "dt"), &RgCameraMath::orbit_step);
