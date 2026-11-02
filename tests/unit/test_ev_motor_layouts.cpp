@@ -742,7 +742,7 @@ TEST_CASE("ev motors: a hypercar unit lands in the hybrid's traction motor and i
     CHECK_FALSE(vehicle.powertrain.components.empty());
 }
 
-TEST_CASE("ev motors: the garage dyno follows the hybrid's drive unit", "[ev][ev_motors][hybrid][garage_dyno]") {
+TEST_CASE("ev motors: the garage dyno follows the hybrid's drive unit", "[ev][ev_motors][hybrid][garage_dyno][niche]") {
     Fixture f;
     // a race pack (330 kW) lets the 450 kW unit show over the car's own 200 kW motor
     const std::vector<std::pair<std::string, rg::SetupValue>> base = {{"powertrain_install", std::string("hybrid_battery")},

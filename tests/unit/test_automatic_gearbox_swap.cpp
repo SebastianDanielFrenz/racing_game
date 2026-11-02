@@ -889,7 +889,7 @@ TEST_CASE("Hybrid supported gearboxes charge the battery in mechanical neutral",
   const auto motion=w.get_motion(session.chassis_body());CHECK(std::hypot(motion.linear.x,motion.linear.y)<.1);
  }
 }
-TEST_CASE("Hybrid READY and respawn recover electric drive and ICE startup", "[powertrain_swap][hybrid_reset]") {
+TEST_CASE("Hybrid READY and respawn recover electric drive and ICE startup", "[powertrain_swap][hybrid_reset][niche]") {
  Fixture f;
  for(const auto& box:{"auto_8at","dct_7","cvt_clutch"}) {
   INFO(box);rg::VehicleSetup setup;setup.vehicle_id="car_sedan";

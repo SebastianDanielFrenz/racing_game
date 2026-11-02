@@ -747,7 +747,7 @@ TEST_CASE("advice loader warnings: passed through as lines, the stage-map adviso
     CHECK(rg::build_advice(in, c).empty());
 }
 
-TEST_CASE("advisor: the hyper n2o setup shows the stage-map finding, a stock sedan does not", "[limit_advisor][stage_map]") {
+TEST_CASE("advisor: the hyper n2o setup shows the stage-map finding, a stock sedan does not", "[limit_advisor][stage_map][niche]") {
     World w = make_world();
     rg::LimitAdvisor advisor(shipped_config());
     advisor.request(make_request(w, "car_hyper_n2o", kStockSetup, "hyper"));
