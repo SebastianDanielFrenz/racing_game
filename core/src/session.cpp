@@ -1233,6 +1233,8 @@ void Session::apply_live_controls() {
     override_channel("handbrake", u.handbrake);
     override_channel("clutch", u.clutch);
     override_channel("starter", u.starter);
+    // A hybrid ignores `ignition`; its combustion engine only stops when the car is not "ready" (rg/player_mode.h).
+    if (world_->powertrain_state(vehicle_id_).hybrid_fitted) override_channel("electric.ready", u.electric_ready);
 }
 
 void Session::adopt_physics_channel_writes() {
