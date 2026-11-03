@@ -6,8 +6,8 @@
 // instead of its footprint prism - can jump onto the nose and walk up onto the roof without moving the car (the
 // walker-chassis contact pair is disabled: the controller resolves it, the kinematic body must not shove the car).
 // Measured 2026-11-03: box and hull settle at chassis z 0.504212588 (bit-identical); the walker jumps onto the nose and
-// ends on the roof with its feet 1.124 m above the ground, the car moved 0.0000 m (0.276 m before the pair was
-// disabled).
+// ends on the roof with its feet 1.132 m above the ground (on top of the on-foot merge 0f802a4; 1.124 m before), the
+// car moved 0.0000 m (0.276 m before the pair was disabled).
 //
 // TOOL-031: no Catch2 assertion runs on the loop thread.
 #include "rg/session.h"
