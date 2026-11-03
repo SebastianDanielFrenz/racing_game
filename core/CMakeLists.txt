@@ -57,6 +57,7 @@ add_library(rg_core STATIC
     src/environment.cpp
     src/npc_truck.cpp
     src/walker.cpp
+    src/walker_anim.cpp
     src/fpv_drone.cpp
     src/fpv_drone_sound.cpp
     src/npc_traffic.cpp
