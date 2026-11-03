@@ -23,6 +23,7 @@ add_library(rg_godot SHARED
   src/rg_tyre_sound.cpp
   src/rg_wind_noise.cpp
   src/rg_fpv_sound.cpp
+  src/rg_walker_animation.cpp
   src/rg_electric_motor_sound.cpp
   src/rg_render_focus.cpp
   src/rg_ring_streamer.cpp

@@ -312,6 +312,7 @@ void RgSimulation::run_terrain_init_worker(std::string world_config_path, std::s
     configure_vehicle_chassis(config, overrides);
     reuse_vehicle_definition(config);
     config.fpv_drone = fpv_config_;
+    config.walker = walker_config_;
     config.trailer = trailer_config_;
     config.trailer_restore = trailer_restore_;
     config.rolling_resistance_model=rolling_resistance_model_;
@@ -367,6 +368,7 @@ void RgSimulation::run_flat_init_worker(std::string vehicle_json_path, std::stri
     configure_vehicle_chassis(config, overrides);
     reuse_vehicle_definition(config);
     config.fpv_drone = fpv_config_;
+    config.walker = walker_config_;
     config.trailer = trailer_config_;
     config.trailer_restore = trailer_restore_;
     config.rolling_resistance_model = rolling_resistance_model_;
@@ -1323,6 +1325,15 @@ String RgSimulation::set_fpv_drone_config(const String& path) {
     return String();
 }
 
+String RgSimulation::set_walker_config(const String& path) {
+    std::string err;
+    const godot::CharString utf8 = path.utf8();
+    const auto c = rg::load_walker_config(utf8.get_data(), &err);
+    if (!c) return String(err.c_str());
+    walker_config_ = *c;
+    return String();
+}
+
 void RgSimulation::set_fpv_input(double move_right, double move_up, double move_forward, double yaw, double pitch) {
     if (!session_) return;
     rg::FpvDroneInput in;
@@ -1493,6 +1504,7 @@ void RgSimulation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("request_walker_enter"), &RgSimulation::request_walker_enter);
     godot::ClassDB::bind_method(D_METHOD("get_walker_state"), &RgSimulation::get_walker_state);
     godot::ClassDB::bind_method(D_METHOD("set_fpv_drone_config", "path"), &RgSimulation::set_fpv_drone_config);
+    godot::ClassDB::bind_method(D_METHOD("set_walker_config", "path"), &RgSimulation::set_walker_config);
     godot::ClassDB::bind_method(D_METHOD("set_fpv_input", "move_right", "move_up", "move_forward", "yaw", "pitch"),
                                 &RgSimulation::set_fpv_input);
     godot::ClassDB::bind_method(D_METHOD("get_fpv_state"), &RgSimulation::get_fpv_state);

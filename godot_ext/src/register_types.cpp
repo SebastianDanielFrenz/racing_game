@@ -12,6 +12,7 @@
 #include "rg_camera_math.h"
 #include "rg_camera_motion.h"
 #include "rg_fpv_sound.h"
+#include "rg_walker_animation.h"
 #include "rg_electric_motor_sound.h"
 #include "rg_tyre_sound.h"
 #include "rg_wind_noise.h"
@@ -60,6 +61,7 @@ void initialize_rg_godot_module(ModuleInitializationLevel p_level) {
     ClassDB::register_class<rg_godot::RgTyreSound>();
     ClassDB::register_class<rg_godot::RgWindNoise>();
     ClassDB::register_class<rg_godot::RgFpvSound>();
+    ClassDB::register_class<rg_godot::RgWalkerAnimation>();
     ClassDB::register_class<rg_godot::RgElectricMotorSound>();
     ClassDB::register_class<rg_godot::RgAssists>();
     ClassDB::register_class<rg_godot::RgDriverActions>();

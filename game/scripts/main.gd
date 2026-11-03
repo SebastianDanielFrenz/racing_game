@@ -569,6 +569,10 @@ func _build_scene(user_args: PackedStringArray) -> void:
 	var fpv_err: String = _simulation.set_fpv_drone_config(fpv_config_path)
 	if fpv_err != "":
 		push_warning("fpv drone config: " + fpv_err + " (built-in defaults)")
+	# On foot: speeds, accelerations and jump from data/controls/walker.json (the animation/model blocks are read by walker_visual.gd).
+	var walker_err: String = _simulation.set_walker_config(ProjectSettings.globalize_path("res://../data/controls/walker.json"))
+	if walker_err != "":
+		push_warning("walker config: " + walker_err + " (built-in defaults)")
 	# Towing (rg/trailer.h): the config, and the file the player's trailer is kept in between worlds and runs.
 	_apply_user_dir_flag(user_args)
 	var trailer_err: String = _simulation.set_trailer_config(ProjectSettings.globalize_path("res://../data/trailers/trailers.json"), _user_dir().path_join("trailer.json"))
