@@ -713,6 +713,7 @@ godot::Dictionary RgGarage::prepare_drive(const String& id) {
                                              static_cast<float>(s.chassis.half_extents[1]),
                                              static_cast<float>(s.chassis.half_extents[2]));
     chassis["z_m"] = s.chassis.spawn_z_m;
+    if (!s.chassis.collision_path.empty()) chassis["collision"] = from_std(s.chassis.collision_path);
     d["chassis"] = chassis;
     d["assist_auto_clutch"] = s.assist_auto_clutch;
     d["assist_auto_blip"] = s.assist_auto_blip;

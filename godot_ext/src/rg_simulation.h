@@ -52,6 +52,7 @@ struct VehicleOverrides {
     ps::real chassis_mass_kg = 1500.0;
     ps::Vec3 chassis_half_extents{2.0, 0.4, 0.15};
     ps::real chassis_z_m = 0.6;
+    std::string chassis_collision_path; // catalog chassis.collision, absolute; empty = the box
     std::string engine_map_cache_dir;
     std::string turbo_map_extension_path; // "" = stage maps are used as loaded
     std::string damage_config_path;       // data/vehicles/damage.json ("" = no damage model)

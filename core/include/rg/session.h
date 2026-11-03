@@ -163,6 +163,10 @@ struct SessionConfig {
     ps::Vec3 chassis_half_extents{2.0, 0.4, 0.15};
     ps::real chassis_z_m = 0.6;
     ps::real chassis_friction = 0.5;
+    // Optional chassis collision hull (catalog chassis.collision, physics_sim.chassis_hull/1). Non-empty: the chassis
+    // body collides with the hull, the box above keeps the mass properties (BodyDesc::mass_shape), and the walker
+    // collides with the parked car instead of its footprint prism (it can stand on the roof). Empty = the box.
+    std::string chassis_collision_path;
     ps::Vec3 chassis_initial_velocity{0.0, 0.0, 0.0};
 
     // Resolved (absolute, or relative to the process's CWD) paths - the

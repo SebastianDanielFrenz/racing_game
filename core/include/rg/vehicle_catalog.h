@@ -40,6 +40,9 @@ struct VehicleChassis {
     std::string body_mass_source;
     std::array<double, 3> half_extents{2.0, 0.4, 0.15}; // chassis collision box, ISO (x fwd, y left, z up)
     double spawn_z_m = 0.6;                              // chassis height above the ground at spawn
+    // Optional collision hull (physics_sim.chassis_hull/1, resolved absolute path; empty = the half_extents box). The
+    // box still sets the mass, centre of mass and inertia (BodyDesc::mass_shape), so the hull changes contacts only.
+    std::string collision_path;
     std::string source;                                  // where the numbers come from
 };
 
