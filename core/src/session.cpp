@@ -17,6 +17,7 @@
 #include "g2m/world/surface_id_table.h"
 
 #include "ps/backend/shape_desc.h"
+#include "ps/io/chassis_hull_io.h"
 #include "ps/io/vehicle_io.h"
 #include "ps/math/transcendental.h"
 #include "ps/vehicle/vehicle_reset.h"
@@ -316,6 +317,12 @@ void Session::build_world_contents(const SessionConfig& config) {
     {
         ps::BodyDesc desc;
         desc.shape = ps::BoxShape{config.chassis_half_extents};
+        if (!config.chassis_collision_path.empty()) {
+            // The hull carries the contacts (roof, nose, flanks, underbody); the box keeps the authored mass properties.
+            // The vehicle's wheel casts exclude their own chassis, so the hull reaching into the arches is harmless.
+            desc.mass_shape = desc.shape;
+            desc.shape = ps::io::load_chassis_hull_json(config.chassis_collision_path);
+        }
         desc.motion = ps::BodyMotionType::Dynamic;
         desc.mass = config.chassis_mass_kg;
         desc.pose = chassis_pose;
@@ -1725,9 +1732,12 @@ void Session::spawn_walker() {
     }
     if (!walker_) walker_ = std::make_unique<WalkerController>(*world_, config_.walker);
     const ps::Pose chassis = world_->get_pose(chassis_body_);
-    walker_->set_ignored_bodies({chassis_body_});
+    // A car with a collision hull is a real obstacle the walker can stand on: the queries see it and the footprint
+    // prism is not used (it stays the spawn-spot and enter-range outline). A thin-box car is replaced by the prism.
+    const bool hull = !config_.chassis_collision_path.empty();
+    walker_->set_ignored_bodies(hull ? std::vector<ps::BodyId>{} : std::vector<ps::BodyId>{chassis_body_});
     walker_footprint_ = own_car_footprint();
-    walker_->set_obstacles(std::span<const OrientedRect>(&walker_footprint_, 1));
+    walker_->set_obstacles(std::span<const OrientedRect>(&walker_footprint_, hull ? 0 : 1));
 
     const ps::Vec3 forward = chassis.orientation.rotate(ps::Vec3::unit_x());
     const double yaw = ps::math::atan2(forward.y, forward.x);
@@ -1738,6 +1748,9 @@ void Session::spawn_walker() {
     const SpawnSpot spot = select_spawn_spot(walker_footprint_, chassis.position, yaw, config_.walker.radius_m,
                                              kDriverDoorX, kSpawnClearanceM, walker_footprint_.z_max + 0.1, probe);
     walker_->spawn(spot.feet, spot.yaw_rad);
+    // The walker resolves its contacts with a hull car itself; its kinematic body (infinite mass) must not also shove
+    // the parked car through Jolt contacts. World::destroy_body drops the pair when the walker despawns.
+    if (hull) world_->set_disabled_collision_pairs({{walker_->body(), chassis_body_}});
     walker_enter_distance_m_ = distance_to_rect(walker_footprint_, spot.feet.x, spot.feet.y);
     walker_can_enter_ = within_enter_range(walker_footprint_, spot.feet, config_.walker.enter_range_m,
                                            config_.walker.enter_max_dz_m);
@@ -1911,7 +1924,7 @@ void Session::update_walker() {
     input.jump = walker_jump_.exchange(0, std::memory_order_relaxed) > 0;
     // The car may still be rolling to a stop (or be relocated): refresh its footprint.
     walker_footprint_ = own_car_footprint();
-    walker_->set_obstacles(std::span<const OrientedRect>(&walker_footprint_, 1));
+    walker_->set_obstacles(std::span<const OrientedRect>(&walker_footprint_, config_.chassis_collision_path.empty() ? 1 : 0));
     const WalkerState& st = walker_->step(input, 1.0 / config_.tick_rate_hz);
     walker_enter_distance_m_ = distance_to_rect(walker_footprint_, st.feet.x, st.feet.y);
     walker_can_enter_ = within_enter_range(walker_footprint_, st.feet, config_.walker.enter_range_m,

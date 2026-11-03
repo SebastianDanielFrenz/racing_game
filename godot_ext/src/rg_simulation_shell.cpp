@@ -74,6 +74,8 @@ void RgSimulation::set_vehicle_overrides(const godot::Dictionary& overrides) {
         o.chassis_half_extents = ps::Vec3{h.x, h.y, h.z};
         o.chassis_z_m = static_cast<double>(overrides["z_m"]);
         if (overrides.has("mass_kg")) o.chassis_mass_kg = static_cast<double>(overrides["mass_kg"]);
+        if (overrides.has("collision"))
+            o.chassis_collision_path = std::string(godot::String(overrides["collision"]).utf8().get_data());
     }
     if (overrides.has("engine_map_cache_dir"))
         o.engine_map_cache_dir = std::string(godot::String(overrides["engine_map_cache_dir"]).utf8().get_data());

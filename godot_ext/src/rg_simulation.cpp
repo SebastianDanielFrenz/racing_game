@@ -84,6 +84,7 @@ void configure_vehicle_chassis(rg::SessionConfig& config, const VehicleOverrides
         config.chassis_mass_kg = overrides.chassis_mass_kg;
         config.chassis_half_extents = overrides.chassis_half_extents;
         config.chassis_z_m = overrides.chassis_z_m;
+        config.chassis_collision_path = overrides.chassis_collision_path;
         return;
     }
     const auto slash = config.vehicle_json_path.find_last_of("/\\");

@@ -54,6 +54,7 @@ add_executable(rg_unit_tests
   test_session_reinit.cpp
   test_player_mode.cpp
   test_walker.cpp
+  test_chassis_hull_session.cpp
   test_session_walker.cpp
   test_fpv_drone.cpp
   test_session_fpv.cpp

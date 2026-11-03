@@ -258,6 +258,18 @@ std::optional<VehicleCatalog> parse_vehicle_catalog(const std::string& json_text
                 return std::nullopt;
             }
             detail::get_string(*chassis, "source", e.chassis.source);
+            if (chassis->contains("collision")) {
+                std::string collision_rel;
+                if (!detail::get_string(*chassis, "collision", collision_rel) || collision_rel.empty()) {
+                    fail(err, where, "chassis.collision must be a path to a chassis hull file");
+                    return std::nullopt;
+                }
+                e.chassis.collision_path = resolve(repo_root, collision_rel);
+                if (!fs::is_regular_file(fs::path(e.chassis.collision_path), ec)) {
+                    fail(err, where, "chassis collision hull not found: " + e.chassis.collision_path);
+                    return std::nullopt;
+                }
+            }
             if (chassis->contains("body_mass_kg")) {
                 double body = 0.0;
                 if (!detail::get_number(*chassis, "body_mass_kg", body) || !(body > 10.0) || !(body < e.chassis.mass_kg)) {
