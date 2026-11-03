@@ -8,7 +8,7 @@
     { "path": "vehicle_visual.gd", "why": "Vehicle body, glass and lamp materials: the world." },
     { "path": "car_thumbnails.gd", "why": "The small stage a car's thumbnail is photographed on: the world, seen through a picture." },
     { "path": "garage_scene.gd", "why": "The garage room and its lights: the world." },
-    { "path": "walker_visual.gd", "why": "The figure on foot: the world." },
+    { "path": "walker_model.gd", "why": "The figure on foot (skin, hair, clothes from data/controls/walker.json): the world." },
     { "path": "headlights.gd", "why": "Headlight beams: the world." },
     { "path": "exterior_lamps.gd", "why": "Outer lamps of a car: the world." },
     { "path": "weather_fx.gd", "why": "Rain, snow and lightning in the scene: the world." }
