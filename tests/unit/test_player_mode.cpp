@@ -359,6 +359,7 @@ TEST_CASE("player mode: the unattended policy", "[player_mode]") {
     CHECK(moving.steer == 0.0);
     CHECK(moving.clutch == 1.0);
     CHECK(moving.starter == 0.0);
+    CHECK(moving.electric_ready == 0.0); // hybrids are switched off (rg/player_mode.h)
     CHECK(moving.brake == rg::kUnattendedRollingBrake);
     CHECK(moving.handbrake == 0.0);
     const rg::UnattendedControls parked = rg::unattended_controls(0.5);

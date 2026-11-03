@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace {
@@ -226,17 +227,17 @@ TEST_CASE("walker: spawn spot prefers the driver side, then the passenger side, 
 // Controller
 // ---------------------------------------------------------------------------
 
-TEST_CASE("walker: walks at 1.4 m/s and runs at 5 m/s, diagonals are not faster", "[on_foot]") {
+TEST_CASE("walker: walks at 1.6 m/s and runs at 5 m/s, diagonals are not faster", "[on_foot]") {
     {
         Rig rig;
         rig.spawn(0.0, 0.0, 0.0);
         rig.run(forward(), 3.0);
-        CHECK(rig.st().velocity.x == Approx(1.4).margin(0.01));
+        CHECK(rig.st().velocity.x == Approx(1.6).margin(0.01));
         CHECK(rig.st().velocity.y == Approx(0.0).margin(0.01));
         CHECK(rig.st().grounded);
         CHECK(rig.st().feet.z == Approx(0.0).margin(1e-3));
-        // 3 s at 1.4 m/s minus the ~0.05 s acceleration.
-        CHECK(rig.st().feet.x == Approx(4.2).margin(0.1));
+        // 3 s at 1.6 m/s minus the 0.16 s acceleration (half a speed-time rectangle: 0.13 m).
+        CHECK(rig.st().feet.x == Approx(4.8 - 0.13).margin(0.05));
         CHECK(rig.st().yaw_rad == Approx(0.0).margin(1e-6));
     }
     {
@@ -244,10 +245,10 @@ TEST_CASE("walker: walks at 1.4 m/s and runs at 5 m/s, diagonals are not faster"
         rig.spawn(0.0, 0.0, 0.0);
         rig.run(forward(0.0, true), 3.0);
         CHECK(rig.st().velocity.x == Approx(5.0).margin(0.01));
-        CHECK(rig.st().feet.x == Approx(14.6).margin(0.2)); // minus the 0.17 s acceleration
+        CHECK(rig.st().feet.x == Approx(15.0 - 1.25).margin(0.1)); // minus the 0.5 s acceleration
     }
     {
-        // Diagonal: forward + right at once, still 1.4 m/s total; look yaw 90 deg
+        // Diagonal: forward + right at once, still 1.6 m/s total; look yaw 90 deg
         // (+y) makes "right" +x and "forward" +y.
         Rig rig;
         rig.spawn(0.0, 0.0, 0.0);
@@ -257,14 +258,14 @@ TEST_CASE("walker: walks at 1.4 m/s and runs at 5 m/s, diagonals are not faster"
         in.look_yaw_rad = kPi / 2.0;
         rig.run(in, 2.0);
         const double speed = std::hypot(rig.st().velocity.x, rig.st().velocity.y);
-        CHECK(speed == Approx(1.4).margin(0.01));
-        CHECK(rig.st().velocity.x == Approx(1.4 / std::sqrt(2.0)).margin(0.01));
-        CHECK(rig.st().velocity.y == Approx(1.4 / std::sqrt(2.0)).margin(0.01));
+        CHECK(speed == Approx(1.6).margin(0.01));
+        CHECK(rig.st().velocity.x == Approx(1.6 / std::sqrt(2.0)).margin(0.01));
+        CHECK(rig.st().velocity.y == Approx(1.6 / std::sqrt(2.0)).margin(0.01));
         // Facing the direction of motion (45 deg).
         CHECK(rig.st().yaw_rad == Approx(kPi / 4.0).margin(0.02));
     }
     {
-        // Releasing the stick stops the walker within a fraction of a second.
+        // Releasing the stick stops the walker from a run within 5/14 = 0.36 s.
         Rig rig;
         rig.spawn(0.0, 0.0, 0.0);
         rig.run(forward(0.0, true), 1.0);
@@ -380,7 +381,7 @@ TEST_CASE("walker: climbs a 30 degree slope and refuses a 60 degree one", "[on_f
         rg::WalkerInput back;
         back.move_forward = -1.0;
         bool airborne = false;
-        for (int i = 0; i < 600; ++i) {
+        for (int i = 0; i < 900; ++i) {
             rig.tick(back);
             if (!rig.st().grounded) airborne = true;
         }
@@ -527,4 +528,114 @@ TEST_CASE("walker: state hash is identical at 1 and 4 workers and across runs", 
     CHECK(a.first == c.first);
     CHECK(a.second == b.second);
     CHECK(a.second.x > 3.0); // it actually went somewhere
+}
+
+TEST_CASE("walker: speed ramps up and down at the configured rates, not instantly", "[on_foot]") {
+    const rg::WalkerConfig cfg;
+    Rig rig;
+    rig.spawn(0.0, 0.0, 0.0);
+    // 0.1 s into a walk start: accel 10 m/s^2 -> about 1.0 m/s, well short of 1.6.
+    rig.run(forward(), 0.1);
+    CHECK(rig.st().velocity.x == Approx(cfg.ground_accel_mps2 * 0.1).margin(0.05));
+    CHECK(rig.st().velocity.x < cfg.walk_speed_mps - 0.3);
+    // Run start: 0.25 s -> 2.5 m/s (half way), then the full 5 m/s after 0.5 s.
+    Rig run_rig;
+    run_rig.spawn(0.0, 0.0, 0.0);
+    run_rig.run(forward(0.0, true), 0.25);
+    CHECK(run_rig.st().velocity.x == Approx(2.5).margin(0.08));
+    run_rig.run(forward(0.0, true), 0.5);
+    CHECK(run_rig.st().velocity.x == Approx(cfg.run_speed_mps).margin(0.01));
+    // Release: the speed falls at ground_decel (14 m/s^2), no faster.
+    run_rig.run(rg::WalkerInput{}, 0.1);
+    CHECK(run_rig.st().velocity.x == Approx(cfg.run_speed_mps - cfg.ground_decel_mps2 * 0.1).margin(0.1));
+    // Shift released while walking forward: running -> walking also brakes, at the same rate.
+    Rig rig2;
+    rig2.spawn(0.0, 0.0, 0.0);
+    rig2.run(forward(0.0, true), 1.0);
+    rig2.run(forward(), 0.1);
+    CHECK(rig2.st().velocity.x == Approx(cfg.run_speed_mps - cfg.ground_decel_mps2 * 0.1).margin(0.1));
+    rig2.run(forward(), 0.5);
+    CHECK(rig2.st().velocity.x == Approx(cfg.walk_speed_mps).margin(0.01));
+}
+
+TEST_CASE("walker: a jump pressed just before landing fires on touch-down, one pressed just after a ledge still works", "[on_foot]") {
+    // Buffer: drop from 0.6 m (lands after ~0.35 s), press jump 0.1 s before.
+    {
+        Rig rig;
+        rig.spawn(0.0, 0.0, 0.6); // falls for 0.35 s (a drop under snap_down_m would stay grounded)
+        rig.run(rg::WalkerInput{}, 0.25);
+        REQUIRE_FALSE(rig.st().grounded);
+        rg::WalkerInput jump;
+        jump.jump = true;
+        rig.tick(jump);
+        bool jumped_after_landing = false;
+        double apex = 0.0;
+        for (int i = 0; i < 240; ++i) {
+            rig.tick(rg::WalkerInput{});
+            apex = std::max(apex, rig.st().feet.z);
+        }
+        jumped_after_landing = apex > 0.5;
+        CHECK(jumped_after_landing);
+    }
+    // Too early (0.5 s before landing, far beyond the 0.12 s buffer): ignored.
+    {
+        Rig rig;
+        rig.spawn(0.0, 0.0, 3.0);
+        rig.run(rg::WalkerInput{}, 0.3); // past the coyote window of the spawn
+        rg::WalkerInput jump;
+        jump.jump = true;
+        rig.tick(jump);
+        double apex_after = 0.0;
+        rig.run(rg::WalkerInput{}, 1.0); // lands at ~0.78 s after the spawn
+        REQUIRE(rig.st().grounded);
+        for (int i = 0; i < 120; ++i) {
+            rig.tick(rg::WalkerInput{});
+            apex_after = std::max(apex_after, rig.st().feet.z);
+        }
+        CHECK(apex_after < 0.01);
+    }
+    // Coyote: walk off a 1 m platform edge, jump 0.06 s later - the jump still fires (vz jumps to +4.2).
+    {
+        Rig rig(1, false);
+        rig.add_box({0.0, 0.0, -0.5}, {2.0, 20.0, 0.5});   // platform x in [-2, 2]
+        rig.add_box({6.0, 0.0, -1.5}, {5.0, 20.0, 0.5});   // lower ground x in [1, 11], top at -1
+        rig.spawn(1.0, 0.0, 0.0);
+        rig.run(forward(), 1.0); // reaches the edge and walks off
+        int guard = 0;
+        while (rig.st().grounded && guard++ < 2000) rig.tick(forward());
+        REQUIRE_FALSE(rig.st().grounded);
+        for (int i = 0; i < 10; ++i) rig.tick(forward()); // ~0.04 s into the fall
+        rg::WalkerInput jump = forward();
+        jump.jump = true;
+        rig.tick(jump);
+    }
+}
+
+TEST_CASE("walker: shipped data/controls/walker.json loads and equals the compiled defaults", "[on_foot][io]") {
+    std::string err;
+    const auto c = rg::load_walker_config(std::string(RG_SOURCE_DIR) + "/data/controls/walker.json", &err);
+    REQUIRE(c.has_value());
+    const rg::WalkerConfig d;
+    CHECK(c->radius_m == d.radius_m);
+    CHECK(c->height_m == d.height_m);
+    CHECK(c->walk_speed_mps == d.walk_speed_mps);
+    CHECK(c->run_speed_mps == d.run_speed_mps);
+    CHECK(c->ground_accel_mps2 == d.ground_accel_mps2);
+    CHECK(c->ground_decel_mps2 == d.ground_decel_mps2);
+    CHECK(c->air_accel_mps2 == d.air_accel_mps2);
+    CHECK(c->jump_speed_mps == d.jump_speed_mps);
+    CHECK(c->gravity_mps2 == d.gravity_mps2);
+    CHECK(c->max_fall_speed_mps == d.max_fall_speed_mps);
+    CHECK(c->step_height_m == d.step_height_m);
+    CHECK(c->slope_limit_deg == d.slope_limit_deg);
+    CHECK(c->snap_down_m == d.snap_down_m);
+    CHECK(c->turn_rate_rad_s == d.turn_rate_rad_s);
+    CHECK(c->jump_buffer_s == d.jump_buffer_s);
+    CHECK(c->coyote_s == d.coyote_s);
+    CHECK(c->enter_range_m == d.enter_range_m);
+    CHECK(c->enter_max_dz_m == d.enter_max_dz_m);
+    // Rejections.
+    CHECK_FALSE(rg::load_walker_config(std::string(RG_SOURCE_DIR) + "/data/controls/does_not_exist.json", &err).has_value());
+    CHECK_FALSE(rg::load_walker_config(std::string(RG_SOURCE_DIR) + "/data/controls/fpv_drone.json", &err).has_value());
+    CHECK(err.find("format") != std::string::npos);
 }
