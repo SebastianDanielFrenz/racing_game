@@ -36,7 +36,8 @@
       "enabled": true,
       "paved": "asphalt",
       "unpaved": "dirt",
-      "off_road": "grass"
+      "off_road": "grass",
+      "tiers": "data/world/road_tiers.json"
     }
   },
   "terrain_smoothing": {

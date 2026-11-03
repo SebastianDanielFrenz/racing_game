@@ -133,8 +133,15 @@ func _make_mesh(data: Dictionary) -> ArrayMesh:
 	arrays[Mesh.ARRAY_TEX_UV2] = data.uv2
 	arrays[Mesh.ARRAY_COLOR] = data.colours
 	arrays[Mesh.ARRAY_INDEX] = data.indices
+	# Road clearing tier (core rg/road_tiers.h) per vertex = tier + 1, 0 = none: one float in ARRAY_CUSTOM0, read by
+	# shaders/road.gdshader as CUSTOM0.x (every other vertex channel of a ribbon is taken, see rg_terrain_view.cpp).
+	var tiers: PackedFloat32Array = data.get("tiers",PackedFloat32Array())
+	var format_flags := 0
+	if tiers.size()==data.vertices.size():
+		arrays[Mesh.ARRAY_CUSTOM0] = tiers
+		format_flags = Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},format_flags)
 	mesh.surface_set_material(0,_material)
 	return mesh
 

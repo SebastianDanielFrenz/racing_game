@@ -31,6 +31,11 @@ struct WetLook {
     double snow = 0;         // snow lying on the ground 0 none .. 1 fully white
 };
 
+// Snow lying on a surface, 0 none .. 1 fully white: the physics snow pack (mm water equivalent) over cfg.snow_full_mm,
+// clamped; 0 for a non-finite pack. The ONE normalisation of WetLook::snow and of the per-road-tier shader values
+// (rg/road_tiers.h), so what a ribbon shows is the same number as the physics class value.
+double snow_cover(double snow_mm, const WetLookConfig& cfg);
+
 // The instantaneous target from one weather sample (no smoothing). snow_mm: the physics snow pack under the car
 // (water equivalent).
 WetLook wet_look_target(double water_mm, double precip_mm_h, double air_temp_c, const WetLookConfig& cfg,

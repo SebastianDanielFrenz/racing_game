@@ -427,6 +427,18 @@ void stamp_route_surface_classes(g2m::TerrainClassTile& classes, const g2m::worl
             else physics_surface = g2m::SurfaceKind::Asphalt;
         }
         const auto land = static_cast<std::uint8_t>(unpaved ? g2m::LandClass::UnpavedRoad : g2m::LandClass::PavedRoad);
+        // Road clearing tier (TerrainClassTile::road_tier, t + 1; 0 = none): only a paved carriageway bed carries its
+        // road's tier - the ribbon vertex's road_tier (g2m::kNoRoadTier / out of range = no tier information).
+        std::uint8_t tier_plus1 = 0;
+        if (paved_bed) {
+            for (const auto* v : {&a, &b, &c}) {
+                if (v->road_tier >= 0.0f && v->road_tier < static_cast<float>(g2m::kRoadTierSlots)) {
+                    tier_plus1 = static_cast<std::uint8_t>(std::lround(v->road_tier) + 1);
+                    break;
+                }
+            }
+        }
+        if (tier_plus1 != 0 && classes.road_tier.empty()) classes.road_tier.assign(g2m::kTerrainClassNodes, 0);
         const auto role = static_cast<std::uint8_t>(walkway ? g2m::TerrainRole::Sidewalk : g2m::TerrainRole::RoadBed);
         for (int j = iy0; j <= iy1; ++j) {
             const double y = class_n0 + static_cast<double>(j);
@@ -457,6 +469,7 @@ void stamp_route_surface_classes(g2m::TerrainClassTile& classes, const g2m::worl
                 stamped_height[node] = height;
                 stamped_priority[node] = priority;
                 classes.land_class[node] = land;
+                if (!classes.road_tier.empty()) classes.road_tier[node] = tier_plus1; // a later non-tiered stamp clears it
                 classes.surface[node] = static_cast<std::uint8_t>(physics_surface);
                 classes.role[node] = role;
                 classes.rank[node] = std::max<std::uint8_t>(1, classes.rank[node]);

@@ -170,6 +170,15 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
         if (!rail_config) return fail("WorldTerrain::open: rail: " + rail_err);
         wt->rail_config_ = std::make_shared<const RailConfig>(std::move(*rail_config));
     }
+    if (!config.physics.road_surfaces.tiers.empty()) {
+        // "osm" (road mode) and "none" (route-stamped class tiles) carry tiers; "served" class cells have no tier channel.
+        if (!wt->road_profiles_enabled_ || (config.render_classes_served && !config.render_classes_none))
+            return fail("WorldTerrain::open: road tiers need physics.road_surfaces.enabled and render_classes \"osm\" or \"none\"");
+        std::string tiers_err;
+        auto tiers = load_road_tiers_config(config.physics.road_surfaces.tiers, &tiers_err);
+        if (!tiers) return fail("WorldTerrain::open: road tiers: " + tiers_err);
+        wt->road_tiers_ = std::make_shared<const RoadTiersConfig>(std::move(*tiers));
+    }
     service_cfg.zone = g2m::geo::UtmZone{config.session_origin_utm.zone};
     service_cfg.e0_m = static_cast<std::int64_t>(e0_rounded);
     service_cfg.n0_m = static_cast<std::int64_t>(n0_rounded);
@@ -519,7 +528,10 @@ std::shared_ptr<const g2m::world::RoadRibbonTile> WorldTerrain::road_visual_tile
         const auto build_started = std::chrono::steady_clock::now();
         g2m::world::RoadRibbonTile mesh;
         if (geometry) {
-            mesh = g2m::world::build_road_ribbons(*geometry, key, ground, lift, separation_);
+            // Road clearing tiers: every ribbon vertex carries its road's tier (RoadRibbonVertex::road_tier), null = 255.
+            g2m::world::RoadRibbonOptions ribbon_options;
+            if (road_tiers_) ribbon_options.road_tiers = &road_tiers_->map;
+            mesh = g2m::world::build_road_ribbons(*geometry, key, ground, lift, separation_, ribbon_options);
             append_route_surface_mesh(mesh, *geometry, key, ground, lift, separation_);
         } else {
             mesh.key = key;
@@ -765,6 +777,27 @@ TerrainViewSource WorldTerrain::view_source() {
 
 g2m::world::RoadSegmentsResult WorldTerrain::road_segments_shared(const g2m::TileKey& key, g2m::world::Priority priority) {
     g2m::world::RoadSegmentsFetchFn fetch_fn = [this, priority](const g2m::TileKey& k) -> g2m::world::RoadSegmentsResult {
+        if (road_tiers_) {
+            // Road clearing tiers: the service's own road_segments product is extracted without a tier map, so the same
+            // pure extraction (identical order and fields) is run here on the decoded g2m.src.osm tile with the tier
+            // rules; RoadSegment::tier is the only difference. The service caches the OSM tile.
+            auto osm = service_->source_osm(k, priority);
+            if (!wait_ticket(osm)) return g2m::world::RoadSegmentsResult{g2m::world::RoadFetchStatus::Failed, nullptr};
+            if (osm.state() == g2m::world::TileState::Ready) {
+                const auto tile = osm.value();
+                return g2m::world::RoadSegmentsResult{g2m::world::RoadFetchStatus::Ok,
+                    std::make_shared<const std::vector<g2m::RoadSegment>>(g2m::extract_road_segments(
+                        tile->data, service_->frame().zone(), g2m::RoadStyle::default_style(), &road_tiers_->map))};
+            }
+            if (osm.state() == g2m::world::TileState::Absent)
+                return g2m::world::RoadSegmentsResult{g2m::world::RoadFetchStatus::Absent,
+                    std::make_shared<const std::vector<g2m::RoadSegment>>()};
+            std::fprintf(stderr,
+                         "WorldTerrain::road_segments_shared: g2m.src.osm fetch/decode failed (tile %s) - "
+                         "reporting no roads for this tile\n",
+                         g2m::to_string(k).c_str());
+            return g2m::world::RoadSegmentsResult{g2m::world::RoadFetchStatus::Failed, nullptr};
+        }
         auto ticket = service_->road_segments(k, priority);
         if (!wait_ticket(ticket)) return g2m::world::RoadSegmentsResult{g2m::world::RoadFetchStatus::Failed, nullptr};
         switch (ticket.state()) {

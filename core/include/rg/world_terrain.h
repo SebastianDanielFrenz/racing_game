@@ -14,6 +14,7 @@
 #include "rg/buildings.h"
 #include "g2m/world/road_ribbons.h"
 #include "rg/road_surface.h"
+#include "rg/road_tiers.h"
 #include "rg/terrain_colours.h"
 #include "rg/terrain_render.h"
 #include "rg/rail_meshes.h"
@@ -145,6 +146,9 @@ public:
     // The look and collision numbers (data/world/rail.json). Null config = no rail collision decks.
     void set_rail_config(std::shared_ptr<const RailConfig> config);
     [[nodiscard]] std::shared_ptr<const RailConfig> rail_config() const;
+    // The road clearing tiers (rg/road_tiers.h), null unless physics.road_surfaces.tiers is set. With them the road
+    // segments of road_segments_shared carry RoadSegment::tier and the ribbons RoadRibbonVertex::road_tier.
+    [[nodiscard]] std::shared_ptr<const RoadTiersConfig> road_tiers() const { return road_tiers_; }
     // Collision decks of the rail bridges within `radius_m` of the UTM point (a piece reaches up to 512 m past its tile).
     // Sim thread, never waits: tiles are requested in the background and appear once derived; a deck is built once
     // every ground height under it is known (spans over unknown ground have no collision, so nothing ever blocks a road).
@@ -361,6 +365,7 @@ private:
     bool rail_served_ = false;    // set once, at open(), from world_config "rail"
     mutable std::mutex rail_mutex_;
     std::shared_ptr<const RailConfig> rail_config_;
+    std::shared_ptr<const RoadTiersConfig> road_tiers_; // null = no tiers
     struct RailDeckTile {
         g2m::world::Ticket<g2m::RailGeomTile> ticket;
         std::vector<std::shared_ptr<const RoadDeck>> decks;

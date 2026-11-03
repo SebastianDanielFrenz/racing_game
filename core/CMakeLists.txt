@@ -73,6 +73,7 @@ add_library(rg_core STATIC
     src/world_terrain.cpp
     src/view_build_progress.cpp
     src/road_surface.cpp
+    src/road_tiers.cpp
     src/route_surface_mesh.cpp
     src/surface_layers.cpp
     src/terrain_smoothing.cpp

@@ -904,6 +904,70 @@ TEST_CASE("load_world_config: road_surfaces enabled alone leaves paved/unpaved/o
     CHECK(cfg->physics.road_surfaces.off_road == "grass");
 }
 
+// --- "physics.road_surfaces.tiers" (road clearing tiers, rg/road_tiers.h) ---
+
+TEST_CASE("load_world_config: road_surfaces.tiers is resolved, absent means no tiers", "[world_config][road_tiers]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    json j = valid_world_config_json();
+    j["physics"] = {{"road_surfaces", {{"enabled", true}}}};
+    {
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->physics.road_surfaces.tiers.empty());
+    }
+    const std::string abs = (fs::temp_directory_path() / "road_tiers_test.json").string();
+    j["physics"]["road_surfaces"]["tiers"] = abs;
+    TempFile file = TempFile::from_json(j);
+    std::string err;
+    auto cfg = rg::load_world_config(file.path(), &err);
+    REQUIRE(cfg.has_value());
+    CHECK(fs::path(cfg->physics.road_surfaces.tiers) == fs::path(abs).lexically_normal());
+}
+
+TEST_CASE("load_world_config: road_surfaces.tiers needs osm or none (not served) and enabled road surfaces", "[world_config][road_tiers]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    const std::string abs = (fs::temp_directory_path() / "road_tiers_test.json").string();
+    // "osm" (road mode) and "none" (route-stamped class tiles, the shipped mode) carry a tier channel, "served" does not.
+    for (const char* mode : {"osm", "none"}) {
+        json j = valid_world_config_json();
+        j["render_classes"] = mode;
+        j["physics"] = {{"road_surfaces", {{"enabled", true}, {"tiers", abs}}}};
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        INFO(mode << ": " << err);
+        REQUIRE(cfg.has_value());
+        CHECK(fs::path(cfg->physics.road_surfaces.tiers) == fs::path(abs).lexically_normal());
+    }
+    {
+        json j = valid_world_config_json();
+        j["render_classes"] = "served";
+        j["physics"] = {{"road_surfaces", {{"enabled", true}, {"tiers", abs}}}};
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        CHECK_FALSE(rg::load_world_config(file.path(), &err).has_value());
+        CHECK(err.find("tier") != std::string::npos);
+        CHECK(err.find("served") != std::string::npos);
+    }
+    {
+        json j = valid_world_config_json();
+        j["physics"] = {{"road_surfaces", {{"enabled", false}, {"tiers", abs}}}};
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        CHECK_FALSE(rg::load_world_config(file.path(), &err).has_value());
+        CHECK(err.find("enabled") != std::string::npos);
+    }
+    {
+        json j = valid_world_config_json();
+        j["physics"] = {{"road_surfaces", {{"enabled", true}, {"tiers", ""}}}};
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        CHECK_FALSE(rg::load_world_config(file.path(), &err).has_value());
+    }
+}
+
 TEST_CASE("load_world_config: physics.road_surfaces is not an object", "[world_config]") {
     ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
     json j = valid_world_config_json();

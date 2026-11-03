@@ -692,6 +692,39 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
                     return std::nullopt;
                 }
             }
+            // Optional road clearing tiers (rg/road_tiers.h): a repo-root-relative rg.road_tiers/1 file. Physics grip with
+            // tiers exists in road mode (render_classes "osm") and in the route-stamped class mode ("none", the shipped
+            // path: the stamped physics class tile carries the ribbon's tier). "served" class cells come from the server's
+            // carve ownership and have no tier channel, so that combination is refused here rather than silently
+            // showing tiers the wheels do not feel.
+            if (road_surfaces.contains("tiers")) {
+                std::string tiers_raw;
+                if (!get_string(road_surfaces, "tiers", path, "\"physics.road_surfaces\"", &tiers_raw, err)) {
+                    return std::nullopt;
+                }
+                if (tiers_raw.empty()) {
+                    fail(err, path, "\"physics.road_surfaces.tiers\" must not be empty");
+                    return std::nullopt;
+                }
+                if (cfg.render_classes_served && !cfg.render_classes_none) {
+                    fail(err, path, "\"physics.road_surfaces.tiers\" needs \"render_classes\": \"osm\" or \"none\" (served class cells have no tier channel)");
+                    return std::nullopt;
+                }
+                if (!cfg.physics.road_surfaces.enabled) {
+                    fail(err, path, "\"physics.road_surfaces.tiers\" needs \"physics.road_surfaces.enabled\": true");
+                    return std::nullopt;
+                }
+                fs::path tiers_path(tiers_raw);
+                if (!tiers_path.is_absolute()) {
+                    if (!repo_root.has_value()) {
+                        fail(err, path, "cannot resolve repo-root-relative \"physics.road_surfaces.tiers\": no CMakeLists.txt found in any ancestor of \"" +
+                                            config_file_abs.parent_path().string() + "\"");
+                        return std::nullopt;
+                    }
+                    tiers_path = *repo_root / tiers_path;
+                }
+                cfg.physics.road_surfaces.tiers = tiers_path.lexically_normal().string();
+            }
         }
     }
 
