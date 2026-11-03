@@ -45,6 +45,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -53,9 +54,10 @@ namespace rg {
 struct WalkerConfig {
     double radius_m = 0.30;
     double height_m = 1.75;            // feet to head
-    double walk_speed_mps = 1.4;
-    double run_speed_mps = 5.0;
-    double ground_accel_mps2 = 30.0;
+    double walk_speed_mps = 1.6;       // the default gait
+    double run_speed_mps = 5.0;        // while WalkerInput::run (Shift / stick click)
+    double ground_accel_mps2 = 10.0;   // speeding up or changing direction: walk in ~0.2 s, run in ~0.5 s
+    double ground_decel_mps2 = 14.0;   // slowing down (the wish speed below the current speed)
     double air_accel_mps2 = 4.0;
     double jump_speed_mps = 4.2;       // ~0.9 m apex
     double gravity_mps2 = 9.81;
@@ -63,10 +65,17 @@ struct WalkerConfig {
     double step_height_m = 0.15;       // kerbs up to this are walked over
     double slope_limit_deg = 45.0;     // steeper surfaces are walls
     double snap_down_m = 0.30;         // walking off a drop up to this keeps the walker grounded
-    double turn_rate_rad_s = 14.0;     // facing follows the movement direction
+    double turn_rate_rad_s = 10.0;     // facing follows the movement direction
+    double jump_buffer_s = 0.12;       // a jump pressed this long before landing still fires on touch-down
+    double coyote_s = 0.10;            // a jump pressed this long after walking off an edge still fires
     double enter_range_m = 1.5;        // get-in range from the own car's footprint
     double enter_max_dz_m = 2.5;
 };
+
+// Loads the "movement" block of data/controls/walker.json (rg.walker/1) into a
+// WalkerConfig. Every key is required; nullopt + *err on any problem. The
+// same file's "body" and "animation" blocks belong to rg/walker_anim.h.
+[[nodiscard]] std::optional<WalkerConfig> load_walker_config(const std::string& path, std::string* err);
 
 // Per-tick input. Move axes are the stick/WASD values in [-1, 1] relative to
 // the LOOK heading (look_yaw_rad, ISO: 0 = east, counter-clockwise positive;
@@ -86,7 +95,7 @@ struct WalkerState {
     double yaw_rad = 0.0;       // facing (display only, not hashed)
     bool grounded = false;
     ps::Vec3 ground_normal{0.0, 0.0, 1.0};
-    bool blocked = false;       // the last tick's horizontal move was stopped or deflected by an obstacle
+    bool blocked = false;       // a horizontal move was stopped or deflected by an obstacle within the last 0.1 s
     bool hold = false;          // no ground found below: the walker holds its height (terrain not loaded)
 };
 
@@ -223,6 +232,9 @@ private:
     double cos_slope_ = 0.7071067811865476;
     ps::BodyId body_{};
     WalkerState state_{};
+    double jump_buffer_ = 0.0; // seconds a pending jump request stays valid
+    double coyote_ = 0.0;      // seconds left in which a jump from just-left ground is allowed
+    double blocked_hold_ = 0.0; // seconds WalkerState::blocked stays set after the last obstacle push
     std::vector<ps::BodyId> ignored_;
     std::vector<OrientedRect> obstacles_;
     mutable std::vector<ps::ShapeContactHit> hits_; // scratch

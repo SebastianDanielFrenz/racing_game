@@ -196,6 +196,8 @@ public:
     //   vector), yaw_rad (ISO), pitch_rad, speed, accel, activity (0..1, rotor load), on_ground, hold, height_agl_m};
     //   {} while no drone exists.
     godot::String set_fpv_drone_config(const godot::String& path);
+    // set_walker_config(path): the "movement" block of data/controls/walker.json (on-foot speeds, accelerations, jump); returns "" or the error. Before the world loads.
+    godot::String set_walker_config(const godot::String& path);
     void set_fpv_input(double move_right, double move_up, double move_forward, double yaw, double pitch);
     [[nodiscard]] godot::Dictionary get_fpv_state() const;
 
@@ -564,6 +566,7 @@ private:
     void reuse_vehicle_definition(rg::SessionConfig& config) const;
     void remember_vehicle_definition(const rg::SessionConfig& config, const rg::Session& session);
     std::string rolling_resistance_model_ = "quadratic";
+    rg::WalkerConfig walker_config_{};     // set_walker_config; copied into every new Session
     rg::FpvDroneConfig fpv_config_{};      // set_fpv_drone_config; copied into every new Session
     bool fpv_wanted_ = false;              // last FPV spawn/despawn request sent to the Session (per Session)
     std::string aero_map_selection_path_;

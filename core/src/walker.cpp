@@ -4,6 +4,8 @@
 #include "ps/math/quat.h"
 #include "ps/math/transcendental.h"
 
+#include "json_util.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -15,6 +17,7 @@ constexpr double kPi = 3.141592653589793;
 constexpr double kPenEps = 1.0e-4;       // overlaps below this are ignored
 constexpr double kSkin = 0.002;          // keeps the capsule just outside walls
 constexpr double kStepTol = 0.01;
+constexpr double kBlockedHoldS = 0.1;    // WalkerState::blocked stays set this long after the last push-back
 
 // Capsule axis is local Y; +90 deg about X stands it up.
 const ps::Quat kUpright{0.7071067811865476, 0.0, 0.0, 0.7071067811865476};
@@ -39,7 +42,72 @@ void from_local(const OrientedRect& r, double lx, double ly, double& x, double& 
     y = r.cy + r.sin_yaw * lx + r.cos_yaw * ly;
 }
 
+bool read_number(const detail::json& o, const char* key, double& out, bool allow_zero, std::string* err) {
+    if (!detail::get_number(o, key, out) || !std::isfinite(out) || out < 0.0 || (!allow_zero && out == 0.0)) {
+        if (err) *err = std::string("walker: 'movement.") + key + "' must be a " + (allow_zero ? "non-negative" : "positive") + " number";
+        return false;
+    }
+    return true;
+}
+
 } // namespace
+
+std::optional<WalkerConfig> load_walker_config(const std::string& path, std::string* err) {
+    const auto text = detail::read_text_file(path);
+    if (!text) {
+        if (err) *err = "walker: cannot read " + path;
+        return std::nullopt;
+    }
+    const auto root = detail::parse_json(*text);
+    if (!root || !root->is_object()) {
+        if (err) *err = "walker: " + path + " is not a JSON object";
+        return std::nullopt;
+    }
+    std::string format;
+    if (!detail::get_string(*root, "format", format) || format != "rg.walker/1") {
+        if (err) *err = "walker: format must be \"rg.walker/1\"";
+        return std::nullopt;
+    }
+    const auto it = root->find("movement");
+    if (it == root->end() || !it->is_object()) {
+        if (err) *err = "walker: missing 'movement' object";
+        return std::nullopt;
+    }
+    WalkerConfig c;
+    const detail::json& m = *it;
+    if (!read_number(m, "radius_m", c.radius_m, false, err) || !read_number(m, "height_m", c.height_m, false, err) ||
+        !read_number(m, "walk_speed_mps", c.walk_speed_mps, false, err) ||
+        !read_number(m, "run_speed_mps", c.run_speed_mps, false, err) ||
+        !read_number(m, "ground_accel_mps2", c.ground_accel_mps2, false, err) ||
+        !read_number(m, "ground_decel_mps2", c.ground_decel_mps2, false, err) ||
+        !read_number(m, "air_accel_mps2", c.air_accel_mps2, false, err) ||
+        !read_number(m, "jump_speed_mps", c.jump_speed_mps, false, err) ||
+        !read_number(m, "gravity_mps2", c.gravity_mps2, false, err) ||
+        !read_number(m, "max_fall_speed_mps", c.max_fall_speed_mps, false, err) ||
+        !read_number(m, "step_height_m", c.step_height_m, false, err) ||
+        !read_number(m, "slope_limit_deg", c.slope_limit_deg, false, err) ||
+        !read_number(m, "snap_down_m", c.snap_down_m, false, err) ||
+        !read_number(m, "turn_rate_rad_s", c.turn_rate_rad_s, false, err) ||
+        !read_number(m, "enter_range_m", c.enter_range_m, false, err) ||
+        !read_number(m, "enter_max_dz_m", c.enter_max_dz_m, false, err) ||
+        !read_number(m, "jump_buffer_s", c.jump_buffer_s, true, err) ||
+        !read_number(m, "coyote_s", c.coyote_s, true, err)) {
+        return std::nullopt;
+    }
+    if (c.height_m < 2.0 * c.radius_m) {
+        if (err) *err = "walker: 'movement.height_m' must be at least twice 'radius_m'";
+        return std::nullopt;
+    }
+    if (c.run_speed_mps < c.walk_speed_mps) {
+        if (err) *err = "walker: 'movement.run_speed_mps' must not be below 'walk_speed_mps'";
+        return std::nullopt;
+    }
+    if (c.slope_limit_deg >= 90.0) {
+        if (err) *err = "walker: 'movement.slope_limit_deg' must be below 90";
+        return std::nullopt;
+    }
+    return c;
+}
 
 OrientedRect make_oriented_rect(double cx, double cy, double yaw_rad, double half_x, double half_y, double z_min,
                                 double z_max) {
@@ -206,6 +274,9 @@ void WalkerController::spawn(const ps::Vec3& feet, double yaw_rad) {
     state_.feet = feet;
     state_.yaw_rad = yaw_rad;
     state_.grounded = true;
+    jump_buffer_ = 0.0;
+    blocked_hold_ = 0.0;
+    coyote_ = config_.coyote_s;
 }
 
 void WalkerController::despawn() {
@@ -429,7 +500,12 @@ const WalkerState& WalkerController::step(const WalkerInput& input, double dt) {
     {
         double ddx = wx - vx, ddy = wy - vy;
         const double dl = std::sqrt(ddx * ddx + ddy * ddy);
-        const double max_d = (st.grounded ? config_.ground_accel_mps2 : config_.air_accel_mps2) * dt;
+        // Slowing down (the wish speed under the current speed) uses the braking
+        // rate, speeding up and changing direction the acceleration rate.
+        const bool braking = (wx * wx + wy * wy) < (vx * vx + vy * vy);
+        const double rate = st.grounded ? (braking ? config_.ground_decel_mps2 : config_.ground_accel_mps2)
+                                        : config_.air_accel_mps2;
+        const double max_d = rate * dt;
         if (dl > max_d && dl > 0.0) {
             const double k = max_d / dl;
             ddx *= k;
@@ -441,9 +517,15 @@ const WalkerState& WalkerController::step(const WalkerInput& input, double dt) {
 
     // --- vertical
     double vz = st.velocity.z;
-    if (st.grounded && input.jump) {
+    // A jump request stays valid for jump_buffer_s (pressed just before landing)
+    // and works for coyote_s after the ground was left without jumping.
+    jump_buffer_ = input.jump ? config_.jump_buffer_s : std::max(0.0, jump_buffer_ - dt);
+    coyote_ = st.grounded ? config_.coyote_s : std::max(0.0, coyote_ - dt);
+    if (jump_buffer_ > 0.0 && (st.grounded || (coyote_ > 0.0 && vz <= 0.0))) {
         vz = config_.jump_speed_mps;
         st.grounded = false;
+        jump_buffer_ = 0.0;
+        coyote_ = 0.0;
     }
     if (st.grounded) {
         vz = 0.0;
@@ -552,7 +634,10 @@ const WalkerState& WalkerController::step(const WalkerInput& input, double dt) {
     }
 
     // --- bookkeeping
-    st.blocked = blocked;
+    // Pressing on an obstacle is felt only on the ticks the velocity has built
+    // up enough to reach it again; hold the flag a moment so it reads steadily.
+    blocked_hold_ = blocked ? kBlockedHoldS : std::max(0.0, blocked_hold_ - dt);
+    st.blocked = blocked || blocked_hold_ > 0.0;
     st.feet = feet;
     st.velocity = ps::Vec3{vx, vy, grounded ? 0.0 : vz};
     st.grounded = grounded;

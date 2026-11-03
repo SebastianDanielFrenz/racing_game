@@ -107,7 +107,14 @@ struct ModeRules {
 // kUnattendedRollingBrake while the car still moves faster than
 // kUnattendedHoldSpeedMps (a firm stop without locking the rear axle with
 // the handbrake at speed), then service brake 1 plus handbrake 1 to hold it.
-// Every other channel (ignition, assists, shift counters) passes through.
+// Every other channel (ignition, assists, shift counters) passes through,
+// except that a HYBRID car is also switched off (electric_ready 0, the
+// "electric.ready" channel the start/stop key toggles): the physics hybrid
+// supervisor ignores `ignition`, and in Sport/Racing drive mode (or with the
+// charge latch set) it keeps the combustion engine idling for as long as the
+// car is ready - a parked car whose driver walked away kept running for
+// minutes (owner report 2026-11-03). The player's own channel value is
+// untouched, so taking the wheel again restores it.
 struct UnattendedControls {
     double steer = 0.0;
     double throttle = 0.0;
@@ -115,6 +122,7 @@ struct UnattendedControls {
     double handbrake = 0.0;
     double clutch = 1.0;
     double starter = 0.0;
+    double electric_ready = 0.0; // applied to hybrid cars only
 };
 inline constexpr double kUnattendedHoldSpeedMps = 2.0;
 inline constexpr double kUnattendedRollingBrake = 0.6;

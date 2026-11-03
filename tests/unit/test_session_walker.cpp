@@ -195,7 +195,7 @@ TEST_CASE("on foot: get in only within range of the own car", "[on_foot][session
     rg::WalkerInput back = away;
     back.look_yaw_rad = -kPi / 2.0;
     s.set_walker_input(back);
-    for (int i = 0; i < 400; ++i) {
+    for (int i = 0; i < 1500; ++i) {
         s.step();
         if (s.walker_controller()->state().blocked) break;
     }
@@ -245,7 +245,7 @@ TEST_CASE("on foot: input, run and jump reach the controller", "[on_foot][sessio
     in.look_yaw_rad = kPi / 2.0;
     s.set_walker_input(in);
     for (int i = 0; i < 120; ++i) s.step();
-    CHECK(std::hypot(w.velocity.x, w.velocity.y) == Approx(1.4).margin(0.02));
+    CHECK(std::hypot(w.velocity.x, w.velocity.y) == Approx(1.6).margin(0.02));
     in.run = true;
     s.set_walker_input(in);
     for (int i = 0; i < 120; ++i) s.step();
