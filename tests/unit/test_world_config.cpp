@@ -594,6 +594,38 @@ TEST_CASE("load_world_config: lod is not an object", "[world_config]") {
     CHECK_FALSE(err.empty());
 }
 
+// --- "fields": the farm field polygons in the release (fields plan F1) ---
+
+TEST_CASE("load_world_config: fields is off by default, a bool when given", "[world_config][fields]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    auto load = [](const json& j, std::string* err) {
+        TempFile file = TempFile::from_json(j);
+        return rg::load_world_config(file.path(), err);
+    };
+    std::string err;
+    json j = valid_world_config_json();
+    REQUIRE_FALSE(j.contains("fields"));
+    auto cfg = load(j, &err);
+    REQUIRE(cfg.has_value());
+    CHECK_FALSE(cfg->fields_served); // absent = off: the release id stays as it was
+
+    j["fields"] = true;
+    cfg = load(j, &err);
+    INFO(err);
+    REQUIRE(cfg.has_value());
+    CHECK(cfg->fields_served);
+
+    j["fields"] = false;
+    cfg = load(j, &err);
+    REQUIRE(cfg.has_value());
+    CHECK_FALSE(cfg->fields_served);
+
+    j["fields"] = "yes";
+    err.clear();
+    CHECK_FALSE(load(j, &err).has_value());
+    CHECK(err.find("fields") != std::string::npos);
+}
+
 // --- "render_classes": raw OSM, served classes or no terrain route paint ---
 
 TEST_CASE("load_world_config: render_classes defaults to osm, accepts served/none, rejects others", "[world_config]") {

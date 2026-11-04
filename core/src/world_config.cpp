@@ -487,6 +487,11 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
         }
     }
 
+    // --- fields (optional boolean): g2m.fields.geom in the release (fields plan F1) ---
+    if (root.contains("fields") && !get_bool(root, "fields", path, "top level", &cfg.fields_served, err)) {
+        return std::nullopt;
+    }
+
     // --- rail (optional boolean) ---
     if (root.contains("rail") && !get_bool(root, "rail", path, "top level", &cfg.rail_served, err)) {
         return std::nullopt;

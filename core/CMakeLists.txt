@@ -107,6 +107,7 @@ add_library(rg_core STATIC
     src/world_service_client.cpp
     src/weather_authority.cpp
     src/crops.cpp
+    src/field_index.cpp
     src/control_binding.cpp
     src/control_schema.cpp
     src/controls.cpp

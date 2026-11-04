@@ -164,6 +164,9 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
     // Opt-in: g2m.rail.geom (RACE-028). Needs only src.osm and elev.base; the release id changes with it.
     service_cfg.layers.rail = config.rail_served;
     wt->rail_served_ = config.rail_served;
+    // Opt-in: g2m.fields.geom (fields plan F1). Needs only src.osm; the release id changes with it.
+    service_cfg.layers.fields = config.fields_served;
+    wt->fields_served_ = config.fields_served;
     if (config.rail_served) {
         std::string rail_err;
         auto rail_config = load_rail_config(config.rail_config_path, &rail_err);
@@ -927,6 +930,23 @@ std::shared_ptr<const g2m::RailGeomTile> WorldTerrain::rail_tile(const g2m::Tile
     }
     if (ticket.state() != g2m::world::TileState::Ready) {
         std::fprintf(stderr, "RG_RAIL fetch_failed key=%s message=%s\n", g2m::to_string(key).c_str(), ticket.message().c_str());
+        return nullptr;
+    }
+    return ticket.value();
+}
+
+// ---- Field polygons (fields plan F1) ----
+std::shared_ptr<const g2m::FieldTile> WorldTerrain::field_tile(const g2m::TileKey& key, g2m::world::Priority priority) {
+    if (!fields_served_) return nullptr;
+    auto ticket = service_->fields(key, priority);
+    if (!wait_ticket(ticket)) return nullptr;
+    if (ticket.state() == g2m::world::TileState::Absent) {
+        auto empty = std::make_shared<g2m::FieldTile>();
+        empty->key = key;
+        return empty;
+    }
+    if (ticket.state() != g2m::world::TileState::Ready) {
+        std::fprintf(stderr, "RG_FIELDS fetch_failed key=%s message=%s\n", g2m::to_string(key).c_str(), ticket.message().c_str());
         return nullptr;
     }
     return ticket.value();

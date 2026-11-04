@@ -23,8 +23,9 @@ GPU figures are from the RX 7900 XT with Godot 4.7.2 Mobile on d3d12.
    chain, and the first one that holds the field answers. racing_game's chain holds one source, `rg::field_look`.
    The farm puts its source first: player and NPC fields from its simulation, plus a "has detail pages" flag for
    claimed fields. The core decides; Godot only uploads bytes.
-4. **Order.** racing_game slices F1 to F6, then one farm merge (M1). M1 plugs in the farm source, moves the farm's
-   page path behind one hook include, and deletes the farm's copies of the region renderer.
+4. **Order.** racing_game slices F1 to F6, and the farm merges twice. M1a, right after F3, plugs in the farm source.
+   M1b, after F5, moves the farm's page path behind one hook include and deletes the farm's copies of the region
+   renderer. The owner reviews shots after F3 and after F5.
 5. **Biggest risks.** VR cost, since the field lookup scales to about 9-19 ms on the Frame by FR's rule, unmeasured
    (H5). The release id change from adding the layer. On-demand derive time far from the car. Thin fields.
 
@@ -74,16 +75,42 @@ Nothing for F1-F5. Worth having later, none of it blocking:
 - **G-3 (owner question 4): cropland without OSM fields.** WorldCover cropland where OSM has no polygons. This
   would need a synthetic subdivision, which FARM-005 rejected, so the plan draws such land as plain generic arable
   colour through the land class.
-- **G-4 (known): the whole-tile field.** A field covering a whole 1024 m tile with no outline in it is missing from
-  that tile. `FieldIndex` handles it by asking for the neighbouring tiles of every field's bounding box, so the
-  raster sees it. A geo2map fix (list such fields in every tile) would be cleaner.
+- **G-4 (decided in F1): the whole-tile field.** geo2map lists a field only in tiles its block's OSM outline
+  reaches (the clip takes ways touching the tile plus a 128 m halo). A field covering a whole 1024 m tile with no
+  outline in it is therefore missing from that tile. Decision for F1: no geo2map change; `rg::FieldIndex` searches
+  every resident field and keeps the tiles within 1 of a queried tile (`neighbour_radius()`, `complete_at()`).
+  - Why 1 is enough for a whole field. geo2map declines any block wider than `max_extent_m` 3000 m (`TooLarge`)
+    or covering more than 16 tiles (`TooManyTiles`). Suppose no tile within radius R of the point's tile were
+    touched by the outline. Then the whole (2R + 1)-tile square lies inside the field, so the field would be at
+    least (2R + 1) × 1024 m wide. For R = 1 that is 3072 m > 3000 m, which geo2map declines. So a 3 × 3 ring finds
+    every delivered field whose outline is its block's own, LargeArea fields included: no delivered LargeArea field
+    is wider than the ring. The near raster (section 2.3) therefore fetches its 6 × 6 tiles plus one ring
+    around them, 8 × 8.
+  - What the ring cannot recover. (a) Declined blocks: they are in no tile. (b) Pieces of a subdivided block that
+    lie only in tiles more than 128 m inside the block's outline: the deriver of such a tile never sees the block,
+    and the tiles that do see it emit only pieces touching their own box. The farm bake of the Hessen store shows
+    this as piece-index gaps: 112 pieces missing in 51 of 17,460 blocks (geo2map_fields out/fields_real/
+    fields.csv). The ground there falls back to the plain landuse look; the field id raster has no field.
+  - The geo2map fix. A fields derive reads a 3 × 3 ring of OSM tiles and takes candidate blocks from all of them,
+    emitting the pieces that touch its own tile; the layer's config hash moves. The code is small, and it closes
+    both the whole-tile gap and (b). Not taken in F1: bumping the pin from 4700f5f also brings five other geo2map
+    commits, one of which (b08a6ba, carve) changes the PLAIN release id, so every existing store re-derives, the
+    owner's included - the same kind of decision as owner question 5. F1 ships the client ring, which the near
+    raster needs anyway for the whole-tile case. The fix is offered to the planner as a separate geo2map branch,
+    merged together with the next pin bump that is taken for its own reasons.
+  - Measured on the Hessen store [M]: no field contains a whole tile. The largest is 2.13 km² (a tile is 1.05 km²),
+    and the three LargeArea fields checked in F1 cover none. The piece gap (b) is the one that shows in this region.
 
 ### 1.4 Cost of turning the layer on
 
 - **Release id.** It changes when the layer joins the release, as it did for `render_classes "served"`. Existing
-  stores re-derive the new layer, and the playable release snapshot needs a re-bake. Owner question 5.
+  stores re-derive the new layer, and the playable release snapshot needs a re-bake. Owner question 5. Measured
+  in F1 at pin 4700f5f [M]: `world_config_rhein_main_hessen.json` 2388fb0c…5fbf, the same config with `"fields":
+  true` 8a30417e…2c55. F1 therefore ships the layer in its own config, `world_config_rhein_main_hessen_fields.json`,
+  with its own derived folder `baked_fields`; the shipped configs keep their id.
 - **Size.** About 2.3 KB per tile [D], against the existing layers.
-- **Derive.** About 0.19 s of one core per tile [D], on the server or bake worker, never on the main thread. The near
+- **Derive.** About 0.19 s of one core per tile [D]; measured in F1 [M]: 0.13 s mean, 0.12 s median, 0.32 s worst
+  over 45 tiles around the known Hessen fields, cold derive store, one tile at a time, Windows release build. On the server or bake worker, never on the main thread. The near
   raster (section 2.3) needs 6 × 6 tiles around the camera: about 7 s of one core on a first visit [D], 2-3 s on the
   6 jobs. At 250 km/h a 1024 m tile passes in 15 s [D], so fields ahead are ready before they are seen.
 
@@ -217,7 +244,7 @@ core, `page_format.h` and the data stay.
   render-only and in no state hash.
 - **Same key both sides.** A farm row joins on `FieldKey` = `FieldRef` (source, osm id, piece). A farm field whose
   id no longer matches the served tile (different bake) is not held by the farm source, so the default look draws
-  it: visible, never wrong-looking for long. M1 logs the count.
+  it: visible, never wrong-looking for long. M1a logs the count.
 
 ### 3.3 One look table, two sources of stage
 
@@ -237,7 +264,7 @@ Today racing_game's `crops.json` has colour, height and cover per stage by day o
   fields and may grow different crops. This changes V6a's test values; nothing renders V6a yet, so nothing on
   screen moves.
 
-### 3.4 The farm's source (built in M1, described here so the seam fits)
+### 3.4 The farm's source (built in M1a, described here so the seam fits)
 
 `FarmFieldLooks : FieldLookSource`. It is a farm file and stays one.
 
@@ -255,18 +282,36 @@ Each racing_game slice is one branch with tests and recorded sabotages, topic CI
 
 | Step | Repo | Content | Done when |
 |---|---|---|---|
-| F1 | racing_game | `world_config` `fields` key → `LayerOptIn::fields`; `rg::FieldIndex` (tiles in, dedupe, `fields_in`, `field_at`, neighbour fetch for G-4); store re-derive note | Unit tests on a synthetic tile set; a real store answers `field_at` on known Hessen fields; release id change recorded |
+| F1 | racing_game | `world_config` `fields` key → `LayerOptIn::fields`; `rg::FieldIndex` (tiles in, dedupe, `fields_in`, `field_at`, 3 × 3 neighbour ring for G-4); store re-derive note | Unit tests on a synthetic tile set; a real store answers `field_at` on known Hessen fields; release id change recorded |
 | F2 | racing_game | `field_looks.h` seam, `DefaultFieldLooks`, look table upstream, `crops.json` BBCH, `field_look` on the full id, `FieldTableFeed` | Determinism, chain order, no-feedback and table packing tests; golden rows |
 | F3 | racing_game | **Colour tier**: field colour in the chunk colour hook, day recolour in the upload budget | Shots in April, June, August, October (V6b's acceptance) on the real world; chunk build time on/off |
 | F4 | racing_game | Low tier: id raster from `FieldIndex`, table upload, ground include + soil arrays, `graphics.field_detail` | FR's edge census and near/far agreement on the real store; GPU on/off at 1080p and 8.3 Mpx |
 | F5 | racing_game | Medium/high: lid + tufts on the table path, `tools/cropgen`, detail hook stub | Contact sheet; FR's picture checks that do not need pages; tuft and lid ceilings |
 | F6 | racing_game | Full map and minimap Fields layer reading the same table | `docs/full_map.md` layer shows field colours |
 | H5 | owner | Frame measurement of colour and low tiers | Decides the Frame default |
-| **M1** | farm | Full merge of racing_game; `FarmFieldLooks` pushed first; farm page reads moved into `field_detail_hook.gdshaderinc`; `RgFieldRegion`, `region_fields.h`, `farm_region.gdshaderinc`, the table part of `farm_ground`, the farm copy of the look table and loader, `farmgen crop_art` deleted; `field_region_host.gd` replaced by the upstream host | The farm's stage 4-7 shots (`field_region_shot.gd` plans `edges agree views perf year`, `farm_crop_shot.gd`, `farm_crop_real_shot.gd`) pass on the merged code; the `farm_*` globals renamed `field_*` once, in M1 |
+| **M1a** | farm | Right after F3 merges: full merge of racing_game; `FarmFieldLooks` pushed first in the chain. The farm's own layer stays as it is | The colour tier and the farm layer show the same crop and stage for every farm field (a test on the chain's answer against the farm's row); the farm's stage 4-7 shots still pass |
+| **M1b** | farm | After F5: farm page reads moved into `field_detail_hook.gdshaderinc`; `RgFieldRegion`, `region_fields.h`, `farm_region.gdshaderinc`, the table part of `farm_ground`, the farm copy of the look table and loader, `farmgen crop_art` deleted; `field_region_host.gd` replaced by the upstream host; `farm_*` globals renamed `field_*` once | The farm's stage 4-7 shots (`field_region_shot.gd` plans `edges agree views perf year`, `farm_crop_shot.gd`, `farm_crop_real_shot.gd`) pass on the merged code |
+
+Owner review stops: after F3, the season shots (April, June, August, October, real world, 2560 × 1440 and
+1280 × 720) go to the owner before F4 starts; the same stop after F5.
 
 F3 can ship alone. It fixes "fields are just grass" for both games at almost no cost, before any of the heavier tiers.
 
-### 4.1 upstream.md after M1
+**M1a rule: vertex colour and the farm layer.** Between M1a and M1b both apply on the farm's terrain. The vertex
+colour (F3) comes from the chain, and the chain asks `FarmFieldLooks` first, so under a farm field the vertex colour
+is the farm's own crop and stage. The farm layer keeps drawing wherever it reaches. In the terrain shader the
+decision is the farm layer's weight `farm_w`, from `farm_ground()`:
+
+- `albedo = mix(vertex-coloured albedo, farm ground, farm_w)`.
+- `farm_w` is 1 where the farm's id raster has a field texel inside its reach and fades to 0 at that reach (FR's
+  6-8 km fade). It is 0 on roads and in racing mode (`farm_on == 0`).
+- So the farm layer wins wherever it reaches, and the colour tier shows beyond it.
+
+Both sides read the same chain, so the fade at the reach changes detail, not crop. The vertex colour is the look's
+mean colour at 1 m, and the farm layer adds per-texel rows, tufts and work. Nothing new decides between them. M1b
+removes the duplicate by moving the farm layer onto the shared table.
+
+### 4.1 upstream.md after M1b
 
 The "Field render" row changes from "Farm-field layer in the terrain shader (`farm_w`, `wrw`)" to:
 
@@ -288,11 +333,15 @@ table and the art are shared.
 | First-visit derive | Fields appear a few seconds late in new country | Request ahead of the car at Background priority; far reach capped (2.4) |
 | Thin fields (FR stage 4) | 1,431 fields under 8 m wide partly missing at 4 m texels | Same as the farm; colour tier at 1 m vertices is actually better for them |
 | Town pages in the raster | Up to 0.3 s per page off the main thread | A late page, not a frame; segment grid later (FR §16) |
-| Rename `farm_*` → `field_*` | One noisy farm merge | Done once in M1, by the farm side, with the farm's shots as the gate |
-| Two bakes disagree on ids | A farm field drawn with the default look | Logged count in M1; the farm re-bakes from the same release |
+| Rename `farm_*` → `field_*` | One noisy farm merge | Done once in M1b, by the farm side, with the farm's shots as the gate |
+| Two bakes disagree on ids | A farm field drawn with the default look | Logged count in M1a; the farm re-bakes from the same release |
 | Default looks judged by eye | Rounds of tuning | Contact sheets, owner review as a stop in F3 and F5 |
 
 ### Questions for the owner (each with a recommendation)
+
+Planner, 2026-11-04: the recommendations for questions 1, 2, 3, 4 and 6 are the defaults until the owner overrules
+them. Question 5 waits for the owner before any snapshot re-bake. F1-F3 keep the layer opt-in by data
+(`"fields"` absent = off).
 
 1. **Colour tier first?** *Recommendation:* yes. F3 alone puts every field in both games in season colour, at no
    GPU cost, before the heavier tiers.

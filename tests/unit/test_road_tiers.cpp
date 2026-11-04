@@ -345,7 +345,7 @@ TEST_CASE("road tiers: the motorway pack is ploughed after 3 env hours, the resi
 
 TEST_CASE("road tiers: every shipped world config enables the tiers in class mode", "[road_tiers][world_config]") {
     for (const char* name : {"world_config.json", "world_config_rhein_main_corridor.json", "world_config_rhein_main_hessen.json",
-                              "world_config_rhein_main_hessen_rail.json"}) {
+                              "world_config_rhein_main_hessen_rail.json", "world_config_rhein_main_hessen_fields.json"}) {
         INFO(name);
         std::string err;
         const auto cfg = rg::load_world_config(kRoot + "/data/world/" + name, &err);
