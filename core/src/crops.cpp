@@ -15,8 +15,8 @@ std::uint64_t mix(std::uint64_t x) { // splitmix64 finaliser
     x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
     return x ^ (x >> 31);
 }
-std::uint64_t field_hash(const CropConfig& c, std::int64_t way_id, std::uint64_t salt) {
-    return mix(mix(static_cast<std::uint64_t>(way_id) ^ mix(c.world_seed)) ^ salt);
+std::uint64_t field_hash(const CropConfig& c, std::uint64_t field_id, std::uint64_t salt) {
+    return mix(mix(field_id ^ mix(c.world_seed)) ^ salt);
 }
 bool leap(int y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
 // Day of year in non-leap numbering (29 Feb counts as 28 Feb).
@@ -25,21 +25,15 @@ int doy_365(const CivilDate& d) {
     if (leap(d.year) && (d.month > 2 || (d.month == 2 && d.day == 29))) doy -= 1;
     return doy;
 }
-const CropStage& stage_at(const CropDef& crop, int doy) {
-    const CropStage* out = &crop.stages.back(); // before the first start: the last stage of the previous year
-    for (const auto& s : crop.stages)
-        if (s.start_doy <= doy) out = &s;
-    return *out;
+// The stage running on `doy`: before the first start, the last stage of the previous year.
+std::size_t stage_index(const CropDef& crop, int doy) {
+    std::size_t out = crop.stages.size() - 1;
+    for (std::size_t i = 0; i < crop.stages.size(); ++i)
+        if (crop.stages[i].start_doy <= doy) out = i;
+    return out;
 }
-bool read_rgb(const json& o, std::array<double, 3>& out) {
-    const auto it = o.find("rgb");
-    if (it == o.end() || !it->is_array() || it->size() != 3) return false;
-    for (std::size_t i = 0; i < 3; ++i) {
-        if (!(*it)[i].is_number()) return false;
-        out[i] = (*it)[i].get<double>();
-    }
-    return true;
-}
+// Days from a to b going forward round the 365-day year, in [0, 365).
+int days_forward(int a, int b) { return ((b - a) % 365 + 365) % 365; }
 } // namespace
 
 const CropDef* CropConfig::find(const std::string& id) const {
@@ -61,7 +55,7 @@ std::optional<CropConfig> load_crop_config(const std::string& path, std::string*
     if (!parsed || !parsed->is_object()) return bad("not a JSON object");
     const json& j = *parsed;
     std::string format;
-    if (!detail::get_string(j, "format", format) || format != "rg.crops/1") return bad("format must be \"rg.crops/1\"");
+    if (!detail::get_string(j, "format", format) || format != "rg.crops/2") return bad("format must be \"rg.crops/2\"");
     CropConfig c;
     double seed = 0, jitter = 0;
     if (!detail::get_number(j, "world_seed", seed) || seed < 0 || !detail::get_number(j, "date_jitter_days", jitter) || jitter < 0 || jitter > 30)
@@ -78,6 +72,7 @@ std::optional<CropConfig> load_crop_config(const std::string& path, std::string*
             !detail::get_number(e, "season_end_doy", end) || end < 1 || end > 365)
             return bad("each crop needs id, label, row_spacing_m > 0, season_end_doy in [1, 365]");
         d.season_end_doy = static_cast<int>(end);
+        if (!detail::get_string(e, "look", d.look)) d.look = d.id;
         if (const auto al = e.find("aliases"); al != e.end() && al->is_array())
             for (const auto& a : *al)
                 if (a.is_string()) d.aliases.push_back(a.get<std::string>());
@@ -86,10 +81,20 @@ std::optional<CropConfig> load_crop_config(const std::string& path, std::string*
         for (const auto& s : *stages) {
             CropStage st;
             double start = 0;
-            if (!s.is_object() || !detail::get_string(s, "id", st.id) || !detail::get_number(s, "start_doy", start) || start < 1 || start > 365 ||
-                !detail::get_number(s, "height_m", st.height_m) || st.height_m < 0 || !detail::get_number(s, "ground_cover", st.ground_cover) ||
-                st.ground_cover < 0 || st.ground_cover > 1 || !read_rgb(s, st.rgb))
-                return bad("crop " + d.id + ": each stage needs id, start_doy in [1, 365], height_m >= 0, ground_cover in [0, 1], rgb");
+            if (!s.is_object() || !detail::get_string(s, "id", st.id) || !detail::get_number(s, "start_doy", start) || start < 1 || start > 365)
+                return bad("crop " + d.id + ": each stage needs id and start_doy in [1, 365]");
+            for (const auto& [key, value] : s.items())
+                if (key != "id" && key != "start_doy" && key != "bbch" && key != "bbch_to" && key != "rough" && key != "straw")
+                    return bad("crop " + d.id + " stage " + st.id + ": unknown key " + key);
+            st.has_crop = detail::get_number(s, "bbch", st.bbch);
+            st.bbch_to = st.bbch;
+            if (s.contains("bbch") && !st.has_crop) return bad("crop " + d.id + " stage " + st.id + ": bbch must be a number");
+            if (s.contains("bbch_to") && (!st.has_crop || !detail::get_number(s, "bbch_to", st.bbch_to)))
+                return bad("crop " + d.id + " stage " + st.id + ": bbch_to needs a numeric bbch");
+            if (st.bbch < 0 || st.bbch > 99 || st.bbch_to < 0 || st.bbch_to > 99) return bad("crop " + d.id + " stage " + st.id + ": BBCH in [0, 99]");
+            if ((s.contains("rough") && !detail::get_number(s, "rough", st.rough)) || (s.contains("straw") && !detail::get_number(s, "straw", st.straw)) ||
+                st.rough < 0 || st.rough > 1 || st.straw < 0 || st.straw > 1)
+                return bad("crop " + d.id + " stage " + st.id + ": rough and straw in [0, 1]");
             st.start_doy = static_cast<int>(start);
             if (!d.stages.empty() && st.start_doy <= d.stages.back().start_doy) return bad("crop " + d.id + ": stages must ascend in start_doy");
             d.stages.push_back(st);
@@ -118,11 +123,11 @@ std::optional<CropConfig> load_crop_config(const std::string& path, std::string*
     return c;
 }
 
-const CropDef* rotation_crop(const CropConfig& c, std::int64_t way_id, int year) {
+const CropDef* rotation_crop(const CropConfig& c, std::uint64_t field_id, int year) {
     if (c.rotations.empty()) return nullptr;
     double total = 0;
     for (const auto& r : c.rotations) total += r.weight;
-    const double pick = static_cast<double>(field_hash(c, way_id, 1) >> 11) / 9007199254740992.0 * total;
+    const double pick = static_cast<double>(field_hash(c, field_id, 1) >> 11) / 9007199254740992.0 * total;
     const Rotation* rot = &c.rotations.back();
     double acc = 0;
     for (const auto& r : c.rotations) {
@@ -130,17 +135,17 @@ const CropDef* rotation_crop(const CropConfig& c, std::int64_t way_id, int year)
         if (pick < acc) { rot = &r; break; }
     }
     const std::uint64_t n = rot->sequence.size();
-    const std::uint64_t phase = field_hash(c, way_id, 2) % n;
+    const std::uint64_t phase = field_hash(c, field_id, 2) % n;
     const std::uint64_t index = (phase + static_cast<std::uint64_t>(static_cast<std::int64_t>(year) + 1000000) % n) % n;
     return c.find(rot->sequence[index]);
 }
 
-std::optional<FieldLook> field_look(const CropConfig& c, std::int64_t way_id, const std::string& landuse, const std::string& crop_tag,
+std::optional<FieldLook> field_look(const CropConfig& c, std::uint64_t field_id, const std::string& landuse, const std::string& crop_tag,
                                     const CivilDate& date) {
     int doy = doy_365(date);
     if (c.date_jitter_days > 0) {
         const int span = 2 * c.date_jitter_days + 1;
-        doy += static_cast<int>(field_hash(c, way_id, 3) % static_cast<std::uint64_t>(span)) - c.date_jitter_days;
+        doy += static_cast<int>(field_hash(c, field_id, 3) % static_cast<std::uint64_t>(span)) - c.date_jitter_days;
     }
     int year = date.year;
     if (doy < 1) { doy += 365; --year; }
@@ -153,25 +158,32 @@ std::optional<FieldLook> field_look(const CropConfig& c, std::int64_t way_id, co
             if (key == landuse) crop = c.find(id);
     }
     if (!crop && landuse == "farmland") {
-        crop = rotation_crop(c, way_id, year);
+        crop = rotation_crop(c, field_id, year);
         if (crop && doy >= crop->season_end_doy) {
             harvest_year = year + 1;
-            crop = rotation_crop(c, way_id, harvest_year);
+            crop = rotation_crop(c, field_id, harvest_year);
         }
     } else if (crop && !crop_tag.empty() && doy >= crop->season_end_doy) {
         harvest_year = year + 1;
     }
     if (!crop) return std::nullopt;
-    const auto& stage = stage_at(*crop, doy);
+    const std::size_t i = stage_index(*crop, doy);
+    const CropStage& stage = crop->stages[i];
+    const CropStage& next = crop->stages[(i + 1) % crop->stages.size()];
+    int length = days_forward(stage.start_doy, next.start_doy);
+    if (length == 0) length = 365; // a one-stage calendar
+    const double t = static_cast<double>(days_forward(stage.start_doy, doy)) / length;
     FieldLook out;
     out.crop_id = crop->id;
     out.crop_label = crop->label;
+    out.look = crop->look;
     out.stage_id = stage.id;
     out.harvest_year = harvest_year;
-    out.height_m = stage.height_m;
-    out.ground_cover = stage.ground_cover;
+    out.has_crop = stage.has_crop;
+    out.bbch = stage.has_crop ? stage.bbch + (stage.bbch_to - stage.bbch) * t : 0;
+    out.rough = stage.rough;
+    out.straw = stage.straw;
     out.row_spacing_m = crop->row_spacing_m;
-    out.rgb = stage.rgb;
     return out;
 }
 

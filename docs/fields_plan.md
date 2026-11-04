@@ -269,6 +269,12 @@ Today racing_game's `crops.json` has colour, height and cover per stage by day o
   fields and may grow different crops. This changes V6a's test values; nothing renders V6a yet, so nothing on
   screen moves.
 
+As built in F2: 14 looks (the 13 crops plus a separate `meadow`, because the farm's `meadow_grass` ramp starts at
+bare soil and a meadow never is; `maize` names `grain_maize` through the crop's `look` key). A stage carries `bbch`
+and an optional `bbch_to`: the BBCH runs linearly from the stage's start to the next stage's start only when
+`bbch_to` is given, so orchard blossom and vine budburst do not fade in over months. Stages without a crop
+(stubble, cultivated, ploughed, harvested) carry `rough` and `straw`, which give their colour and row pattern.
+
 ### 3.4 The farm's source (built in M1a, described here so the seam fits)
 
 `FarmFieldLooks : FieldLookSource`. It is a farm file and stays one.

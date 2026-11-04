@@ -1,0 +1,332 @@
+{
+ "format": "rg.crop_looks/1",
+ "note": "How a field looks (docs/fields_plan.md 3.3, the farm's docs/farm/rendering.md sections 6 and 10): per crop look a BBCH-keyed table of height, cover, colour and tuft stage, the soil, straw and weed colours, the row pitches, and the order of the crop art. Colours are in the terrain shader's albedo space where linear = c * c. A field's look id is 1 + its index in the looks sorted by name (at most 15: the look texture has 15 rows). The farm's six looks are its farm.crop_looks/1 values unchanged; the others are generated from racing_game's rg.crops/1 stage values (crops.json before F2).",
+ "ground": {
+  "soil_dry": [0.5, 0.4, 0.3],
+  "soil_wet": [0.31, 0.24, 0.18],
+  "straw": [0.74, 0.64, 0.38],
+  "weed": [0.52, 0.6, 0.21],
+  "stress": [0.66, 0.58, 0.28],
+  "tilled_dark": 0.18,
+  "soil_tone_gain": 0.22,
+  "straw_mix": 0.85,
+  "weed_full_g_m2": 150.0,
+  "weed_mix": 0.55,
+  "stress_gain": 0.3,
+  "senescent_from_bbch": 40.0,
+  "senescent_to_bbch": 60.0
+ },
+ "rows": {
+  "furrow_pitch_mm": 350,
+  "tine_pitch_mm": 250,
+  "stubble_pitch_mm": 180,
+  "furrow_loosening": 0.6,
+  "tine_loosening": 0.3,
+  "stubble_cover": 0.3
+ },
+ "art": {
+  "tuft_sets": ["wheat", "barley", "rapeseed", "maize", "beet"],
+  "tuft_stages": 5,
+  "extra_layers": ["weed", "stubble", "straw"],
+  "canopy_tiles": ["cereal_green", "wheat_ears", "barley_ears", "rape_leaf", "rape_flower", "maize_leaf", "beet_leaf", "weed_patch"]
+ },
+ "crops": {
+  "fallow": {
+   "row_pitch_mm": 300,
+   "row_snap": false,
+   "tuft_set": "wheat",
+   "tuft_width": 0.8,
+   "canopy_tile": "weed_patch",
+   "canopy_tile_late": "weed_patch",
+   "vigour": 0.5,
+   "stress_rgb": [0.6, 0.56, 0.26],
+   "lodged_rgb": [0.56, 0.52, 0.24],
+   "stages": [
+    {"bbch": 21, "height_m": 0.15, "cover": 0.7, "rgb": [0.48, 0.45, 0.3], "tuft": 0},
+    {"bbch": 31, "height_m": 0.5, "cover": 0.9, "rgb": [0.22, 0.42, 0.16], "tuft": 1},
+    {"bbch": 65, "height_m": 0.8, "cover": 1.0, "rgb": [0.62, 0.55, 0.45], "tuft": 2},
+    {"bbch": 85, "height_m": 0.8, "cover": 0.9, "rgb": [0.6, 0.52, 0.32], "tuft": 3},
+    {"bbch": 97, "height_m": 0.3, "cover": 0.7, "rgb": [0.48, 0.45, 0.3], "tuft": 4}
+   ]
+  },
+  "field_grass": {
+   "row_pitch_mm": 125,
+   "row_snap": false,
+   "tuft_set": "wheat",
+   "tuft_width": 0.55,
+   "canopy_tile": "cereal_green",
+   "canopy_tile_late": "cereal_green",
+   "vigour": 0.5,
+   "stress_rgb": [0.6, 0.56, 0.26],
+   "lodged_rgb": [0.56, 0.52, 0.24],
+   "stages": [
+    {"bbch": 13, "height_m": 0.06, "cover": 0.9, "rgb": [0.55, 0.6, 0.3], "tuft": 0},
+    {"bbch": 21, "height_m": 0.1, "cover": 0.9, "rgb": [0.4, 0.46, 0.28], "tuft": 1},
+    {"bbch": 31, "height_m": 0.3167, "cover": 1.0, "rgb": [0.22, 0.42, 0.16], "tuft": 3}
+   ]
+  },
+  "grain_maize": {
+   "row_pitch_mm": 750,
+   "row_snap": true,
+   "tuft_set": "maize",
+   "tuft_width": 1.7,
+   "canopy_tile": "maize_leaf",
+   "canopy_tile_late": "maize_leaf",
+   "vigour": 0.6,
+   "stress_rgb": [0.56, 0.54, 0.24],
+   "lodged_rgb": [0.5, 0.48, 0.22],
+   "stages": [
+    {"bbch": 0, "height_m": 0, "cover": 0, "rgb": [0.32, 0.5, 0.17], "tuft": 0},
+    {"bbch": 9, "height_m": 0, "cover": 0, "rgb": [0.3065, 0.491, 0.161], "tuft": 0},
+    {"bbch": 10, "height_m": 0.05, "cover": 0.03, "rgb": [0.305, 0.49, 0.16], "tuft": 0},
+    {"bbch": 14, "height_m": 0.15, "cover": 0.1, "rgb": [0.299, 0.486, 0.156], "tuft": 0},
+    {"bbch": 19, "height_m": 0.4, "cover": 0.25, "rgb": [0.2915, 0.481, 0.151], "tuft": 1},
+    {"bbch": 31, "height_m": 0.9, "cover": 0.6, "rgb": [0.2735, 0.469, 0.139], "tuft": 1},
+    {"bbch": 40, "height_m": 1.6, "cover": 0.8, "rgb": [0.26, 0.46, 0.13], "tuft": 2},
+    {"bbch": 53, "height_m": 2.3, "cover": 0.9, "rgb": [0.251, 0.4466, 0.1255], "tuft": 3},
+    {"bbch": 61, "height_m": 2.5, "cover": 0.9, "rgb": [0.2455, 0.4383, 0.1228], "tuft": 3},
+    {"bbch": 69, "height_m": 2.5, "cover": 0.9, "rgb": [0.24, 0.43, 0.12], "tuft": 3},
+    {"bbch": 75, "height_m": 2.5, "cover": 0.88, "rgb": [0.3, 0.4487, 0.1425], "tuft": 3},
+    {"bbch": 85, "height_m": 2.45, "cover": 0.78, "rgb": [0.4, 0.48, 0.18], "tuft": 4},
+    {"bbch": 99, "height_m": 2.3, "cover": 0.6, "rgb": [0.64, 0.56, 0.28], "tuft": 4}
+   ]
+  },
+  "meadow": {
+   "row_pitch_mm": 100,
+   "row_snap": false,
+   "tuft_set": "wheat",
+   "tuft_width": 0.55,
+   "canopy_tile": "cereal_green",
+   "canopy_tile_late": "cereal_green",
+   "vigour": 0.5,
+   "stress_rgb": [0.6, 0.56, 0.26],
+   "lodged_rgb": [0.56, 0.52, 0.24],
+   "stages": [
+    {"bbch": 13, "height_m": 0.06, "cover": 0.9, "rgb": [0.6, 0.62, 0.32], "tuft": 0},
+    {"bbch": 21, "height_m": 0.125, "cover": 0.9, "rgb": [0.4, 0.46, 0.28], "tuft": 1},
+    {"bbch": 31, "height_m": 0.3, "cover": 1.0, "rgb": [0.22, 0.42, 0.16], "tuft": 2},
+    {"bbch": 55, "height_m": 0.7, "cover": 1.0, "rgb": [0.36, 0.48, 0.22], "tuft": 3}
+   ]
+  },
+  "meadow_grass": {
+   "row_pitch_mm": 125,
+   "row_snap": false,
+   "tuft_set": "wheat",
+   "tuft_width": 0.55,
+   "canopy_tile": "cereal_green",
+   "canopy_tile_late": "cereal_green",
+   "vigour": 0.5,
+   "stress_rgb": [0.6, 0.56, 0.26],
+   "lodged_rgb": [0.5, 0.5, 0.22],
+   "stages": [
+    {"bbch": 0, "height_m": 0, "cover": 0, "rgb": [0.3, 0.47, 0.17], "tuft": 0},
+    {"bbch": 9, "height_m": 0, "cover": 0, "rgb": [0.29, 0.465, 0.165], "tuft": 0},
+    {"bbch": 10, "height_m": 0.03, "cover": 0.05, "rgb": [0.28, 0.46, 0.16], "tuft": 0},
+    {"bbch": 25, "height_m": 0.15, "cover": 0.6, "rgb": [0.25, 0.44, 0.14], "tuft": 1},
+    {"bbch": 39, "height_m": 0.4, "cover": 0.95, "rgb": [0.23, 0.43, 0.13], "tuft": 2},
+    {"bbch": 59, "height_m": 0.7, "cover": 0.95, "rgb": [0.25, 0.43, 0.13], "tuft": 3},
+    {"bbch": 99, "height_m": 0.6, "cover": 0.85, "rgb": [0.4, 0.46, 0.18], "tuft": 4}
+   ]
+  },
+  "orchard": {
+   "row_pitch_mm": 1275,
+   "row_snap": false,
+   "tuft_set": "wheat",
+   "tuft_width": 0.55,
+   "canopy_tile": "cereal_green",
+   "canopy_tile_late": "cereal_green",
+   "vigour": 0.5,
+   "stress_rgb": [0.6, 0.56, 0.26],
+   "lodged_rgb": [0.56, 0.52, 0.24],
+   "stages": [
+    {"bbch": 0, "height_m": 0.2, "cover": 0.8, "rgb": [0.42, 0.45, 0.3], "tuft": 0},
+    {"bbch": 65, "height_m": 0.4, "cover": 1.0, "rgb": [0.85, 0.85, 0.8], "tuft": 0},
+    {"bbch": 71, "height_m": 0.5, "cover": 1.0, "rgb": [0.22, 0.42, 0.16], "tuft": 1},
+    {"bbch": 81, "height_m": 0.5, "cover": 1.0, "rgb": [0.3, 0.42, 0.18], "tuft": 2},
+    {"bbch": 93, "height_m": 0.3, "cover": 0.9, "rgb": [0.6, 0.5, 0.25], "tuft": 3},
+    {"bbch": 97, "height_m": 0.2, "cover": 0.8, "rgb": [0.42, 0.45, 0.3], "tuft": 4}
+   ]
+  },
+  "potatoes": {
+   "row_pitch_mm": 750,
+   "row_snap": true,
+   "tuft_set": "beet",
+   "tuft_width": 2.0,
+   "canopy_tile": "beet_leaf",
+   "canopy_tile_late": "beet_leaf",
+   "vigour": 0.5,
+   "stress_rgb": [0.6, 0.56, 0.26],
+   "lodged_rgb": [0.56, 0.52, 0.24],
+   "stages": [
+    {"bbch": 0, "height_m": 0.0, "cover": 0.0, "rgb": [0.36, 0.28, 0.2], "tuft": 0},
+    {"bbch": 12, "height_m": 0.15, "cover": 0.2, "rgb": [0.38, 0.52, 0.22], "tuft": 1},
+    {"bbch": 39, "height_m": 0.6, "cover": 1.0, "rgb": [0.22, 0.42, 0.16], "tuft": 2},
+    {"bbch": 95, "height_m": 0.3, "cover": 0.6, "rgb": [0.74, 0.65, 0.43], "tuft": 3}
+   ]
+  },
+  "rye": {
+   "row_pitch_mm": 125,
+   "row_snap": false,
+   "tuft_set": "wheat",
+   "tuft_width": 0.55,
+   "canopy_tile": "cereal_green",
+   "canopy_tile_late": "wheat_ears",
+   "vigour": 0.5,
+   "stress_rgb": [0.6, 0.56, 0.26],
+   "lodged_rgb": [0.56, 0.52, 0.24],
+   "stages": [
+    {"bbch": 0, "height_m": 0.0, "cover": 0.0, "rgb": [0.3, 0.23, 0.17], "tuft": 0},
+    {"bbch": 11, "height_m": 0.06, "cover": 0.2, "rgb": [0.38, 0.52, 0.22], "tuft": 0},
+    {"bbch": 21, "height_m": 0.2, "cover": 0.5, "rgb": [0.38, 0.52, 0.22], "tuft": 1},
+    {"bbch": 31, "height_m": 0.7, "cover": 0.9, "rgb": [0.22, 0.42, 0.16], "tuft": 2},
+    {"bbch": 51, "height_m": 1.4, "cover": 1.0, "rgb": [0.28, 0.44, 0.26], "tuft": 3},
+    {"bbch": 89, "height_m": 1.4, "cover": 1.0, "rgb": [0.82, 0.7, 0.38], "tuft": 4}
+   ]
+  },
+  "spring_barley": {
+   "row_pitch_mm": 125,
+   "row_snap": false,
+   "tuft_set": "barley",
+   "tuft_width": 0.55,
+   "canopy_tile": "cereal_green",
+   "canopy_tile_late": "barley_ears",
+   "vigour": 0.5,
+   "stress_rgb": [0.6, 0.56, 0.26],
+   "lodged_rgb": [0.56, 0.52, 0.24],
+   "stages": [
+    {"bbch": 0, "height_m": 0.0, "cover": 0.0, "rgb": [0.3, 0.23, 0.17], "tuft": 0},
+    {"bbch": 12, "height_m": 0.08, "cover": 0.3, "rgb": [0.38, 0.52, 0.22], "tuft": 1},
+    {"bbch": 31, "height_m": 0.45, "cover": 0.9, "rgb": [0.22, 0.42, 0.16], "tuft": 2},
+    {"bbch": 51, "height_m": 0.7, "cover": 1.0, "rgb": [0.28, 0.44, 0.26], "tuft": 3},
+    {"bbch": 89, "height_m": 0.7, "cover": 1.0, "rgb": [0.82, 0.7, 0.38], "tuft": 4}
+   ]
+  },
+  "sugar_beet": {
+   "row_pitch_mm": 500,
+   "row_snap": true,
+   "tuft_set": "beet",
+   "tuft_width": 2.0,
+   "canopy_tile": "beet_leaf",
+   "canopy_tile_late": "beet_leaf",
+   "vigour": 0.6,
+   "stress_rgb": [0.48, 0.5, 0.2],
+   "lodged_rgb": [0.4, 0.44, 0.18],
+   "stages": [
+    {"bbch": 0, "height_m": 0, "cover": 0, "rgb": [0.3, 0.47, 0.17], "tuft": 0},
+    {"bbch": 9, "height_m": 0, "cover": 0, "rgb": [0.2815, 0.4585, 0.1608], "tuft": 0},
+    {"bbch": 10, "height_m": 0.02, "cover": 0.03, "rgb": [0.2795, 0.4572, 0.1597], "tuft": 0},
+    {"bbch": 14, "height_m": 0.08, "cover": 0.15, "rgb": [0.2713, 0.4521, 0.1556], "tuft": 0},
+    {"bbch": 19, "height_m": 0.2, "cover": 0.4, "rgb": [0.261, 0.4456, 0.1505], "tuft": 1},
+    {"bbch": 35, "height_m": 0.4, "cover": 0.85, "rgb": [0.2282, 0.4251, 0.1341], "tuft": 2},
+    {"bbch": 39, "height_m": 0.5, "cover": 0.95, "rgb": [0.22, 0.42, 0.13], "tuft": 3},
+    {"bbch": 49, "height_m": 0.55, "cover": 0.98, "rgb": [0.2, 0.4, 0.12], "tuft": 3},
+    {"bbch": 99, "height_m": 0.5, "cover": 0.85, "rgb": [0.3, 0.42, 0.14], "tuft": 4}
+   ]
+  },
+  "vineyard": {
+   "row_pitch_mm": 1275,
+   "row_snap": true,
+   "tuft_set": "maize",
+   "tuft_width": 1.0,
+   "canopy_tile": "beet_leaf",
+   "canopy_tile_late": "beet_leaf",
+   "vigour": 0.5,
+   "stress_rgb": [0.6, 0.56, 0.26],
+   "lodged_rgb": [0.56, 0.52, 0.24],
+   "stages": [
+    {"bbch": 0, "height_m": 1.0, "cover": 0.3, "rgb": [0.45, 0.38, 0.28], "tuft": 0},
+    {"bbch": 9, "height_m": 1.1, "cover": 0.4, "rgb": [0.38, 0.52, 0.22], "tuft": 0},
+    {"bbch": 15, "height_m": 1.6, "cover": 0.8, "rgb": [0.22, 0.42, 0.16], "tuft": 1},
+    {"bbch": 89, "height_m": 1.6, "cover": 0.8, "rgb": [0.35, 0.4, 0.2], "tuft": 2},
+    {"bbch": 93, "height_m": 1.4, "cover": 0.6, "rgb": [0.72, 0.55, 0.2], "tuft": 3},
+    {"bbch": 97, "height_m": 1.0, "cover": 0.3, "rgb": [0.45, 0.38, 0.28], "tuft": 4}
+   ]
+  },
+  "winter_barley": {
+   "row_pitch_mm": 125,
+   "row_snap": false,
+   "tuft_set": "barley",
+   "tuft_width": 0.55,
+   "canopy_tile": "cereal_green",
+   "canopy_tile_late": "barley_ears",
+   "vigour": 0.5,
+   "stress_rgb": [0.62, 0.58, 0.27],
+   "lodged_rgb": [0.58, 0.54, 0.25],
+   "stages": [
+    {"bbch": 0, "height_m": 0, "cover": 0, "rgb": [0.31, 0.48, 0.18], "tuft": 0},
+    {"bbch": 9, "height_m": 0, "cover": 0, "rgb": [0.292, 0.471, 0.168], "tuft": 0},
+    {"bbch": 10, "height_m": 0.04, "cover": 0.04, "rgb": [0.29, 0.47, 0.1667], "tuft": 0},
+    {"bbch": 13, "height_m": 0.08, "cover": 0.15, "rgb": [0.284, 0.467, 0.1627], "tuft": 0},
+    {"bbch": 25, "height_m": 0.15, "cover": 0.45, "rgb": [0.26, 0.455, 0.1467], "tuft": 1},
+    {"bbch": 30, "height_m": 0.22, "cover": 0.7, "rgb": [0.25, 0.45, 0.14], "tuft": 1},
+    {"bbch": 37, "height_m": 0.42, "cover": 0.9, "rgb": [0.2669, 0.4621, 0.1472], "tuft": 2},
+    {"bbch": 51, "height_m": 0.7, "cover": 0.95, "rgb": [0.3007, 0.4862, 0.1617], "tuft": 3},
+    {"bbch": 59, "height_m": 0.8, "cover": 0.95, "rgb": [0.32, 0.5, 0.17], "tuft": 3},
+    {"bbch": 69, "height_m": 0.85, "cover": 0.92, "rgb": [0.48, 0.56, 0.22], "tuft": 3},
+    {"bbch": 79, "height_m": 0.85, "cover": 0.85, "rgb": [0.7, 0.62, 0.3], "tuft": 4},
+    {"bbch": 89, "height_m": 0.8, "cover": 0.8, "rgb": [0.86, 0.78, 0.5], "tuft": 4},
+    {"bbch": 99, "height_m": 0.75, "cover": 0.7, "rgb": [0.88, 0.8, 0.54], "tuft": 4}
+   ]
+  },
+  "winter_rapeseed": {
+   "row_pitch_mm": 250,
+   "row_snap": false,
+   "tuft_set": "rapeseed",
+   "tuft_width": 1.0,
+   "canopy_tile": "rape_leaf",
+   "canopy_tile_late": "rape_flower",
+   "vigour": 0.5,
+   "stress_rgb": [0.58, 0.56, 0.24],
+   "lodged_rgb": [0.46, 0.44, 0.2],
+   "stages": [
+    {"bbch": 0, "height_m": 0, "cover": 0, "rgb": [0.28, 0.44, 0.16], "tuft": 0},
+    {"bbch": 9, "height_m": 0, "cover": 0, "rgb": [0.2728, 0.4364, 0.1546], "tuft": 0},
+    {"bbch": 10, "height_m": 0.03, "cover": 0.05, "rgb": [0.272, 0.436, 0.154], "tuft": 0},
+    {"bbch": 14, "height_m": 0.1, "cover": 0.3, "rgb": [0.2688, 0.4344, 0.1516], "tuft": 0},
+    {"bbch": 19, "height_m": 0.2, "cover": 0.6, "rgb": [0.2648, 0.4324, 0.1486], "tuft": 1},
+    {"bbch": 30, "height_m": 0.35, "cover": 0.75, "rgb": [0.256, 0.428, 0.142], "tuft": 1},
+    {"bbch": 50, "height_m": 0.7, "cover": 0.9, "rgb": [0.24, 0.42, 0.13], "tuft": 2},
+    {"bbch": 59, "height_m": 1, "cover": 0.95, "rgb": [0.38, 0.52, 0.17], "tuft": 2},
+    {"bbch": 63, "height_m": 1.3, "cover": 0.95, "rgb": [0.9, 0.8, 0.12], "tuft": 3},
+    {"bbch": 69, "height_m": 1.4, "cover": 0.95, "rgb": [0.86, 0.77, 0.14], "tuft": 3},
+    {"bbch": 75, "height_m": 1.45, "cover": 0.9, "rgb": [0.4, 0.48, 0.17], "tuft": 4},
+    {"bbch": 85, "height_m": 1.414, "cover": 0.829, "rgb": [0.5, 0.46, 0.2], "tuft": 4},
+    {"bbch": 89, "height_m": 1.4, "cover": 0.8, "rgb": [0.5229, 0.4543, 0.2057], "tuft": 4},
+    {"bbch": 99, "height_m": 1.3, "cover": 0.7, "rgb": [0.58, 0.44, 0.22], "tuft": 4}
+   ]
+  },
+  "winter_wheat": {
+   "row_pitch_mm": 125,
+   "row_snap": false,
+   "tuft_set": "wheat",
+   "tuft_width": 0.55,
+   "canopy_tile": "cereal_green",
+   "canopy_tile_late": "wheat_ears",
+   "vigour": 0.5,
+   "stress_rgb": [0.6, 0.56, 0.26],
+   "lodged_rgb": [0.56, 0.52, 0.24],
+   "stages": [
+    {"bbch": 0, "height_m": 0, "cover": 0, "rgb": [0.3, 0.46, 0.17], "tuft": 0},
+    {"bbch": 9, "height_m": 0, "cover": 0, "rgb": [0.282, 0.451, 0.158], "tuft": 0},
+    {"bbch": 10, "height_m": 0.04, "cover": 0.04, "rgb": [0.28, 0.45, 0.1567], "tuft": 0},
+    {"bbch": 13, "height_m": 0.08, "cover": 0.15, "rgb": [0.274, 0.447, 0.1527], "tuft": 0},
+    {"bbch": 25, "height_m": 0.16, "cover": 0.45, "rgb": [0.25, 0.435, 0.1367], "tuft": 1},
+    {"bbch": 30, "height_m": 0.24, "cover": 0.7, "rgb": [0.24, 0.43, 0.13], "tuft": 1},
+    {"bbch": 37, "height_m": 0.5, "cover": 0.9, "rgb": [0.2497, 0.4372, 0.1348], "tuft": 2},
+    {"bbch": 51, "height_m": 0.8, "cover": 0.95, "rgb": [0.33, 0.49, 0.18], "tuft": 3},
+    {"bbch": 59, "height_m": 0.9, "cover": 0.95, "rgb": [0.34, 0.49, 0.18], "tuft": 3},
+    {"bbch": 69, "height_m": 0.95, "cover": 0.92, "rgb": [0.4, 0.52, 0.2], "tuft": 3},
+    {"bbch": 79, "height_m": 0.95, "cover": 0.85, "rgb": [0.62, 0.58, 0.28], "tuft": 4},
+    {"bbch": 89, "height_m": 0.9, "cover": 0.8, "rgb": [0.76, 0.6, 0.24], "tuft": 4},
+    {"bbch": 99, "height_m": 0.85, "cover": 0.7, "rgb": [0.78, 0.62, 0.28], "tuft": 4}
+   ]
+  }
+ },
+ "sources": {
+  "ground": "AS: colours chosen by eye against the four CC0 ground textures (data/textures/farm_*) and Rhein-Main aerial pictures in memory, in the terrain shader's albedo space (linear = c * c): a dry loam, a darker wet one, ripe straw. tilled_dark 0.18: freshly turned soil reads darker. straw_mix: how much of the residue cover is straw colour. weed_full_g_m2: weed biomass at which weeds colour a bare field fully. stress_gain: how far a stressed crop goes towards the yellowed colour. senescent_from_bbch, senescent_to_bbch: the green canopy cc falls away over ripening while the plants stand, so the stage's cover takes over from cc across this span, ahead of the crop's own senescence (a dry June takes cc from 0.95 to 0.17 in a day at BBCH 67 and the plants do not shrink). soil_tone_gain 0.22: a clayey, humus-rich field (tone +1) reads 22 % darker than the dry loam, a sandy poor one (tone -1) 22 % lighter, so fields differ in winter too.",
+  "rows": "AS: pattern kinds from the field state: a standing or sown crop is drilled rows at the crop's pitch, loosening above furrow_loosening reads as plough furrows, above tine_loosening as a tine or disc pass, residue cover above stubble_cover as stubble rows. Pitches as in the work grid's patterns (rendering.md section 5).",
+  "art": "AS: the order of the tuft sets and canopy tiles is the layer order of data/farm/crop_art (tools/farmgen crop_art reads this block, the loader resolves the names against it).",
+  "crops": "AS (farm, unchanged): winter_wheat, winter_barley, winter_rapeseed, grain_maize, sugar_beet, meadow_grass - AS: stages per crop, rendering.md section 10: rgb is the old far-colour ramp, every old key kept, an added key takes the ramp value there, so the far colour is unchanged. height_m and cover are visual targets by BBCH: wheat 0.9-1 m, barley 0.85 m, rapeseed 1.45 m (FAO-56 lists 0.6 m as a Kc term; German crops stand 1.3-1.8 m in the field), maize 2.5 m, beet 0.55 m, meadow grass 0.6-0.7 m at heading (a hay sward, borrowing the wheat tufts and the cereal canopy tile: no grass art yet), recalled from field practice, compared with data/world/crops.json, not measured. vigour is the a of height = stage height x (a + (1 - a) x min(1, cc / stage cover)), chosen so a thin stand is shorter but still reads as the crop. Colour ramps over BBCH: cereals green to heading then gold, rapeseed yellow in flower (BBCH 60-69) and brown at harvest, maize green until late, beet dark green. Row pitches: cereals 125 mm, rapeseed 250 mm, beet 500 mm, maize 750 mm (as sown by the ordinary drills in KTBL practice, recalled, not looked up).",
+  "generated": "D: spring_barley, rye, potatoes, field_grass, fallow, meadow, orchard, vineyard from rg.crops/1 (data/world/crops.json at racing_game 136b129): one key per BBCH the calendar maps a stage to (crops.json sources.bbch), height_m, cover and rgb the mean of the stages mapped to that BBCH, tuft stage spread 0..4 over the keys, row pitch = row_spacing_m. AS: the art is borrowed from the farm's sets until tools/cropgen has its own (potatoes the beet leaves, as the farm draws them; grass, meadow, orchard and fallow the wheat tufts; vineyard the maize set at its 2 m pitch), vigour 0.5 and the wheat's stress and lodged colours. The keys: spring_barley: BBCH 0 = sown, BBCH 12 = emerged, BBCH 31 = stem_extension, BBCH 51 = heading, BBCH 89 = ripe; rye: BBCH 0 = sown, BBCH 11 = emerged, BBCH 21 = tillering, BBCH 31 = stem_extension, BBCH 51 = heading, BBCH 89 = ripe; potatoes: BBCH 0 = planted, BBCH 12 = emerged, BBCH 39 = canopy, BBCH 95 = haulm_dead; field_grass: BBCH 13 = cut+cut2, BBCH 21 = dormant+dormant_late, BBCH 31 = growing+regrowth+regrowth2; fallow: BBCH 21 = dormant, BBCH 31 = growing, BBCH 65 = flowering, BBCH 85 = seeding, BBCH 97 = dormant_late; meadow: BBCH 13 = mown+mown2, BBCH 21 = dormant+dormant_late, BBCH 31 = growing+regrowth+regrowth2, BBCH 55 = tall; orchard: BBCH 0 = dormant, BBCH 65 = blossom, BBCH 71 = leaf, BBCH 81 = fruit, BBCH 93 = autumn, BBCH 97 = bare; vineyard: BBCH 0 = dormant, BBCH 9 = budburst, BBCH 15 = leaf, BBCH 89 = harvest, BBCH 93 = autumn, BBCH 97 = bare."
+ }
+}

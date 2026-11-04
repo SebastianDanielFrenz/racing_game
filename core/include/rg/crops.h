@@ -1,16 +1,14 @@
-// rg/crops.h - deterministic field looks: which crop grows on an OSM farmland
-// polygon in which growth stage on a given date. Engine-neutral; the renderer
-// (Godot now, Unreal after the port) only maps the returned FieldLook (crop,
-// stage, height, colour, ground cover, row spacing and direction) onto its
-// materials / foliage. Data: data/world/crops.json (rg.crops/1).
+// rg/crops.h - the crop calendar: which crop grows on a field polygon and in which growth stage (BBCH) or ground
+// state on a given date (V6a, fields plan F2). Engine-neutral. How a crop looks at a BBCH is the look table
+// (rg/crop_looks.h, data/world/crop_looks.json); the default field look source (rg/field_looks.h) joins the two.
+// Data: data/world/crops.json (rg.crops/2).
 //
-// Rule: a farmland field follows a rotation picked by hash(way id, world seed)
-// (weighted); its crop for harvest year Y is sequence[(hash2 + Y) mod n]. The
-// harvest year changes on the day the current crop's season ends (harvest and
-// cultivation done), so autumn-sown crops show up in autumn of the year before
-// their harvest. A per-field date jitter spreads sowing/harvest over days.
-// Meadow, orchard, vineyard etc. follow one fixed calendar each. An OSM
-// crop=* tag naming a known crop (or alias) overrides the rotation.
+// Rule: a farmland field follows a rotation picked by hash(field id, world seed) (weighted); its crop for harvest
+// year Y is sequence[(hash2 + Y) mod n]. The field id is geo2map's full id (source, OSM id, piece), so two pieces of
+// one cut block are two fields. The harvest year changes on the day the current crop's season ends (harvest and
+// cultivation done), so autumn-sown crops show up in autumn of the year before their harvest. A per-field date jitter
+// spreads sowing/harvest over days. Meadow, orchard, vineyard etc. follow one fixed calendar each. An OSM crop=* tag
+// naming a known crop (or alias) overrides the rotation.
 #pragma once
 
 #include "rg/sky.h"
@@ -27,13 +25,16 @@ namespace rg {
 struct CropStage {
     std::string id;
     int start_doy = 1;          // day of year this stage starts (non-leap numbering)
-    double height_m = 0;        // plant height
-    double ground_cover = 0;    // 0 bare soil .. 1 closed canopy
-    std::array<double, 3> rgb{0.4, 0.3, 0.2}; // dominant colour seen from a distance
+    bool has_crop = false;      // a crop stands (or is sown): the stage has a BBCH
+    double bbch = 0;            // at the stage's start
+    double bbch_to = 0;         // reached when the next stage starts (= bbch: the stage holds its BBCH)
+    double rough = 0;           // soil loosening 0..1 (ploughed, cultivated, seedbed)
+    double straw = 0;           // residue cover 0..1 (stubble, stover)
 };
 
 struct CropDef {
     std::string id, label;
+    std::string look;                 // the crop_looks.json look it is drawn with (default: id)
     std::vector<std::string> aliases; // OSM crop=* values
     double row_spacing_m = 0.125;
     int season_end_doy = 240;         // field free for the next crop from this day
@@ -56,17 +57,18 @@ struct CropConfig {
 std::optional<CropConfig> load_crop_config(const std::string& path, std::string* error);
 
 struct FieldLook {
-    std::string crop_id, crop_label, stage_id;
+    std::string crop_id, crop_label, look, stage_id;
     int harvest_year = 0;
-    double height_m = 0, ground_cover = 0, row_spacing_m = 0;
-    std::array<double, 3> rgb{0, 0, 0};
-    double row_angle_deg = 0; // left 0 by field_look; the caller sets it from field_row_angle_deg(polygon)
+    bool has_crop = false;    // the stage has a BBCH (sown or standing)
+    double bbch = 0;          // the day's BBCH: linear from the stage's bbch to its bbch_to
+    double rough = 0, straw = 0;
+    double row_spacing_m = 0;
 };
 
-// The field's look on a local date. `landuse` is the OSM landuse (or natural)
-// value ("farmland", "meadow", ...); `crop_tag` the crop=* value or "".
-// nullopt: no rule for that landuse.
-std::optional<FieldLook> field_look(const CropConfig& config, std::int64_t way_id, const std::string& landuse,
+// The field's crop and stage on a local date. `field_id` is geo2map's field id (g2m::pack_field_id); `landuse` the
+// OSM landuse (or natural) value ("farmland", "meadow", ...); `crop_tag` the crop=* value or "". nullopt: no rule for
+// that landuse.
+std::optional<FieldLook> field_look(const CropConfig& config, std::uint64_t field_id, const std::string& landuse,
                                     const std::string& crop_tag, const CivilDate& date);
 
 // Row direction of a field polygon (session x/y metres): the direction of its
@@ -74,6 +76,6 @@ std::optional<FieldLook> field_look(const CropConfig& config, std::int64_t way_i
 double field_row_angle_deg(const std::vector<std::array<double, 2>>& polygon);
 
 // The crop a farmland field grows in a given harvest year (no tag override).
-const CropDef* rotation_crop(const CropConfig& config, std::int64_t way_id, int harvest_year);
+const CropDef* rotation_crop(const CropConfig& config, std::uint64_t field_id, int harvest_year);
 
 } // namespace rg
