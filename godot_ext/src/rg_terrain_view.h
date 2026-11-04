@@ -42,6 +42,9 @@
 #pragma once
 #include <tuple>
 
+#include "rg/field_raster_census.h"
+#include "rg/field_raster_config.h"
+#include "rg/field_raster_streamer.h"
 #include "rg/field_streamer.h"
 #include "rg/lod_settings.h"
 #include "rg/synthetic_terrain.h"
@@ -293,6 +296,28 @@ public:
     //  recolour_ms_last, last_step_ms}
     [[nodiscard]] godot::Dictionary get_field_stats() const;
 
+    // ---- Low field tier (fields plan F4, docs/fields_plan.md 2.2-2.4) ----
+    // On top of the field colours (enable_fields first): an rg::FieldRasterStreamer builds the id raster pages around the
+    // camera from each published FieldGeometry, and this view owns the three textures the ground shader reads (field_ids,
+    // field_id_slots, field_table) and the field_region_* globals, uploading finished pages and changed table layers within
+    // the per-frame budgets of data/world/field_render.json. The soil colour array comes from GDScript
+    // (set_field_soil_texture). render_json: absolute path of data/world/field_render.json. False (get_last_error) without the
+    // field colours or when the file does not load. Again after a success is a no-op that returns true.
+    bool enable_field_raster(const godot::String& render_json);
+    // Stops the worker, puts field_region_on back to 0 and frees the three textures (the colour tier keeps running).
+    void disable_field_raster();
+    [[nodiscard]] bool get_field_raster_enabled() const { return raster_streamer_ != nullptr; }
+    // The soil colour Texture2DArray's RID (game/scripts/field/field_soil_textures.gd); soil shows through bare ground once set.
+    void set_field_soil_texture(const godot::RID& texture_rid);
+    // The edge census and the near/far agreement on the live geometry around the focus (rg::field_raster_census), blocking:
+    // {ok, error, fields_in_range, pages, raster_ms_mean, raster_ms_max, near_{checked,wrong,measured,p50,p99,max},
+    //  far_{...}, agree_{checked,same,near_wrong,far_wrong}, agreement, wrong_share_near, wrong_share_far}
+    [[nodiscard]] godot::Dictionary get_field_raster_census(std::int64_t samples, std::int64_t seed = 1, double corner_texels = 1.5);
+    // Long field outline edges around the focus (session metres, inward direction), for shots with an edge in the foreground.
+    [[nodiscard]] godot::Array get_field_edge_views(std::int64_t count, double min_m, double max_m, double min_length_m);
+    // True when every page the camera wants is built and uploaded and every table layer is current (screenshots, measurements).
+    [[nodiscard]] bool is_field_raster_settled() const;
+
     void _process(double delta) override;
 
 protected:
@@ -452,6 +477,31 @@ private:
     double field_upload_ms_sum_ = 0.0;
     std::int64_t field_hook_count_ = 0;
     std::int64_t field_upload_count_ = 0;
+
+    // Low field tier (enable_field_raster). The streamer is stopped before terrain_ goes (stop_fields).
+    void field_raster_tick(std::chrono::steady_clock::time_point frame_start);
+    void field_raster_origin_globals();
+    void stop_field_raster();
+    std::optional<rg::FieldRasterConfig> raster_config_;
+    rg::FieldTableConfig raster_table_config_;
+    std::unique_ptr<rg::FieldRasterStreamer> raster_streamer_;
+    std::shared_ptr<const rg::FieldTableFeed> raster_feed_;
+    std::shared_ptr<const rg::FieldGeometry> raster_geometry_;
+    std::uint64_t raster_geometry_version_ = 0; // the board version whose geometry went to the streamer
+    godot::RID raster_ids_tex_, raster_slots_tex_, raster_table_tex_, raster_soil_tex_;
+    std::vector<std::uint8_t> raster_slots_cpu_;
+    bool raster_slots_dirty_ = false;
+    std::vector<std::uint64_t> raster_table_held_; // per table layer, the feed version on the GPU (~0 = none yet)
+    std::size_t raster_table_next_ = 0;
+    std::vector<rg::FieldRasterPage> raster_pages_;
+    std::vector<std::uint8_t> raster_layer_bytes_;
+    std::int64_t raster_vram_bytes_ = 0;
+    // Install costs (main thread): an id page = Image + texture_2d_update + the slot texel, a table layer = copy + Image + update.
+    std::int64_t raster_id_installs_ = 0, raster_table_installs_ = 0;
+    double raster_id_ms_sum_ = 0.0, raster_id_ms_max_ = 0.0, raster_id_ms_last_ = 0.0;
+    double raster_id_page_ms_sum_ = 0.0, raster_id_page_ms_max_ = 0.0, raster_slot_ms_sum_ = 0.0, raster_slot_ms_max_ = 0.0;
+    double raster_table_ms_sum_ = 0.0, raster_table_ms_max_ = 0.0, raster_table_ms_last_ = 0.0;
+    double raster_tick_ms_last_ = 0.0, raster_tick_ms_max_ = 0.0;
 };
 
 } // namespace rg_godot

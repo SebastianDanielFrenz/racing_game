@@ -78,6 +78,10 @@ public:
     void stop();
 
     [[nodiscard]] FieldStreamerStats stats() const;
+    // The field table (fields plan F4): the renderer copies changed layers (layer_version / copy_layer, both thread
+    // safe) into the GPU table. Null before the first round with a focus and a day, and after set_enabled(false); a
+    // holder keeps the table alive past that. A slot is the id raster's row (rg/field_geometry.h).
+    [[nodiscard]] std::shared_ptr<const FieldTableFeed> table_feed() const;
     [[nodiscard]] const FieldStreamerConfig& config() const { return config_; }
 
 private:
@@ -108,7 +112,7 @@ private:
     bool was_enabled_ = true;
     bool dirty_ = false; // index or day changed since the last publish
     FieldIndex index_;
-    std::unique_ptr<FieldTableFeed> feed_;
+    std::shared_ptr<FieldTableFeed> feed_; // written by the worker under mu_, read by table_feed()
     std::shared_ptr<const FieldGeometry> geometry_; // the last published one, reused while its content hash is unchanged
     std::uint64_t published_index_revision_ = ~0ull;
 

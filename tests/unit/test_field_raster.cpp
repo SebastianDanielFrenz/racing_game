@@ -40,6 +40,14 @@
 //         -> "field geometry: the streamer publishes it and shares it across a day"
 //   R15 field_geometry.cpp assemble: a field without a slot (slot -1) kept
 //         -> "field geometry: from an index and a feed" and the ascending-slot case
+//   R16 field_raster_census.cpp level_census: the pages read from the other level (1 - level)
+//         -> "field census: edge census and near/far agreement of the shared function on a synthetic scene"
+//   R17 field_raster_census.cpp field_drive_late_pages: a missing page not recorded as late
+//         -> "field drive: a page that costs six seconds goes late at reach 1500" and the first-late sweep case
+//   (the drive check's other half: near reach 1800 at 305 ms does NOT go late - the first late raster time is 1000 ms at
+//   reach 1800 and 1600 ms at reach 1500 on the worst of four headings; the sweep case pins 1800 < 1500 and 1500 > 305.)
+//   R18 field_raster_census.cpp field_long_edges: the inward direction flipped (side = -side)
+//         -> "field edges: the long outline edges point into their field"
 // A race the sabotage runs exposed and the code now avoids: step() used to mark the inputs seen before it updated the
 // pending count, so pending() could read false while a round was half done ("the worker thread builds the pages" failed
 // once under R4's timing).
@@ -50,6 +58,7 @@
 #include "rg/field_index.h"
 #include "rg/field_looks.h"
 #include "rg/field_raster.h"
+#include "rg/field_raster_census.h"
 #include "rg/field_raster_config.h"
 #include "rg/field_raster_streamer.h"
 #include "rg/field_streamer.h"
@@ -57,6 +66,7 @@
 
 #include "g2m/layer/field_rules.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -212,7 +222,7 @@ TEST_CASE("field raster config: field_render.json loads with the farm's raster n
     CHECK(c.levels[0].id == "near");
     CHECK(c.levels[0].texel_mm == 4000);
     CHECK(c.levels[0].toroid == 6);
-    CHECK(c.levels[0].reach_m == 1800);
+    CHECK(c.levels[0].reach_m == 1500);
     CHECK(c.levels[1].id == "far");
     CHECK(c.levels[1].texel_mm == 16000);
     CHECK(c.levels[1].toroid == 6);
@@ -261,10 +271,10 @@ TEST_CASE("field raster config: rejections", "[fields][field_raster]") {
     reject("\"texels\": 256", "\"texels\": 250", "power of two");
     reject("\"texels\": 256,", "\"texels\": 256, \"extra\": 1,", "unknown key \"extra\"");
     reject("\"plan_hz\": 4,", "", "missing key \"plan_hz\"");
-    reject("\"reach_m\": 1800", "\"reach_m\": 2100", "reach_m"); // more than the toroid keeps resident
-    reject("\"reach_m\": 1800", "\"reach_m\": 0", "needs a reach");
+    reject("\"reach_m\": 1500", "\"reach_m\": 2100", "reach_m"); // more than the toroid keeps resident
+    reject("\"reach_m\": 1500", "\"reach_m\": 0", "needs a reach");
     reject("\"texel_mm\": 16000", "\"texel_mm\": 15000", "far page must be a whole number of near pages");
-    reject("\"texel_mm\": 4000, \"toroid\": 6, \"reach_m\": 1800", "\"texel_mm\": 125, \"toroid\": 6, \"reach_m\": 30", "64 m");
+    reject("\"texel_mm\": 4000, \"toroid\": 6, \"reach_m\": 1500", "\"texel_mm\": 125, \"toroid\": 6, \"reach_m\": 30", "64 m");
     reject("[2500.0, 3000.0]", "[3000.0, 2500.0]", "start < end");
     reject("\"soil_range_m\": 250.0", "\"soil_range_m\": \"far\"", "a number expected");
     reject("\"layers_per_frame\": 2", "\"layers_per_frame\": 0", "out of range");
@@ -1110,4 +1120,159 @@ TEST_CASE("field raster: cost per page on dense synthetic fields", "[.][field_ra
                         *std::max_element(ms.begin(), ms.end()), g->size());
         }
     }
+}
+
+// ---- the census and the drive check (F4 part 2) -------------------------------------------------------------------
+
+TEST_CASE("field census: edge census and near/far agreement of the shared function on a synthetic scene", "[fields][field_raster][field_census]") {
+    // The scene at four times the size, the camera in its south-west corner: the near reach (1500 m) holds most of it,
+    // the pentagon lies in the far band (1500-2500 m).
+    const auto g = rg::FieldGeometry::build_from(scene(4.0));
+    const rg::FieldCensus c = rg::field_raster_census(cfg(), g, kE0 + 250.0, kN0 + 250.0, 4000, 7);
+    std::printf("RG_FIELD_RASTER census near: checked %d wrong %d measured %d p50 %.4f p99 %.4f max %.4f m\n", c.near_level.checked, c.near_level.wrong,
+                c.near_level.measured, c.near_level.p50, c.near_level.p99, c.near_level.max);
+    std::printf("RG_FIELD_RASTER census far:  checked %d wrong %d measured %d p50 %.4f p99 %.4f max %.4f m\n", c.far_level.checked, c.far_level.wrong,
+                c.far_level.measured, c.far_level.p50, c.far_level.p99, c.far_level.max);
+    std::printf("RG_FIELD_RASTER census agreement: %d of %d (near wrong %d, far wrong %d), %d pages\n", c.agree_same, c.agree_checked, c.agree_near_wrong,
+                c.agree_far_wrong, c.pages_rasterised);
+    CHECK(c.fields_in_range == 4);
+    CHECK(c.near_level.checked > 1000);
+    CHECK(c.far_level.checked > 100);
+    CHECK(c.near_level.measured > 500);
+    CHECK(c.far_level.measured > 50);
+    CHECK(c.near_level.wrong == 0);
+    CHECK(c.far_level.wrong == 0);
+    CHECK(c.near_level.p99 <= 0.1);  // the farm's FR: 0.09 m
+    CHECK(c.far_level.p99 <= 0.25);  // the farm's FR: 0.22 m
+    CHECK(c.agree_checked > 1000);
+    CHECK(c.agree_same == c.agree_checked);
+    CHECK(c.agree_near_wrong == 0);
+    CHECK(c.agree_far_wrong == 0);
+    // The same inputs, the same census.
+    const rg::FieldCensus again = rg::field_raster_census(cfg(), g, kE0 + 250.0, kN0 + 250.0, 4000, 7);
+    CHECK(again.near_level.p99 == c.near_level.p99);
+    CHECK(again.agree_same == c.agree_same);
+    CHECK(again.near_level.checked == c.near_level.checked);
+}
+
+TEST_CASE("field drive: reach 1500 m at 83 m/s and 305 ms a page installs every page in time", "[fields][field_raster][field_drive]") {
+    // Fields do not matter to the plan: an empty geometry builds a page in microseconds and the virtual clock charges the
+    // 305 ms of the farm's slowest (town) page. 83 m/s = 300 km/h; the camera drives 90 s along an axis and a diagonal.
+    int worst_late = 0;
+    for (double heading : {0.0, 90.0, 180.0, 270.0, 45.0, 135.0, 225.0, 315.0, 20.0}) {
+        for (double offset : {10.0, 500.0, 990.0}) {
+            rg::FieldDriveSpec s;
+            s.start_east_m = kE0 + 1024.0 * 3 + offset;
+            s.start_north_m = kN0 + 1024.0 * 3 + 1024.0 - offset;
+            s.heading_deg = heading;
+            s.speed_mps = 83.0;
+            s.seconds = 90.0;
+            s.raster_ms = 305.0;
+            const rg::FieldDriveResult r = rg::field_drive_late_pages(cfg(), s);
+            INFO("heading " << heading << " offset " << offset);
+            CHECK(r.late_near_pages == 0);
+            CHECK(r.late_far_pages == 0);
+            worst_late = std::max(worst_late, r.late_near_pages);
+            CHECK(r.pages_built > 10);
+        }
+    }
+    std::printf("RG_FIELD_RASTER drive reach 1500, 305 ms, 83 m/s: worst late near pages %d\n", worst_late);
+}
+
+TEST_CASE("field drive: the old reach of 1800 m goes late once a page costs enough, 1500 m holds longer", "[fields][field_raster][field_drive]") {
+    // The margin after a page change is 2048 m minus the reach: 548 m (6.6 s) at 1500, 248 m (3.0 s) at 1800. A column
+    // of six pages at 305 ms is 1.8 s and a diagonal change twice that, so both hold at 305 ms; the reach shows in how slow
+    // a page may get. Record the first raster time (steps of 50 ms) at which each reach goes late on the worst heading.
+    const auto first_late = [&](double reach_m) {
+        for (double ms = 100.0; ms <= 8000.0; ms += 100.0) {
+            for (double heading : {0.0, 45.0, 90.0, 225.0}) {
+                rg::FieldDriveSpec s;
+                s.start_east_m = kE0 + 1024.0 * 3 + 10.0;
+                s.start_north_m = kN0 + 1024.0 * 3 + 10.0;
+                s.heading_deg = heading;
+                s.seconds = 90.0;
+                s.raster_ms = ms;
+                s.near_reach_m = reach_m;
+                if (rg::field_drive_late_pages(cfg(), s).late_near_pages > 0) return ms;
+            }
+        }
+        return 1.0e9;
+    };
+    const double at_1500 = first_late(1500.0), at_1800 = first_late(1800.0);
+    std::printf("RG_FIELD_RASTER drive first late raster time: reach 1500 -> %.0f ms, reach 1800 -> %.0f ms (83 m/s)\n", at_1500, at_1800);
+    CHECK(at_1800 < at_1500); // the smaller margin goes late at a cheaper page
+    CHECK(at_1500 > 305.0);
+}
+
+TEST_CASE("field drive: a page that costs six seconds goes late at reach 1500", "[fields][field_raster][field_drive]") {
+    // The negative control of the drive check: the function does count late pages when the worker cannot keep up.
+    rg::FieldDriveSpec s;
+    s.start_east_m = kE0 + 1024.0 * 3 + 10.0;
+    s.start_north_m = kN0 + 1024.0 * 3 + 10.0;
+    s.heading_deg = 45.0;
+    s.seconds = 90.0;
+    s.raster_ms = 6000.0;
+    const rg::FieldDriveResult slow = rg::field_drive_late_pages(cfg(), s);
+    std::printf("RG_FIELD_RASTER drive 6000 ms a page, reach 1500, diagonal: late near %d, late far %d, late frames %d, max missing %d\n", slow.late_near_pages,
+                slow.late_far_pages, slow.late_near_frames, slow.max_missing_near);
+    CHECK(slow.late_near_pages > 0);
+    CHECK(slow.late_near_frames > 0);
+    // A parked camera is never late, whatever a page costs.
+    s.speed_mps = 0.0;
+    CHECK(rg::field_drive_late_pages(cfg(), s).late_near_pages == 0);
+}
+
+TEST_CASE("field edges: the long outline edges point into their field", "[fields][field_raster][field_edges]") {
+    // The 140 x 90 m rectangle turned 23 degrees about (150, 150): its two long sides are the only edges of 130 m or more.
+    for (bool reversed : {false, true}) { // source() normalises the winding, so both feed the same ring; the loop pins that
+        const double a = 23.0 * 3.14159265358979 / 180.0, c = std::cos(a), s = std::sin(a);
+        std::vector<std::pair<double, double>> corners{{-70, -45}, {70, -45}, {70, 45}, {-70, 45}};
+        if (reversed) std::reverse(corners.begin(), corners.end());
+        Ring r;
+        for (const auto& [x, y] : corners) r.push_back(pt(kE0 + 150 + x * c - y * s, kN0 + 150 + x * s + y * c));
+        std::vector<rg::FieldGeometry::Source> src;
+        src.push_back(source(1001, 3, std::move(r)));
+        const auto g = rg::FieldGeometry::build_from(std::move(src));
+        const auto edges = rg::field_long_edges(*g, kE0 + 150.0, kN0 + 150.0, 0.0, 200.0, 130.0, 8);
+        INFO("reversed " << reversed);
+        REQUIRE(edges.size() == 2);
+        for (const rg::FieldEdgeView& e : edges) {
+            CHECK(e.id == 1001);
+            CHECK(e.length_m == Catch::Approx(140.0).margin(0.01));
+            CHECK(std::hypot(e.in_x, e.in_y) == Catch::Approx(1.0).margin(1e-9));
+            // one step in is closer to the centre than the edge's midpoint is (the long sides lie 45 m from it)
+            const double before = std::hypot(e.mid_east_m - (kE0 + 150.0), e.mid_north_m - (kN0 + 150.0));
+            const double after = std::hypot(e.mid_east_m + e.in_x * 10.0 - (kE0 + 150.0), e.mid_north_m + e.in_y * 10.0 - (kN0 + 150.0));
+            CHECK(after < before);
+            CHECK(before == Catch::Approx(45.0).margin(0.05));
+        }
+    }
+    // a range that holds neither edge, and a length no edge reaches, give nothing; the count caps
+    const auto g = rg::FieldGeometry::build_from(scene(1.0));
+    CHECK(rg::field_long_edges(*g, kE0 + 150.0, kN0 + 150.0, 300.0, 400.0, 130.0, 8).empty());
+    CHECK(rg::field_long_edges(*g, kE0 + 150.0, kN0 + 150.0, 0.0, 600.0, 1000.0, 8).empty());
+    CHECK(rg::field_long_edges(*g, kE0 + 150.0, kN0 + 150.0, 0.0, 600.0, 50.0, 3).size() == 3);
+}
+
+TEST_CASE("field census: abutting strips report", "[.][diag][field_census]") {
+    // Real parcels touch: strips 20-70 m wide side by side (turned 17 degrees), what the synthetic scene above leaves out. Prints
+    // the census so the real-store numbers can be read against a scene with the same property.
+    std::vector<rg::FieldGeometry::Source> src;
+    const double a = 17.0 * 3.14159265358979 / 180.0, c = std::cos(a), s = std::sin(a);
+    double x = -400.0;
+    Lcg rng;
+    for (int i = 0; i < 26; ++i) {
+        const double w = 20.0 + rng.next() * 50.0;
+        Ring r;
+        for (const auto& [px, py] : std::vector<std::pair<double, double>>{{x, -150}, {x + w, -150}, {x + w, 150}, {x, 150}})
+            r.push_back(pt(kE0 + 600.0 + px * c - py * s, kN0 + 600.0 + px * s + py * c));
+        src.push_back(source(2000 + i, i, std::move(r)));
+        x += w;
+    }
+    const auto g = rg::FieldGeometry::build_from(std::move(src));
+    const rg::FieldCensus cen = rg::field_raster_census(cfg(), g, kE0 + 600.0, kN0 + 600.0, 20000, 3);
+    std::printf("RG_F4 abutting strips near: checked %d wrong %d (%.4f) measured %d p50 %.4f p99 %.4f max %.4f m\n", cen.near_level.checked,
+                cen.near_level.wrong, cen.near_level.wrong_share(), cen.near_level.measured, cen.near_level.p50, cen.near_level.p99, cen.near_level.max);
+    std::printf("RG_F4 abutting strips far:  checked %d wrong %d (%.4f) measured %d p50 %.4f p99 %.4f max %.4f m\n", cen.far_level.checked,
+                cen.far_level.wrong, cen.far_level.wrong_share(), cen.far_level.measured, cen.far_level.p50, cen.far_level.p99, cen.far_level.max);
 }

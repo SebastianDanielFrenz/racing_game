@@ -135,7 +135,10 @@ bool FieldStreamer::step() {
         was_enabled_ = false;
         index_.clear();
         resident_keys_.clear();
-        feed_.reset();
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            feed_.reset();
+        }
         geometry_.reset();
         wanted_.clear();
         failed_.clear();
@@ -156,7 +159,11 @@ bool FieldStreamer::step() {
     }
     was_enabled_ = true;
     if (!focus || !day) return finish(false, 0);
-    if (!feed_) feed_ = std::make_unique<FieldTableFeed>(config_.table, chain_, looks_);
+    if (!feed_) {
+        auto fresh = std::make_shared<FieldTableFeed>(config_.table, chain_, looks_);
+        std::lock_guard<std::mutex> lock(mu_);
+        feed_ = std::move(fresh);
+    }
 
     // 1. The wanted tiles, nearest first; tiles more than one tile outside them leave.
     if (!selected_at_ ||
@@ -261,6 +268,11 @@ void FieldStreamer::stop() {
 FieldStreamerStats FieldStreamer::stats() const {
     std::lock_guard<std::mutex> lock(mu_);
     return stats_;
+}
+
+std::shared_ptr<const FieldTableFeed> FieldStreamer::table_feed() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return feed_;
 }
 
 } // namespace rg

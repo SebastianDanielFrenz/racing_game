@@ -598,6 +598,54 @@
       "attribution_required": false,
       "in_game": true,
       "note": "data/textures/sett/PavingStones048_1K_*.jpg: colour, OpenGL normal and roughness maps resized to 1024 px (DirectX normals converted to OpenGL). ambientCG publishes every asset under CC0; attribution is optional and kept for provenance. The ambientCG hosts are not reachable from the build container, so the original files were taken byte for byte from a public mirror of the unmodified ambientCG download: github.com/HenriMichelonEsimed/godot-correction-TD@cb515f2 game/assets/textures/architecture/PavingStones048/."
+    },
+    {
+      "id": "texture_farm_soil",
+      "kind": "assets",
+      "name": "Field ground texture set farm_soil (ploughed soil)",
+      "provider": "Poly Haven (https://polyhaven.com/a/farm_soil)",
+      "licence": "CC0 1.0 Universal",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution_text": "Texture farm_soil from polyhaven.com, licensed under CC0 1.0 Universal",
+      "attribution_required": false,
+      "in_game": true,
+      "note": "data/textures/field_soil/farm_soil_1K_Color.jpg: the 1k colour jpg, byte for byte from dl.polyhaven.org, checked against the md5 of api.polyhaven.com/files/farm_soil (the farming game's copy, fetched 2026-10-31 with the owner's approval). The low field tier (fields plan F4, game/shaders/field/field_ground.gdshaderinc) reads the colour map only."
+    },
+    {
+      "id": "texture_dry_mud_field_001",
+      "kind": "assets",
+      "name": "Field ground texture set dry_mud_field_001 (fine seedbed soil)",
+      "provider": "Poly Haven (https://polyhaven.com/a/dry_mud_field_001)",
+      "licence": "CC0 1.0 Universal",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution_text": "Texture dry_mud_field_001 from polyhaven.com, licensed under CC0 1.0 Universal",
+      "attribution_required": false,
+      "in_game": true,
+      "note": "data/textures/field_fine_soil/dry_mud_field_001_1K_Color.jpg: the 1k colour jpg, byte for byte from dl.polyhaven.org, checked against the md5 of api.polyhaven.com/files/dry_mud_field_001 (the farming game's copy, fetched 2026-10-31 with the owner's approval). The low field tier reads the colour map only."
+    },
+    {
+      "id": "texture_withered_grass",
+      "kind": "assets",
+      "name": "Field ground texture set withered_grass (stubble ground)",
+      "provider": "Poly Haven (https://polyhaven.com/a/withered_grass)",
+      "licence": "CC0 1.0 Universal",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution_text": "Texture withered_grass from polyhaven.com, licensed under CC0 1.0 Universal",
+      "attribution_required": false,
+      "in_game": true,
+      "note": "data/textures/field_stubble/withered_grass_1K_Color.jpg: the 1k colour jpg, byte for byte from dl.polyhaven.org, checked against the md5 of api.polyhaven.com/files/withered_grass (the farming game's copy, fetched 2026-10-31 with the owner's approval). The low field tier reads the colour map only."
+    },
+    {
+      "id": "texture_reed_roof_04",
+      "kind": "assets",
+      "name": "Field ground texture set reed_roof_04 (straw)",
+      "provider": "Poly Haven (https://polyhaven.com/a/reed_roof_04)",
+      "licence": "CC0 1.0 Universal",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution_text": "Texture reed_roof_04 from polyhaven.com, licensed under CC0 1.0 Universal",
+      "attribution_required": false,
+      "in_game": true,
+      "note": "data/textures/field_straw/reed_roof_04_1K_Color.jpg: the 1k colour jpg, byte for byte from dl.polyhaven.org, checked against the md5 of api.polyhaven.com/files/reed_roof_04 (the farming game's copy, fetched 2026-10-31 with the owner's approval). The low field tier reads the colour map only."
     }
   ]
 }

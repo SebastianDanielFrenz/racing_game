@@ -232,6 +232,81 @@ the farm wins exactly one file.
   barley. October shows ploughed brown and stubble. Field edges follow the 1 m terrain vertices (a staircase at the
   low view, as expected for this tier). No field colour reaches along road edges.
 
+**As built in F4** (2026-11-04, branch `claude/fields-f4`; core in 2adbecd, the glue, shaders and measurements in the
+second commit; measured on the real world, Rhein-Main fields config, release build, RX 7900 XT, off screen):
+
+- **What it is.** `graphics.field_detail` = `low` turns on `RgTerrainView.enable_field_raster`
+  (`data/world/field_render.json`): `FieldRasterStreamer` builds the id pages on its worker, the view installs at most
+  `id_layers_per_frame` pages and the changed table layers per frame, and `field_ground.gdshaderinc` (called from the
+  natural branch of `terrain.gdshader`) draws the field. Default stays `colour`; `off` and `colour` do not touch the
+  raster. The settings choices are `off`, `colour`, `low`. A world without the fields layer says so once.
+- **Soil.** Four colour maps only (plough soil, fine soil, stubble, straw: `data/textures/field_*`, CC0 from the
+  farm, credits `texture_farm_soil`, `texture_dry_mud_field_001`, `texture_withered_grass`, `texture_reed_roof_04`) in
+  one S3TC array (`game/scripts/field/field_soil_textures.gd`, loaded on a worker, handed to the view when ready). No
+  normal or roughness arrays: the farm's ground uses them for the lid and the tufts, which racing_game does not have.
+  The layer is picked from the row (residue > 0.5 stubble, loosening > 0.5 plough, else fine), weighted by the bare
+  share `1 - T2.B`, within `soil_range_m` 250 m of the camera. 19.4 MB VRAM for ids, slot textures and table
+  (`raster_vram_bytes`).
+- **Deviation: `own`.** Where the raster owns a pixel, the F3 vertex-colour field mix is switched off in the
+  shader. Without it the 1 m staircase of the colour tier shows outside the exact outline (the colour is under the
+  raster's edge). Only a field beyond the fade (2.5-3 km) or a pixel whose page is not installed yet keeps the vertex
+  colours.
+- **Deviation: near reach 1500 m, not 1800.** The toroid keeps a leading margin of 2048 m minus the reach after a
+  page change: 548 m (6.6 s at 83 m/s) at 1500, 248 m (3.0 s) at 1800.
+  The drive check (`rg::field_drive_late_pages`, a virtual clock at 60 Hz against the streamer's real plan order, the
+  install budget of the config, 83 m/s on an axis and on the diagonals, 90 s) counts a page late when a page touching the
+  reach disc is not installed:
+
+  | raster time per page | reach 1500 | reach 1800 |
+  |---|---|---|
+  | 305 ms (the farm's slowest, a town page) | 0 late pages | 0 late pages |
+  | first late | 1600 ms | 1000 ms |
+
+  So the coordinator's expected sabotage (reach 1800 at 305 ms goes late) does **not** hold: both reaches are on time
+  at 305 ms. 1500 is chosen for the 1.6x headroom, not because 1800 fails at the measured cost. The real pages
+  cost less than 305 ms: near mean 38.6 ms / max 215 ms, far mean 9.8 ms / max 91 ms (152 pages built;
+  the census rasterises 15-19 pages per site at 52-87 ms mean, 217-243 ms max). At 6000 ms a page the diagonal
+  drive is late (18 near pages): the negative control.
+- **Cost on the main thread** (`get_field_stats`, 152 id pages, 27 table layers): install per id page mean
+  0.069 ms, max 0.184 ms; per table layer mean 0.016 ms, max 0.031 ms; the glue tick max 0.19 ms. The first fill is
+  spread over frames by the install budget.
+- **GPU** (`field_f4_measure.gd gpu`: the root viewport's measured render time, `field_region_on` 1 against 0
+  in alternating blocks of 40 frames, 3 repeats per state, vsync off; the window is 1920 x 1061 because of the title
+  bar and the 3D scale reaches the target height: 1954 x 1080 and 3917 x 2160). Total scene GPU ms, low on / off:
+
+  | view | 1080p on | off | delta | 2160p on | off | delta |
+  |---|---|---|---|---|---|---|
+  | high (160 m up) | 0.772 | 0.707 | +0.064 | 1.336 | 1.153 | +0.183 |
+  | low (35 m up) | 0.781 | 0.733 | +0.048 | 1.328 | 1.125 | +0.203 |
+  | edge_near (3 m up at a field edge) | 0.988 | 0.909 | +0.079 | 1.280 | 1.157 | +0.123 |
+  | edge_far (28 m up) | 0.996 | 0.956 | +0.040 | 1.574 | 1.335 | +0.239 |
+
+  That is +0.04-0.08 ms at 1080p and +0.12-0.24 ms at 2160p: at or under the FR's +0.10-0.21 ms. "Off" is the
+  colour tier, so the delta is what `low` adds.
+- **Census on the real store** (`RgTerrainView.get_field_raster_census`, 20,000 points per level, four sites 1.5-2 km
+  apart, the same function as the unit test):
+
+  | | near p50 | near p99 | near max | near wrong | far p99 | far max | far wrong | agree |
+  |---|---|---|---|---|---|---|---|---|
+  | range over 4 sites | 0.016-0.017 m | 1.40-2.09 m | 9.8-11.7 m | 0.37-0.49 % | 11.6-37.8 m | 40.6-48.8 m | 0.5-4.8 % | 0.9995-1.0 |
+
+  The census **does not meet the farm's bounds** (p99 0.09 m near, 0.22 m far) on the real polygons, though it does on
+  the synthetic scene (near p99 0.040, far 0.134) and on a hidden scene of 26 abutting strips (near p99 0.034, max
+  2.8 m). Beside long edges only (>= 8 texels, corners of the own field excluded to 6 texels) the near p99 is
+  still 0.86-1.67 m. The shot at 2560 x 1440 shows the edge is clean at 3 m and wavy by about a metre
+  at 28 m up, much better than the 1 m staircase of the colour tier, but not exact. Cause not established; the
+  working guess is second-order error of the first-order lookup (about d^2 / 2r) at curved outlines of radius under
+  ~10 m and at neighbouring fields' rounded corners, which the census does not exclude. It is the first thing to
+  look at if the owner sees wobble: the next step would be a second-order term or a denser direction byte.
+  Near/far agreement in the open is 0.9995-1.0.
+- **Shots** (`field_f4_measure.gd shots`, 21 June 2026 13:30, tier `low` against `colour`, same four views: high,
+  low, `edge_near`, `edge_far`; the edge is the longest outline edge within 2 km of the start, 427 m):
+  - `out/field_shots/f4_2560x1440/` and `out/field_shots/f4_1280x720/`
+- **Tests.** `[field_raster][fields]` adds the census case (synthetic scene, recorded sabotage R16), the drive cases
+  (R17), `field_long_edges` (R18) and the settings case.
+- **Not done.** The medium and high tiers (lid, tufts, normals, art) are F5; the Frame stays on `colour`.
+  The low tier needs graphics.surface_detail on (the shader's natural branch is where it is called).
+
 ### 2.4 racing_game specifics
 
 - **Far level capped by data.** The far id level (16 m texels) is limited to `field_render.far_reach_m`, 3 km [AS],
