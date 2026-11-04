@@ -109,6 +109,7 @@ private:
     bool dirty_ = false; // index or day changed since the last publish
     FieldIndex index_;
     std::unique_ptr<FieldTableFeed> feed_;
+    std::shared_ptr<const FieldGeometry> geometry_; // the last published one, reused while its content hash is unchanged
     std::uint64_t published_index_revision_ = ~0ull;
 
     std::condition_variable cv_;

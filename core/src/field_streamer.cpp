@@ -77,6 +77,14 @@ void FieldStreamer::publish(const CivilDate& day) {
     FieldColourSnapshot snap;
     snap.day = day;
     snap.index = std::make_shared<const FieldIndex>(index_); // the tiles are shared, the records stay where they are
+    {
+        // The raster's input: the fields with a slot. A day change moves rows, not outlines or slots, so the previous
+        // geometry is handed on when the new one hashes the same (the raster worker then has nothing to look at).
+        auto geometry = FieldGeometry::build(index_, *feed_);
+        if (geometry_ && geometry_->content_hash() == geometry->content_hash()) geometry = geometry_;
+        geometry_ = geometry;
+        snap.geometry = std::move(geometry);
+    }
     index_.for_each([&](const g2m::FieldRecord& r) {
         if (!feed_->held(r.id)) return;
         const FieldRow row = feed_->row(feed_->slot_of(r.id));
@@ -128,6 +136,7 @@ bool FieldStreamer::step() {
         index_.clear();
         resident_keys_.clear();
         feed_.reset();
+        geometry_.reset();
         wanted_.clear();
         failed_.clear();
         selected_at_.reset();

@@ -114,6 +114,10 @@ add_library(rg_core STATIC
     src/field_table_feed.cpp
     src/field_colours.cpp
     src/field_streamer.cpp
+    src/field_geometry.cpp
+    src/field_raster_config.cpp
+    src/field_raster.cpp
+    src/field_raster_streamer.cpp
     src/control_binding.cpp
     src/control_schema.cpp
     src/controls.cpp

@@ -12,6 +12,7 @@
 // (rg/crop_looks.h mix_rgb), so the shader squares them as the farm's region renderer does.
 #pragma once
 
+#include "rg/field_geometry.h"
 #include "rg/field_index.h"
 #include "rg/sky.h"
 #include "rg/terrain_render.h"
@@ -33,6 +34,9 @@ struct FieldColourSnapshot {
     std::uint64_t version = 0;               // set by FieldColourBoard::publish, 1, 2, 3, ...
     CivilDate day{};
     std::shared_ptr<const FieldIndex> index; // null = no fields
+    // The outlines of the resident fields that have a table slot, for the id raster (fields plan F4, rg/field_geometry.h);
+    // null = no fields. Shared with the previous snapshot while no field, slot or outline changed.
+    std::shared_ptr<const FieldGeometry> geometry;
     // Field id -> 0xRRGGBB (the row's T0 bytes). A resident field without an entry (no source holds it, or the table
     // was full) keeps the terrain's own colour. Lookup only, never iterated.
     std::unordered_map<std::uint64_t, std::uint32_t> rgb;

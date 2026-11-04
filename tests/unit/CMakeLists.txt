@@ -82,6 +82,7 @@ add_executable(rg_unit_tests
   test_field_looks.cpp
   test_field_weather_trend.cpp
   test_field_colours.cpp
+  test_field_raster.cpp
   test_controls.cpp
   test_control_capture.cpp
   test_vehicle_catalog.cpp
