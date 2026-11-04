@@ -437,16 +437,24 @@ if ($script:Failures.Count -eq 0 -and -not $script:DriveSkipped) {
         # G2.5a-grip R-c: the spawn point on data/routes/home_r1_drive.json is
         # a paved road (test_route_grip.cpp's realdata proof) - wheel 0's
         # surface at the spawn check must read asphalt, never a fallback
-        # uniform/off-road value.
+        # uniform/off-road value. Road clearing tiers (data/world/road_tiers.json)
+        # give paved roads the physics surfaces road_t1..road_t6, copies of
+        # asphalt that differ only in winter maintenance, so those count as asphalt.
+        $pavedSurfaces = @('asphalt')
+        $roadTiersPath = Join-Path $repoRoot 'data/world/road_tiers.json'
+        if (Test-Path -LiteralPath $roadTiersPath) {
+            $roadTiers = Get-Content -LiteralPath $roadTiersPath -Raw | ConvertFrom-Json
+            foreach ($tier in $roadTiers.tiers) { if ($tier.physics_surface) { $pavedSurfaces += [string]$tier.physics_surface } }
+        }
         $spawnCheckLine = $logContent | Select-String -Pattern 'RG_DRIVE spawn_check .*surface0=(\S+)' | Select-Object -Last 1
         if (-not $spawnCheckLine) {
             Report-Fail "no 'RG_DRIVE spawn_check' line carries surface0= - main.gd's _report() spawn check may not have run"
         } else {
             $spawnSurface = $spawnCheckLine.Matches[0].Groups[1].Value
-            if ($spawnSurface -eq 'asphalt') {
-                Report-Ok "spawn surface is asphalt (surface0=$spawnSurface)"
+            if ($pavedSurfaces -contains $spawnSurface) {
+                Report-Ok "spawn surface is asphalt or an asphalt road tier (surface0=$spawnSurface)"
             } else {
-                Report-Fail "spawn surface0=$spawnSurface (expected asphalt)"
+                Report-Fail "spawn surface0=$spawnSurface (expected one of $($pavedSurfaces -join ', '))"
             }
         }
         # R9c on-foot round trip (drive_smoke.gd): refused while moving, spawn at
