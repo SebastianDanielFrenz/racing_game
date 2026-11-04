@@ -123,6 +123,102 @@ field_soil_albedo={
 "type": "sampler2DArray",
 "value": ""
 }
+field_crop_on={
+"type": "int",
+"value": 0
+}
+field_looks={
+"type": "sampler2D",
+"value": ""
+}
+field_crop_art={
+"type": "sampler2DArray",
+"value": ""
+}
+field_canopy={
+"type": "sampler2DArray",
+"value": ""
+}
+field_impostors={
+"type": "sampler2DArray",
+"value": ""
+}
+field_impostor_frames={
+"type": "sampler2D",
+"value": ""
+}
+field_crop_tier={
+"type": "vec4",
+"value": Vector4(0, 0, 0.14, 0)
+}
+field_crop_band={
+"type": "vec4",
+"value": Vector4(0, 0, 120, 20)
+}
+field_crop_reach={
+"type": "vec4",
+"value": Vector4(0, 40, 300, 0)
+}
+field_crop_cells={
+"type": "vec2",
+"value": Vector2(2, 4)
+}
+field_crop_camera={
+"type": "vec2",
+"value": Vector2(1.5, 0)
+}
+field_band_mode={
+"type": "int",
+"value": 0
+}
+field_band_eye={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+field_tuft_look={
+"type": "vec4",
+"value": Vector4(0.55, 1.05, 0.12, 0.8)
+}
+field_tuft_wind={
+"type": "vec3",
+"value": Vector3(0.06, 1.7, 0.9)
+}
+field_tuft_young={
+"type": "vec4",
+"value": Vector4(0.4, 0.25, 4, 0.14)
+}
+field_lid={
+"type": "vec4",
+"value": Vector4(0.15, 0.12, 0.8, 0.6)
+}
+field_lid_rise={
+"type": "vec2",
+"value": Vector2(0.25, 1)
+}
+field_lid_depth={
+"type": "vec4",
+"value": Vector4(0.15, 0.5, 0.35, 0.45)
+}
+field_lid_macro={
+"type": "vec2",
+"value": Vector2(0.13, 0.5)
+}
+field_canopy_tile_m={
+"type": "float",
+"value": 8.0
+}
+field_view_cover={
+"type": "vec3",
+"value": Vector3(0.005, 0.2, 0.6)
+}
+field_weed_tile={
+"type": "vec4",
+"value": Vector4(1.5, 0.4, 1.1, 7)
+}
+field_billboard_look={
+"type": "vec4",
+"value": Vector4(0.5, 1, 1, 1)
+}
 
 [xr]
 

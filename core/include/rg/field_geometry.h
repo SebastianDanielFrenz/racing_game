@@ -71,6 +71,9 @@ public:
     // Rows of the fields whose outline box, grown by `margin_mm`, touches the box (w, s, e, n order of `box` is
     // {min easting, min northing, max easting, max northing}). Ascending.
     void candidates(const std::array<std::int64_t, 4>& box, std::int64_t margin_mm, std::vector<std::uint32_t>& out) const;
+    // Does the point lie in some field (on an outline counts as in)? The winding number over every ring of the candidate fields,
+    // exact on the integer millimetres (outer rings counter-clockwise, holes clockwise). `scratch` holds the candidates.
+    [[nodiscard]] bool contains(std::int64_t east_mm, std::int64_t north_mm, std::vector<std::uint32_t>& scratch) const;
 
 private:
     struct Ref {

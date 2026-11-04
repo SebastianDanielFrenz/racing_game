@@ -1,6 +1,6 @@
 # Fields in both games: polygons, rendering and the look seam (plan, 2026-11-04)
 
-Status: approved 2026-11-04; F1-F3 and F3b built (sections 1.3, 3.3, 2.3 and 2.5 "As built"). The owner answered the six questions
+Status: approved 2026-11-04; F1-F4, F3b and F5 built (sections 1.3, 3.3, 2.3, 2.5 and 2.6 "As built"). The owner answered the six questions
 on 2026-11-04 (section 5); the weather trend (2.5), the billboard tier (2.6) and the multi-crop rule (3.1, 3.4) come
 from those answers.
 
@@ -395,8 +395,9 @@ are still a good way of describing it"); F3b's shots add the same dates in a dry
   running maximum over all earlier days, so a field that ripened early in a dry July does not turn green again
   after a wet August.
 - **Degree-day shift is small.** About ±1 day. ps_environment's weather has no year-level temperature anomaly, so
-  the 90-day water index carries the shift (up to ±10 days). Seed 1: 2018 is dry (20 July: 90-day index -0.99,
-  shift +10.2 days, dryness 0.81); 2026, 2019 and 2023 are wet (shift about -9.6 days).
+  the 90-day water index carries the shift (up to ±10 days). The years are generated, not the real ones (real weather
+  comes later, PHYS-086). Seed 1 gives a dry year at game year 2018 (20 July: 90-day index -0.99, shift +10.2 days,
+  dryness 0.81) and wet years at 2026, 2019 and 2023 (shift about -9.6 days).
 - **Grass layer.** `rg_grass_dryness` = the day's dryness × `weather_trend.grass_dryness`. It is published with
   each `FieldColourSnapshot` and set as a shader global when a new board version arrives. `terrain.gdshader`
   multiplies the grass layer, and the grass part of the field mix's ground mean, by
@@ -409,7 +410,8 @@ are still a good way of describing it"); F3b's shots add the same dates in a dry
   - each further day: 0.03 ms.
 - **Year mapping.** Game year Y uses trend year max(1, Y - 1990). 29 February shares 28 February's weather.
 - **Shots** (`field_shots.gd`, high and low view):
-  - `out/field_shots/f3b_trend_2560x1440/`: 15 June and 20 July 2018 (dry) and 2026 (wet);
+  - `out/field_shots/f3b_trend_2560x1440/`: 15 June and 20 July in a dry year (`dry_year_*`, game year 2018) and a
+    wet year (`wet_year_*`, game year 2026);
   - `cmp_july_dry_wet_high_tint2.jpg`: July, dry above, wet below, with the final tint;
   - `tint2/`: the dry July retaken after the tint was raised from (1.25, 1.02, 0.62).
 
@@ -439,6 +441,67 @@ not be very noticable."
   difference metric across the band (mean colour and crop coverage in strips on both sides of the band, with
   bounds recorded in the test); a recorded sabotage, a hard switch at the band centre, fails the metric. The owner
   reviews the band at the F5 stop.
+
+**As built in F5** (2026-11-04, branch `claude/fields-f5`; measured on the real world, Rhein-Main fields config, release build, RX 7900 XT,
+off screen, 1280 × 720 and 1924 × 1061 - the planner's sizes in place of 2560 × 1440):
+
+- **What draws.** `graphics.field_detail` gains `billboard`, `medium` and `high` (`crops.tiers` in `data/world/field_render.json`).
+  `rg/field_crops.h` holds the engine-neutral rules: the tiers, the per-plant swap, the billboard layout and the patch fit. `RgFieldCropView`
+  places static MultiMesh patches of 16 m: tufts (`crop_tuft.gdshader`), the lid (`crop_lid.gdshader`, out to 300 m) and the billboard clumps
+  (`crop_billboard.gdshader`, cells of 2 m and then 4 m). The art comes from `tools/cropgen`: `crop_art.py` makes the tuft layers
+  (`data/textures/crop_art/`, `rg/crop_art_layers.h`) and `impostor.py` makes the impostor atlas from the same art (8 azimuths × 2
+  elevations). `field_detail_hook.gdshaderinc` is an empty stub for the farm's detail layer.
+- **Per-plant band (planner's change 1).** A plant does not fade per pixel. Each one swaps whole at its own distance,
+  start + u · width, where u is a hash of its cell (`field_crop_swap`). The tuft test is `d < swap` and the billboard test is `d >= swap`, on
+  the same distance, so at one spot exactly one of the two shows. The distance is the camera's distance to the cell's centre, camera height
+  included. `field_band_mode` (a shader global) is a debug switch for the controls: 1 is a hard switch at the band centre (u = 0.5) and 2 is
+  a screen-fixed dither.
+- **Band width (change 2).** `band_m` is 20 m in medium (band 10-30 m) and 24 m in high (16-40 m) [M]. Each is the widest band that does
+  not start inside full tuft density. The 2 m to 4 m clump swap at 120 m uses the same rule with a 20 m band. Clumps sink into the lid over
+  the last 40 m of the 250 m reach (the plan said 300 m; the lid carries the crop from there).
+- **Time check (change 3)** (`tools/cropgen/band_metric.py`, driven by `game/scripts/field_f5_measure.gd`). A slow camera walk along a
+  field edge renders each frame twice: once as is, and once as a twin with the band test taken from the previous frame's eye (shader global
+  `field_band_eye`, read only by the band test). Frame minus twin therefore isolates the band's swaps.
+  The temporal change is the previous frame warped forward onto a ground plane fitted on the near strip, compared with the current frame. It
+  is divided per distance bin by the motion-only change of the per-plant walk, then smoothed over 3 bins. The score is the band's worst bin
+  over the mean of the strips outside the band.
+  Normalising by the strips' raw change alone failed: the clean walk read 1.0-2.0 depending on which field the edge search picked. Pitfalls
+  on the way: patches placed between the two renders (the harness now flushes after every camera move), and `_set_detail` re-setting the
+  wind (the walk zeroes it afterwards).
+
+  | temporal (bound 1.10) | per plant | hard switch | screen dither |
+  |---|---|---|---|
+  | medium, 1280 × 720 | 1.029 | 1.328 | 2.375 |
+  | high, 1280 × 720 | 1.009 | 1.202 | 1.858 |
+  | medium, 1924 × 1061 | 1.034 | 1.346 | 2.846 |
+  | high, 1924 × 1061 | 1.007 | 1.230 | 1.620 |
+
+  | medium, 1280 × 720, other field | 1.015 | 1.389 | 1.791 |
+  | high, 1280 × 720, other field | 1.022 | 1.157 | 1.637 |
+
+  The first four rows are the full runs, rescored with the final metric. The last two are the final harness end to end; its edge search
+  picked different fields. Both controls fail the bound in every row. The band's swap share (frame against twin) is reported, not bounded.
+- **Picture checks** (no pages needed, both sizes pass):
+  - plants stand on the ground: feet -14 / -19 px over the ground line, against 103 / 151 px when lifted 0.3 m;
+  - brown at the feet: green share 0.465 at the feet against 0.51-0.52 far out;
+  - the lid sits on the terrain: worst drawn tuft patch 0.134 m and worst drawn clump patch 0.248 m (`max_patch_fit_m` 0.25). 47 of about 944
+    clump patches are withheld (worst 2.13 m off the ground).
+  - The lid does not pop while the camera walks: the worst frame-to-frame step of the centre box's mean colour is 0.005 (medium) and
+    0.012 (high), bound 0.04.
+- **GPU** (ms of the whole frame added by each layer, ceilings tufts 1.1 / lid 0.4 / billboards 0.4 / total 2.0; seat / low view):
+
+  | | 1280 × 720 total | billboards | 1924 × 1061 total | billboards |
+  |---|---|---|---|---|
+  | billboard tier | 0.044 / 0.080 | -0.07 / -0.04 | 0.190 / 0.246 | 0.148 / 0.263 |
+  | medium | 0.193 / 0.226 | 0.181 / 0.070 | 0.333 / 0.406 | 0.203 / 0.335 |
+  | high | 0.359 / 0.186 | 0.113 / 0.077 | 0.479 / 0.370 | 0.321 / 0.109 |
+
+- **Deviations.**
+  - The impostors carry colour only, no normal atlas: the quads are lit with an up normal, the same as the tufts' far light.
+  - Clump bottoms can look scalloped where the alpha cut meets the lid.
+  - The owner review of the band at the F5 stop is still open.
+- **Shots.** `out/field_shots/f5_1280x720_sheet.png` and `f5_1924x1061_sheet.png` (tier × view), plus `f5_young_*` (young crop, seat and
+  control).
 
 ### 2.7 Where per-cell accuracy ends
 

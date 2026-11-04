@@ -5,6 +5,8 @@
 
 #include "json_util.h"
 
+#include <algorithm>
+#include <cmath>
 #include <set>
 
 namespace rg {
@@ -144,10 +146,93 @@ std::optional<FieldRasterConfig> load_field_raster_config(const std::string& pat
         out.soil_range_m = s.number("soil_range_m", 0.0, 100000.0);
         s.finish();
     }
+    if (const json* c = r.field("crops")) {
+        Reader s(*c, "field_render.crops", err);
+        FieldCropConfig& k = out.crops;
+        k.patch_mm = s.integer("patch_mm", 1000, 64000);
+        k.tufts_full = s.integer("tufts_full", 1, 65536);
+        k.tufts_quarter = s.integer("tufts_quarter", 1, 65536);
+        if (s.ok() && k.tufts_quarter > k.tufts_full) s.fail("tufts_quarter: more than tufts_full");
+        k.patches_per_frame = s.integer("patches_per_frame", 1, 1024);
+        k.max_patch_fit_m = s.number("max_patch_fit_m", 0.0, 100.0);
+        k.lid_range_m = s.number("lid_range_m", 0.0, 2000.0);
+        if (const json* b = s.field("billboard")) {
+            Reader q(*b, "field_render.crops.billboard", err);
+            if (const json* cm = q.field("cell_m")) {
+                if (!cm->is_array() || cm->size() != 2 || !(*cm)[0].is_number() || !(*cm)[1].is_number()) q.fail("cell_m: two numbers expected");
+                else {
+                    k.cell_m[0] = (*cm)[0].get<double>();
+                    k.cell_m[1] = (*cm)[1].get<double>();
+                    const double patch_m = static_cast<double>(k.patch_mm) / 1000.0;
+                    for (const double cell : k.cell_m) {
+                        const double n = patch_m / cell;
+                        if (q.ok() && !(cell > 0.0 && std::fabs(n - std::round(n)) < 1e-9)) q.fail("cell_m: each must divide patch_mm");
+                    }
+                    // A big cell is a whole number of small ones, so its key is the small key over the ratio.
+                    const double ratio = k.cell_m[1] / k.cell_m[0];
+                    if (q.ok() && !(ratio >= 1.0 && std::fabs(ratio - std::round(ratio)) < 1e-9)) q.fail("cell_m: the second must be a multiple of the first");
+                }
+            }
+            k.mid_m = q.number("mid_m", 0.0, 2000.0);
+            k.mid_band_m = q.number("mid_band_m", 0.0, 500.0);
+            k.reach_m = q.number("reach_m", 0.0, 2000.0);
+            k.fade_m = q.number("fade_m", 0.0, 500.0);
+            q.finish();
+            if (q.ok() && !(k.mid_m + k.mid_band_m <= k.reach_m - k.fade_m)) q.fail("mid_m + mid_band_m must end before the fade (reach_m - fade_m)");
+            if (q.ok() && k.reach_m > k.lid_range_m) q.fail("reach_m: past lid_range_m (the billboards stand on the lid)");
+        }
+        if (const json* tiers = s.field("tiers")) {
+            if (!tiers->is_array() || tiers->empty()) s.fail("tiers: a non-empty array expected");
+            else {
+                for (std::size_t i = 0; i < tiers->size() && s.ok(); ++i) {
+                    Reader q((*tiers)[i], "field_render.crops.tiers[" + std::to_string(i) + "]", err);
+                    FieldCropTier t;
+                    t.id = q.str("id");
+                    t.tuft_full_m = q.number("tuft_full_m", 0.0, 500.0);
+                    t.tuft_reach_m = q.number("tuft_reach_m", 0.0, 500.0);
+                    t.tuft_width_m = q.number("tuft_width_m", 0.001, 1.0);
+                    if (const json* v = q.field("lid"); v && !v->is_boolean()) q.fail("lid: a boolean expected");
+                    else if (v) t.lid = v->get<bool>();
+                    if (const json* v = q.field("billboards"); v && !v->is_boolean()) q.fail("billboards: a boolean expected");
+                    else if (v) t.billboards = v->get<bool>();
+                    t.band_m = q.number("band_m", 0.0, 500.0);
+                    t.billboard_from_m = q.number("billboard_from_m", 0.0, 2000.0);
+                    q.finish();
+                    if (q.ok() && t.tuft_reach_m > 0.0 && t.tuft_full_m > t.tuft_reach_m) q.fail("tuft_full_m: past tuft_reach_m");
+                    // The band holds only the quarter set: its start must lie at or past the full density.
+                    if (q.ok() && t.billboards && t.tuft_reach_m > 0.0 && !(t.band_m > 0.0 && t.tuft_reach_m - t.band_m >= t.tuft_full_m))
+                        q.fail("band_m: the band must be wider than 0 and start at or past tuft_full_m");
+                    if (q.ok() && t.billboards && t.tuft_reach_m <= 0.0 && !(t.billboard_from_m > 0.0)) q.fail("billboard_from_m: a tier without tufts needs it");
+                    if (q.ok() && t.billboards && !(std::max(t.tuft_reach_m, t.billboard_from_m) < k.mid_m)) q.fail("the tufts or billboard_from_m must end before billboard.mid_m");
+                    if (q.ok() && k.tier(t.id) != nullptr) q.fail("id: \"" + t.id + "\" twice");
+                    k.tiers.push_back(std::move(t));
+                }
+            }
+        }
+        if (const json* look = s.field("look")) {
+            Reader q(*look, "field_render.crops.look", err);
+            for (int i = 0; i < kFieldCropLookKeyCount && q.ok(); ++i) {
+                const FieldCropLookKey& key = kFieldCropLookKeys[i];
+                const json* v = q.field(key.name);
+                std::vector<double> values;
+                if (v && v->is_number() && key.size == 1) values.push_back(v->get<double>());
+                else if (v && v->is_array() && static_cast<int>(v->size()) == key.size) {
+                    for (const json& x : *v) {
+                        if (!x.is_number()) break;
+                        values.push_back(x.get<double>());
+                    }
+                }
+                if (v && static_cast<int>(values.size()) != key.size) q.fail(std::string(key.name) + ": " + std::to_string(key.size) + " number(s) expected");
+                k.look.emplace_back(key.name, std::move(values));
+            }
+            q.finish();
+        }
+        s.finish();
+    }
     if (const json* src = r.field("sources")) {
         if (!src->is_object()) r.fail("sources: an object expected");
         else {
-            for (const char* need : {"ids", "table", "view"})
+            for (const char* need : {"ids", "table", "view", "crops"})
                 if (r.ok() && (!src->contains(need) || !(*src)[need].is_string() || (*src)[need].get<std::string>().size() < 4))
                     r.fail(std::string("sources: no source for \"") + need + "\"");
         }

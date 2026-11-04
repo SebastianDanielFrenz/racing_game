@@ -55,6 +55,9 @@ func _run() -> void:
 			return
 		await process_frame
 	main.scripted_controls = {"throttle": 0.0, "brake": 1.0, "handbrake": 1.0, "steer": 0.0}
+	# A harness never owns the mouse: world input off (no capture on a stray click), the cursor free.
+	main._input_map.set_world_input_active(false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	main.get_director().set_process(false)
 	var view: Node = main.get_world_view()
 	var st0: Dictionary = view.get_field_stats()

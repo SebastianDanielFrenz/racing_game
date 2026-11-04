@@ -119,6 +119,8 @@ add_library(rg_core STATIC
     src/field_raster.cpp
     src/field_raster_streamer.cpp
     src/field_raster_census.cpp
+    src/field_crops.cpp
+    src/crop_art_layers.cpp
     src/control_binding.cpp
     src/control_schema.cpp
     src/controls.cpp

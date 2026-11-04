@@ -43,6 +43,8 @@
 #include <tuple>
 
 #include "rg/field_raster_census.h"
+#include "rg/crop_looks.h"
+#include "rg/field_geometry.h"
 #include "rg/field_raster_config.h"
 #include "rg/field_raster_streamer.h"
 #include "rg/field_streamer.h"
@@ -66,6 +68,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <future>
 #include <map>
 #include <memory>
@@ -318,6 +321,30 @@ public:
     // True when every page the camera wants is built and uploaded and every table layer is current (screenshots, measurements).
     [[nodiscard]] bool is_field_raster_settled() const;
 
+    // ---- What the medium and high field tiers (RgFieldCropView, fields plan F5) read from this view. Not bound: C++ only. ----
+    // The crop lid: a second instance of each L0 chunk's own mesh (kChunkQuads = 64 quads of 1 m, 65 x 65 vertices - the lid's field
+    // edges are as fine as the ground's) with `material`, no shadows, for the chunks whose rectangle (session metres, west, south,
+    // east, north) `wanted` accepts within range_m of (camera_x, camera_y). clear_lid drops every instance. A chunk removed or
+    // replaced loses its lid at once, a new one gets it at the next sync; set_render_origin moves the instances with their chunks.
+    void sync_lid(const godot::RID& material, double camera_x, double camera_y, double range_m,
+                  const std::function<bool(double, double, double, double)>& wanted);
+    void clear_lid();
+    [[nodiscard]] std::int64_t lid_chunk_count() const { return static_cast<std::int64_t>(lid_.size()); }
+    // The session frame's absolute UTM origin (metres); 0 without a terrain.
+    [[nodiscard]] double session_e0_m() const;
+    [[nodiscard]] double session_n0_m() const;
+    // The terrain's height at a session point (metres), nullopt where its height tile is not resident yet.
+    [[nodiscard]] std::optional<double> ground_height_session(double session_x, double session_y) const;
+    // The resident fields' outlines the id raster was last given (null while the low tier is off), the raster's configuration (null
+    // likewise; its `crops` block is the medium and high tiers'), and the crop looks enable_fields loaded (null while the field
+    // colours are off). The pointers/shared_ptrs stay valid until the low tier is disabled.
+    [[nodiscard]] std::shared_ptr<const rg::FieldGeometry> field_geometry() const { return raster_geometry_; }
+    [[nodiscard]] const rg::FieldRasterConfig* field_raster_config() const { return raster_config_ ? &*raster_config_ : nullptr; }
+    [[nodiscard]] std::shared_ptr<const rg::CropLooks> field_crop_looks() const { return field_looks_; }
+    // Changes whenever field_geometry() points at another geometry (a new board version), for a reader that caches what it found.
+    [[nodiscard]] std::uint64_t field_geometry_version() const { return raster_geometry_version_; }
+    [[nodiscard]] godot::Vector3 render_origin_session() const { return render_origin_session_; }
+
     void _process(double delta) override;
 
 protected:
@@ -449,6 +476,11 @@ private:
 
     // Field colours (enable_fields). The streamer is stopped before terrain_ goes (teardown_terrain, destructor).
     std::unique_ptr<rg::FieldStreamer> field_streamer_;
+    std::shared_ptr<const rg::CropLooks> field_looks_;   // enable_fields' look table (the crop view encodes the look texture from it)
+    // The crop lid (sync_lid): one extra instance per L0 chunk, keyed like the chunks; `mesh` is the chunk mesh it was made for.
+    struct LidInstance { godot::RID mesh, instance; double origin[3]; };
+    std::map<g2m::mesh::ChunkKey, LidInstance> lid_;
+    void free_lid_of(const g2m::mesh::ChunkKey& key);
     bool fields_on_ = false;
     std::optional<std::pair<double, double>> field_focus_; // last update_focus, session metres
     std::optional<rg::CivilDate> field_day_;              // last set_field_date
