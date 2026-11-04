@@ -110,9 +110,15 @@ add_library(rg_core STATIC
     src/crop_looks.cpp
     src/field_index.cpp
     src/field_looks.cpp
+    src/field_weather_trend.cpp
     src/field_table_feed.cpp
     src/field_colours.cpp
     src/field_streamer.cpp
+    src/field_geometry.cpp
+    src/field_raster_config.cpp
+    src/field_raster.cpp
+    src/field_raster_streamer.cpp
+    src/field_raster_census.cpp
     src/control_binding.cpp
     src/control_schema.cpp
     src/controls.cpp
@@ -185,6 +191,7 @@ target_link_libraries(rg_core
         g2m_ps_bridge
         ps_environment
         ps_environment_io
+        ps_field
         nlohmann_json::nlohmann_json
     PRIVATE
         rg_options

@@ -42,6 +42,10 @@ rg_snow={
 "type": "float",
 "value": 0.0
 }
+rg_grass_dryness={
+"type": "float",
+"value": 0.0
+}
 rg_snow_t1={
 "type": "float",
 "value": 0.0
@@ -65,6 +69,59 @@ rg_snow_t5={
 rg_snow_t6={
 "type": "float",
 "value": 0.0
+}
+
+field_region_on={
+"type": "int",
+"value": 0
+}
+field_ids={
+"type": "sampler2DArray",
+"value": ""
+}
+field_id_slots={
+"type": "sampler2D",
+"value": ""
+}
+field_table={
+"type": "sampler2DArray",
+"value": ""
+}
+field_region_origin_tile={
+"type": "ivec2",
+"value": Vector2i(0, 0)
+}
+field_region_origin_local={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+field_region_geom={
+"type": "vec4",
+"value": Vector4(4, 16, 1024, 4096)
+}
+field_region_layout={
+"type": "ivec4",
+"value": Vector4i(256, 6, 6, 2048)
+}
+field_region_layout2={
+"type": "ivec4",
+"value": Vector4i(128, 36, 2, 0)
+}
+field_region_reach={
+"type": "vec2",
+"value": Vector2(1500, 0)
+}
+field_region_fade={
+"type": "vec2",
+"value": Vector2(2500, 3000)
+}
+field_region_soil_range={
+"type": "float",
+"value": 250.0
+}
+field_soil_albedo={
+"type": "sampler2DArray",
+"value": ""
 }
 
 [xr]

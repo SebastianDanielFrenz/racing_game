@@ -1,5 +1,6 @@
 extends Node3D
 const SurfaceMaterials := preload("res://scripts/surface_materials.gd")
+const FieldSoilTextures := preload("res://scripts/field/field_soil_textures.gd")
 const DriverState := preload("res://scripts/driver_state.gd") # preloaded once: this is called several times per frame
 # game/scripts/main.gd — the one game scene (R2.2 R9), built procedurally in
 # _ready() rather than hand-authored as a .tscn (a script-built scene stays in
@@ -1734,6 +1735,7 @@ func _process_body(delta: float) -> void:
 	# Main-thread frame hitches, to line up with RG_TICK_SPIKE (sim thread).
 	_frame_diag(delta)
 	_sync_field_date()
+	_poll_field_soil()
 	if _terrain_view != null and not _terrain_preview_reported and bool(_terrain_view.is_fully_uploaded()):
 		_terrain_preview_reported = true
 		print("terrain preview loaded: chunks=%d vertices=%d upload_ms=%.2f" % [
@@ -2415,17 +2417,21 @@ func _apply_graphics_quality() -> void:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = clampf(scale, 0.5, 1.0)
 
-# Fields plan F3 (docs/fields_plan.md 2.3): the field colour tier on the real-world terrain (RgTerrainView.enable_fields),
-# by the graphics.field_detail setting. Only a release with the fields layer has one (world_config "fields": true); any
-# other world says so once and stays plain. The day follows the sky clock (_sync_field_date).
+# Fields plan F3/F4 (docs/fields_plan.md 2.3): the field tiers on the real-world terrain, by the graphics.field_detail setting:
+# off = the plain ground colour; colour = the field colours in the terrain vertices (RgTerrainView.enable_fields, F3); low = the same
+# plus exact edges from the id raster and a soil texture (RgTerrainView.enable_field_raster, F4). Only a release with the fields
+# layer has one (world_config "fields": true); any other world says so once and stays plain. The day follows the sky clock
+# (_sync_field_date). The soil colour array loads on a worker thread (field_soil_textures.gd) and is handed to the view when ready.
 var _field_note_printed := false
 var _field_date_sent := ""
+var _field_soil_pending := false
 
 func _apply_field_detail() -> void:
 	if _world_view == null:
 		return
-	if str(_shell.get_setting("graphics.field_detail")) == "off":
-		_world_view.disable_fields()
+	var detail := str(_shell.get_setting("graphics.field_detail"))
+	if detail == "off":
+		_world_view.disable_fields() # also stops the raster tier
 		return
 	_field_date_sent = ""
 	_sync_field_date()
@@ -2434,7 +2440,31 @@ func _apply_field_detail() -> void:
 			_field_note_printed = true
 			print("RG_FIELDS off: %s" % _world_view.get_last_error())
 		return
-	print("RG_FIELDS on: colour tier")
+	if detail != "low":
+		_world_view.disable_field_raster()
+		print("RG_FIELDS on: colour tier")
+		return
+	if not _world_view.enable_field_raster(_rg_data_path("world/field_render.json")):
+		print("RG_FIELDS low tier off: %s" % _world_view.get_last_error())
+		print("RG_FIELDS on: colour tier")
+		return
+	FieldSoilTextures.begin()
+	_field_soil_pending = true
+	_poll_field_soil()
+	print("RG_FIELDS on: low tier")
+
+# The soil array reaches the view once the worker is done (a bare field shows plain colour until then).
+func _poll_field_soil() -> void:
+	if not _field_soil_pending:
+		return
+	var state: int = FieldSoilTextures.poll()
+	if state == 0:
+		return
+	_field_soil_pending = false
+	if state > 0 and _world_view != null:
+		_world_view.set_field_soil_texture(FieldSoilTextures.albedo.get_rid())
+	else:
+		print("RG_FIELDS soil textures: %s" % FieldSoilTextures.error)
 
 func _sync_field_date() -> void:
 	if _world_view == null or _sky == null or _sky.date_text == "" or _sky.date_text == _field_date_sent:

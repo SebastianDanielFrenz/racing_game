@@ -77,11 +77,26 @@ void FieldStreamer::publish(const CivilDate& day) {
     FieldColourSnapshot snap;
     snap.day = day;
     snap.index = std::make_shared<const FieldIndex>(index_); // the tiles are shared, the records stay where they are
+    {
+        // The raster's input: the fields with a slot. A day change moves rows, not outlines or slots, so the previous
+        // geometry is handed on when the new one hashes the same (the raster worker then has nothing to look at).
+        auto geometry = FieldGeometry::build(index_, *feed_);
+        if (geometry_ && geometry_->content_hash() == geometry->content_hash()) geometry = geometry_;
+        geometry_ = geometry;
+        snap.geometry = std::move(geometry);
+    }
     index_.for_each([&](const g2m::FieldRecord& r) {
         if (!feed_->held(r.id)) return;
         const FieldRow row = feed_->row(feed_->slot_of(r.id));
         snap.rgb.emplace(r.id, (static_cast<std::uint32_t>(row[0]) << 16) | (static_cast<std::uint32_t>(row[1]) << 8) | row[2]);
     });
+    if (config_.trend) {
+        const WeatherTrendDay t = config_.trend->day(day);
+        snap.grass_dryness = std::clamp(t.dryness * config_.trend->desc().grass_dryness, 0.0, 1.0);
+        snap.trend_shift_days = t.shift_days;
+        snap.trend_water30_index = t.water30_index;
+        snap.trend_water90_index = t.water90_index;
+    }
     const std::size_t coloured = snap.rgb.size();
     const std::uint64_t v = board_->publish(std::move(snap));
     published_index_revision_ = index_.revision();
@@ -120,7 +135,11 @@ bool FieldStreamer::step() {
         was_enabled_ = false;
         index_.clear();
         resident_keys_.clear();
-        feed_.reset();
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            feed_.reset();
+        }
+        geometry_.reset();
         wanted_.clear();
         failed_.clear();
         selected_at_.reset();
@@ -140,7 +159,11 @@ bool FieldStreamer::step() {
     }
     was_enabled_ = true;
     if (!focus || !day) return finish(false, 0);
-    if (!feed_) feed_ = std::make_unique<FieldTableFeed>(config_.table, chain_, looks_);
+    if (!feed_) {
+        auto fresh = std::make_shared<FieldTableFeed>(config_.table, chain_, looks_);
+        std::lock_guard<std::mutex> lock(mu_);
+        feed_ = std::move(fresh);
+    }
 
     // 1. The wanted tiles, nearest first; tiles more than one tile outside them leave.
     if (!selected_at_ ||
@@ -245,6 +268,11 @@ void FieldStreamer::stop() {
 FieldStreamerStats FieldStreamer::stats() const {
     std::lock_guard<std::mutex> lock(mu_);
     return stats_;
+}
+
+std::shared_ptr<const FieldTableFeed> FieldStreamer::table_feed() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return feed_;
 }
 
 } // namespace rg

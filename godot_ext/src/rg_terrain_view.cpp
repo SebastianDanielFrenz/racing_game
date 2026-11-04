@@ -12,10 +12,13 @@
 #include "g2m/world/building_mesh.h"
 #include "g2m/world/road_paint.h"
 #include "rg/crop_looks.h"
+#include "rg/climate.h"
 #include "rg/crops.h"
 #include "rg/field_looks.h"
+#include "rg/field_weather_trend.h"
 #include "rg/flat_tangent.h"
 
+#include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/rendering_server.hpp>
 #include <godot_cpp/classes/world3d.hpp>
 #include <godot_cpp/core/class_db.hpp>
@@ -28,6 +31,7 @@
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
+#include <godot_cpp/variant/typed_array.hpp>
 
 #include <algorithm>
 #include <array>
@@ -35,6 +39,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -389,6 +395,7 @@ godot::Dictionary RgTerrainView::get_building_mesh_tile(int x,int y,double min_h
 
 void RgTerrainView::set_render_origin(godot::Vector3 session_origin) {
     render_origin_session_ = session_origin;
+    field_raster_origin_globals();
     for(const auto& [id,deck]:deck_instances_) {
         (void)id;godot::RenderingServer::get_singleton()->instance_set_transform(deck.instance,chunk_instance_transform(deck.chunk));
     }
@@ -1092,9 +1099,53 @@ void RgTerrainView::_process(double /*delta*/) {
     upload_ms_window_.add(upload_ms_this_frame_);
     budget_ms_window_.add(current_budget_ms_);
     field_recolour_tick(frame_start);
+    field_raster_tick(frame_start);
 }
 
 // ---- Field colours (fields plan F3) ----
+
+namespace {
+
+// F3b: the weather trend of climate.json (beside crop_looks.json) at the session origin, or null with the reason in
+// `why` (a missing weather_statistics block is not an error: the fields keep their plain season colours).
+std::shared_ptr<const rg::FieldWeatherTrend> make_field_trend(const std::string& looks_path, const rg::CropLooks& looks,
+                                                               const g2m::geo::SessionFrame& frame, std::string& why) {
+    if (!looks.weather_trend) {
+        why = "crop_looks.json has no weather_trend block";
+        return nullptr;
+    }
+    const auto slash = looks_path.find_last_of("/\\");
+    const std::string climate_path = looks_path.substr(0, slash == std::string::npos ? 0 : slash + 1) + "climate.json";
+    std::string err;
+    const auto cfg = rg::load_climate_config(climate_path, &err);
+    if (!cfg) {
+        why = err;
+        return nullptr;
+    }
+    const auto origin = frame.to_geodetic(g2m::geo::LocalXY{0.0, 0.0});
+    const auto climate = rg::make_trend_climate(*cfg, origin.lat, origin.lon, &err);
+    if (!climate) {
+        why = err;
+        return nullptr;
+    }
+    // The normal cache key: FNV-1a over the climate file's bytes and the origin (the same key = the same climate).
+    std::ifstream in(climate_path, std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::uint64_t key = 0xcbf29ce484222325ull;
+    const auto mix = [&key](const void* data, std::size_t n) {
+        const auto* p = static_cast<const unsigned char*>(data);
+        for (std::size_t i = 0; i < n; ++i) key = (key ^ p[i]) * 0x100000001b3ull;
+    };
+    mix(bytes.data(), bytes.size());
+    mix(&origin.lat, sizeof origin.lat);
+    mix(&origin.lon, sizeof origin.lon);
+    auto trend = rg::FieldWeatherTrend::create(*climate, key, cfg->seed, *looks.weather_trend, &err);
+    if (trend == nullptr) why = err;
+    return trend;
+}
+
+} // namespace
+
 
 bool RgTerrainView::enable_fields(const String& crops_path, const String& looks_path) {
     if (field_streamer_ != nullptr) {
@@ -1123,7 +1174,11 @@ bool RgTerrainView::enable_fields(const String& crops_path, const String& looks_
     }
     const auto crops_p = std::make_shared<const rg::CropConfig>(std::move(*crops));
     const auto looks_p = std::make_shared<const rg::CropLooks>(std::move(*looks));
-    auto source = rg::DefaultFieldLooks::create(crops_p, looks_p, &err);
+    std::string trend_why;
+    auto trend = make_field_trend(to_std_string(looks_path), *looks_p, terrain_->frame(), trend_why);
+    if (trend == nullptr)
+        godot::UtilityFunctions::print(godot::String::utf8(("fields: no weather trend (" + trend_why + "), plain season colours").c_str()));
+    auto source = rg::DefaultFieldLooks::create(crops_p, looks_p, &err, trend);
     if (source == nullptr) {
         last_error_ = String(("RgTerrainView::enable_fields: " + err).c_str());
         return false;
@@ -1138,7 +1193,9 @@ bool RgTerrainView::enable_fields(const String& crops_path, const String& looks_
             return nullptr; // retried after FieldStreamerConfig::retry_s
         }
     };
-    field_streamer_ = std::make_unique<rg::FieldStreamer>(rg::FieldStreamerConfig{}, terrain_->frame().zone(), std::move(fetch),
+    rg::FieldStreamerConfig streamer_config;
+    streamer_config.trend = trend;
+    field_streamer_ = std::make_unique<rg::FieldStreamer>(streamer_config, terrain_->frame().zone(), std::move(fetch),
                                                           std::move(chain), looks_p, terrain_->field_colour_board());
     if (field_day_) field_streamer_->set_day(*field_day_);
     feed_field_focus();
@@ -1149,11 +1206,13 @@ bool RgTerrainView::enable_fields(const String& crops_path, const String& looks_
 }
 
 void RgTerrainView::disable_fields() {
+    stop_field_raster();
     if (field_streamer_ != nullptr) field_streamer_->set_enabled(false);
     fields_on_ = false;
 }
 
 void RgTerrainView::stop_fields() {
+    stop_field_raster(); // before the field streamer: it reads its table
     field_streamer_.reset(); // stops and joins the worker
     fields_on_ = false;
     field_hook_ = nullptr;
@@ -1170,6 +1229,10 @@ void RgTerrainView::set_field_date(std::int64_t year, std::int64_t month, std::i
 }
 
 void RgTerrainView::feed_field_focus() {
+    if (raster_streamer_ != nullptr && terrain_ != nullptr && field_focus_) {
+        const auto& frame = terrain_->frame();
+        raster_streamer_->set_camera(static_cast<double>(frame.e0_m()) + field_focus_->first, static_cast<double>(frame.n0_m()) + field_focus_->second);
+    }
     if (field_streamer_ == nullptr || terrain_ == nullptr || !field_focus_) return;
     const auto& frame = terrain_->frame();
     field_streamer_->set_focus(static_cast<double>(frame.e0_m()) + field_focus_->first,
@@ -1188,6 +1251,16 @@ void RgTerrainView::field_recolour_tick(std::chrono::steady_clock::time_point fr
     if (board == nullptr) return;
     const std::uint64_t v = board->version();
     if (v == 0) return; // nothing was ever published, so no chunk carries a field colour
+    // F3b: the terrain grass layer's dryness, one global per published snapshot (the empty board of a disabled layer
+    // carries 0).
+    if (v != field_dryness_version_) {
+        field_dryness_version_ = v;
+        const double dry = board->current()->grass_dryness;
+        if (dry != field_dryness_) {
+            field_dryness_ = dry;
+            godot::RenderingServer::get_singleton()->global_shader_parameter_set("rg_grass_dryness", dry);
+        }
+    }
     if (!field_sweeping_) {
         if (v == field_swept_version_ && field_set_serial_ == field_swept_serial_) return;
         field_sweeping_ = true;
@@ -1303,6 +1376,14 @@ godot::Dictionary RgTerrainView::get_field_stats() const {
         d["publishes"] = static_cast<std::int64_t>(s.publishes);
         d["board_version"] = static_cast<std::int64_t>(s.board_version);
         d["last_step_ms"] = s.last_step_ms;
+        d["weather_trend"] = field_streamer_->config().trend != nullptr;
+    }
+    if (terrain_ != nullptr && terrain_->field_colour_board() != nullptr) {
+        const auto snap = terrain_->field_colour_board()->current();
+        d["grass_dryness"] = snap->grass_dryness;
+        d["trend_shift_days"] = snap->trend_shift_days;
+        d["trend_water30_index"] = snap->trend_water30_index;
+        d["trend_water90_index"] = snap->trend_water90_index;
     }
     d["swept_version"] = static_cast<std::int64_t>(field_swept_version_);
     d["sweeping"] = field_sweeping_;
@@ -1317,7 +1398,340 @@ godot::Dictionary RgTerrainView::get_field_stats() const {
     d["hook_ms_mean"] = field_hook_count_ > 0 ? field_hook_ms_sum_ / static_cast<double>(field_hook_count_) : 0.0;
     d["upload_ms_mean"] = field_upload_count_ > 0 ? field_upload_ms_sum_ / static_cast<double>(field_upload_count_) : 0.0;
     d["hooks"] = field_hook_count_;
+    d["raster_enabled"] = raster_streamer_ != nullptr;
+    if (raster_streamer_ != nullptr) {
+        const rg::FieldRasterStats rs = raster_streamer_->stats();
+        d["raster_wanted"] = static_cast<std::int64_t>(rs.wanted);
+        d["raster_resident"] = static_cast<std::int64_t>(rs.resident);
+        d["raster_pending"] = static_cast<std::int64_t>(rs.pending);
+        d["raster_mailbox"] = static_cast<std::int64_t>(rs.mailbox);
+        d["raster_pages_built"] = static_cast<std::int64_t>(rs.rasters);
+        d["raster_skipped_same_signature"] = static_cast<std::int64_t>(rs.skipped_same_signature);
+        d["raster_geometries"] = static_cast<std::int64_t>(rs.geometries);
+        d["raster_ms_near_mean"] = rs.level[0].raster_ms_mean;
+        d["raster_ms_near_max"] = rs.level[0].raster_ms_max;
+        d["raster_ms_far_mean"] = rs.level[1].raster_ms_mean;
+        d["raster_ms_far_max"] = rs.level[1].raster_ms_max;
+        d["raster_near_pages_built"] = static_cast<std::int64_t>(rs.level[0].rasters);
+        d["raster_far_pages_built"] = static_cast<std::int64_t>(rs.level[1].rasters);
+        d["raster_geometry_fields"] = raster_geometry_ ? static_cast<std::int64_t>(raster_geometry_->size()) : 0;
+        d["raster_geometry_skipped_no_slot"] = raster_geometry_ ? static_cast<std::int64_t>(raster_geometry_->skipped_no_slot()) : 0;
+        d["id_installs"] = raster_id_installs_;
+        d["id_install_ms_mean"] = raster_id_installs_ > 0 ? raster_id_ms_sum_ / static_cast<double>(raster_id_installs_) : 0.0;
+        d["id_install_ms_max"] = raster_id_ms_max_;
+        d["id_install_ms_last"] = raster_id_ms_last_;
+        d["id_page_ms_mean"] = raster_id_installs_ > 0 ? raster_id_page_ms_sum_ / static_cast<double>(raster_id_installs_) : 0.0;
+        d["id_page_ms_max"] = raster_id_page_ms_max_;
+        d["id_slot_ms_mean"] = raster_id_installs_ > 0 ? raster_slot_ms_sum_ / static_cast<double>(raster_id_installs_) : 0.0;
+        d["id_slot_ms_max"] = raster_slot_ms_max_;
+        d["table_installs"] = raster_table_installs_;
+        d["table_install_ms_mean"] = raster_table_installs_ > 0 ? raster_table_ms_sum_ / static_cast<double>(raster_table_installs_) : 0.0;
+        d["table_install_ms_max"] = raster_table_ms_max_;
+        d["table_install_ms_last"] = raster_table_ms_last_;
+        d["raster_tick_ms_last"] = raster_tick_ms_last_;
+        d["raster_tick_ms_max"] = raster_tick_ms_max_;
+        d["raster_vram_bytes"] = raster_vram_bytes_;
+        d["raster_settled"] = is_field_raster_settled();
+    }
     return d;
+}
+
+// ---- Low field tier (fields plan F4) ----
+
+namespace {
+
+godot::PackedByteArray raster_packed(const std::uint8_t* data, std::size_t n) {
+    godot::PackedByteArray a;
+    a.resize(static_cast<std::int64_t>(n));
+    std::memcpy(a.ptrw(), data, n);
+    return a;
+}
+
+double raster_ms(std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
+    return std::chrono::duration<double, std::milli>(b - a).count();
+}
+
+} // namespace
+
+bool RgTerrainView::enable_field_raster(const String& render_json) {
+    if (raster_streamer_ != nullptr) return true;
+    godot::RenderingServer* rs = godot::RenderingServer::get_singleton();
+    if (field_streamer_ == nullptr || terrain_ == nullptr || rs == nullptr) {
+        last_error_ = String("RgTerrainView::enable_field_raster: the field colours are off (enable_fields first)");
+        return false;
+    }
+    std::string err;
+    auto loaded = rg::load_field_raster_config(to_std_string(render_json), &err);
+    if (!loaded) {
+        last_error_ = String(("RgTerrainView::enable_field_raster: " + err).c_str());
+        return false;
+    }
+    raster_config_ = *loaded;
+    raster_table_config_ = field_streamer_->config().table;
+    const rg::FieldRasterConfig& c = *raster_config_;
+    const rg::FieldTableConfig& t = raster_table_config_;
+    const int total = c.id_layers_total();
+
+    godot::Ref<godot::Image> blank = godot::Image::create_empty(c.id_texels, c.id_texels, false, godot::Image::FORMAT_RGBA8);
+    godot::TypedArray<godot::Image> arr;
+    for (int i = 0; i < total; ++i) arr.push_back(blank);
+    raster_ids_tex_ = rs->texture_2d_layered_create(arr, godot::RenderingServer::TEXTURE_LAYERED_2D_ARRAY);
+    raster_slots_cpu_.assign(static_cast<std::size_t>(total) * 4, 255);
+    raster_slots_tex_ = rs->texture_2d_create(godot::Image::create_from_data(total, 1, false, godot::Image::FORMAT_RGBA8,
+                                                                            raster_packed(raster_slots_cpu_.data(), raster_slots_cpu_.size())));
+    godot::Ref<godot::Image> tblank = godot::Image::create_empty(t.width, t.height, false, godot::Image::FORMAT_RGBA8);
+    godot::TypedArray<godot::Image> tarr;
+    for (int i = 0; i < t.layers; ++i) tarr.push_back(tblank);
+    raster_table_tex_ = rs->texture_2d_layered_create(tarr, godot::RenderingServer::TEXTURE_LAYERED_2D_ARRAY);
+    raster_vram_bytes_ = static_cast<std::int64_t>(total) * c.id_texels * c.id_texels * 4 + static_cast<std::int64_t>(t.layers) * t.width * t.height * 4 +
+                         static_cast<std::int64_t>(total) * 4;
+
+    rs->global_shader_parameter_set("field_ids", raster_ids_tex_);
+    rs->global_shader_parameter_set("field_id_slots", raster_slots_tex_);
+    rs->global_shader_parameter_set("field_table", raster_table_tex_);
+    const rg::FieldIdLevel& l0 = c.levels[0];
+    const rg::FieldIdLevel& l1 = c.levels[1];
+    rs->global_shader_parameter_set("field_region_geom", godot::Vector4(static_cast<real_t>(l0.texel_mm / 1000.0), static_cast<real_t>(l1.texel_mm / 1000.0),
+                                                                        static_cast<real_t>(c.page_mm(0) / 1000.0), static_cast<real_t>(c.page_mm(1) / 1000.0)));
+    rs->global_shader_parameter_set("field_region_layout", godot::Vector4i(c.id_texels, l0.toroid, l1.toroid, t.fields_per_layer()));
+    rs->global_shader_parameter_set("field_region_layout2", godot::Vector4i(t.width / 4, c.level_first_layer(1), c.sd_range_texels, 0));
+    rs->global_shader_parameter_set("field_region_reach", godot::Vector2(static_cast<real_t>(l0.reach_m), 0.0f));
+    rs->global_shader_parameter_set("field_region_fade", godot::Vector2(static_cast<real_t>(c.fade_m[0]), static_cast<real_t>(c.fade_m[1])));
+    rs->global_shader_parameter_set("field_region_soil_range", static_cast<real_t>(raster_soil_tex_.is_valid() ? c.soil_range_m : 0.0));
+
+    raster_table_held_.assign(static_cast<std::size_t>(t.layers), ~0ull);
+    raster_table_next_ = 0;
+    raster_feed_.reset();
+    raster_geometry_.reset();
+    raster_geometry_version_ = 0;
+    raster_slots_dirty_ = false;
+    raster_id_installs_ = raster_table_installs_ = 0;
+    raster_id_ms_sum_ = raster_id_ms_max_ = raster_id_ms_last_ = 0.0;
+    raster_id_page_ms_sum_ = raster_id_page_ms_max_ = raster_slot_ms_sum_ = raster_slot_ms_max_ = 0.0;
+    raster_table_ms_sum_ = raster_table_ms_max_ = raster_table_ms_last_ = 0.0;
+    raster_tick_ms_last_ = raster_tick_ms_max_ = 0.0;
+
+    raster_streamer_ = std::make_unique<rg::FieldRasterStreamer>(c);
+    feed_field_focus();
+    raster_streamer_->start();
+    field_raster_origin_globals();
+    rs->global_shader_parameter_set("field_region_on", 1);
+    last_error_ = String();
+    return true;
+}
+
+void RgTerrainView::stop_field_raster() {
+    if (raster_streamer_ == nullptr && !raster_ids_tex_.is_valid()) return;
+    raster_streamer_.reset(); // stops and joins the worker
+    godot::RenderingServer* rs = godot::RenderingServer::get_singleton();
+    if (rs != nullptr) {
+        rs->global_shader_parameter_set("field_region_on", 0);
+        rs->global_shader_parameter_set("field_ids", godot::RID());
+        rs->global_shader_parameter_set("field_id_slots", godot::RID());
+        rs->global_shader_parameter_set("field_table", godot::RID());
+        for (godot::RID* r : {&raster_ids_tex_, &raster_slots_tex_, &raster_table_tex_}) {
+            if (r->is_valid()) rs->free_rid(*r);
+            *r = godot::RID();
+        }
+    }
+    raster_feed_.reset();
+    raster_geometry_.reset();
+    raster_geometry_version_ = 0;
+    raster_vram_bytes_ = 0;
+}
+
+void RgTerrainView::disable_field_raster() { stop_field_raster(); }
+
+void RgTerrainView::set_field_soil_texture(const godot::RID& texture_rid) {
+    raster_soil_tex_ = texture_rid;
+    godot::RenderingServer* rs = godot::RenderingServer::get_singleton();
+    if (rs == nullptr) return;
+    rs->global_shader_parameter_set("field_soil_albedo", texture_rid);
+    if (raster_config_ && raster_streamer_ != nullptr)
+        rs->global_shader_parameter_set("field_region_soil_range", static_cast<real_t>(texture_rid.is_valid() ? raster_config_->soil_range_m : 0.0));
+}
+
+// The 64 m tile and the metres within it of the render origin in absolute UTM: no large coordinate reaches a float in the shader.
+void RgTerrainView::field_raster_origin_globals() {
+    if (raster_streamer_ == nullptr || terrain_ == nullptr) return;
+    godot::RenderingServer* rs = godot::RenderingServer::get_singleton();
+    if (rs == nullptr) return;
+    const auto& frame = terrain_->frame();
+    const double total_e = static_cast<double>(frame.e0_m()) + static_cast<double>(render_origin_session_.x);
+    const double total_n = static_cast<double>(frame.n0_m()) + static_cast<double>(render_origin_session_.y);
+    const double te = std::floor(total_e / 64.0), tn = std::floor(total_n / 64.0);
+    rs->global_shader_parameter_set("field_region_origin_tile", godot::Vector2i(static_cast<int32_t>(te), static_cast<int32_t>(tn)));
+    rs->global_shader_parameter_set("field_region_origin_local",
+                                    godot::Vector2(static_cast<real_t>(total_e - te * 64.0), static_cast<real_t>(total_n - tn * 64.0)));
+}
+
+// One frame of the low tier: a new published geometry goes to the raster worker, finished id pages and changed table layers
+// are installed within the config's per-frame budgets (one page and two layers by default).
+void RgTerrainView::field_raster_tick(std::chrono::steady_clock::time_point /*frame_start*/) {
+    raster_tick_ms_last_ = 0.0;
+    if (raster_streamer_ == nullptr || terrain_ == nullptr || !raster_config_) return;
+    godot::RenderingServer* rs = godot::RenderingServer::get_singleton();
+    if (rs == nullptr) return;
+    const auto t_tick = std::chrono::steady_clock::now();
+    const rg::FieldRasterConfig& c = *raster_config_;
+
+    if (const auto board = terrain_->field_colour_board(); board != nullptr && board->version() != 0 && board->version() != raster_geometry_version_) {
+        const auto snap = board->current();
+        raster_geometry_ = snap->geometry;
+        raster_geometry_version_ = snap->version;
+        raster_streamer_->set_geometry(raster_geometry_);
+    }
+
+    // The id pages.
+    raster_pages_.clear();
+    raster_streamer_->take_pages(static_cast<std::size_t>(std::max(1, c.id_layers_per_frame)), raster_pages_);
+    if (!raster_pages_.empty()) {
+        const int n = c.id_texels;
+        double page_ms = 0.0;
+        for (const rg::FieldRasterPage& p : raster_pages_) {
+            const auto t0 = std::chrono::steady_clock::now();
+            godot::Ref<godot::Image> img = godot::Image::create_from_data(n, n, false, godot::Image::FORMAT_RGBA8, raster_packed(p.bytes.data(), p.bytes.size()));
+            rs->texture_2d_update(raster_ids_tex_, img, p.layer);
+            const double ms = raster_ms(t0, std::chrono::steady_clock::now());
+            page_ms += ms;
+            raster_id_page_ms_sum_ += ms;
+            raster_id_page_ms_max_ = std::max(raster_id_page_ms_max_, ms);
+            const auto texel = rg::id_slot_texel(p.key);
+            std::memcpy(&raster_slots_cpu_[static_cast<std::size_t>(p.layer) * 4], texel.data(), 4);
+            raster_slots_dirty_ = true;
+        }
+        const auto t1 = std::chrono::steady_clock::now();
+        godot::Ref<godot::Image> simg = godot::Image::create_from_data(static_cast<int>(raster_slots_cpu_.size() / 4), 1, false, godot::Image::FORMAT_RGBA8,
+                                                                       raster_packed(raster_slots_cpu_.data(), raster_slots_cpu_.size()));
+        rs->texture_2d_update(raster_slots_tex_, simg, 0);
+        raster_slots_dirty_ = false;
+        const double slot_ms = raster_ms(t1, std::chrono::steady_clock::now());
+        const double per_page_slot = slot_ms / static_cast<double>(raster_pages_.size());
+        for (std::size_t i = 0; i < raster_pages_.size(); ++i) {
+            raster_slot_ms_sum_ += per_page_slot;
+            raster_slot_ms_max_ = std::max(raster_slot_ms_max_, per_page_slot);
+            const double each = page_ms / static_cast<double>(raster_pages_.size()) + per_page_slot; // the install of one page: its bytes and its slot texel
+            raster_id_ms_sum_ += each;
+            raster_id_ms_max_ = std::max(raster_id_ms_max_, each);
+            raster_id_ms_last_ = each;
+            ++raster_id_installs_;
+        }
+    }
+
+    // The field table: the layers whose feed version moved.
+    if (field_streamer_ != nullptr) {
+        const auto feed = field_streamer_->table_feed();
+        if (feed != raster_feed_) {
+            raster_feed_ = feed;
+            std::fill(raster_table_held_.begin(), raster_table_held_.end(), ~0ull);
+        }
+    }
+    if (raster_feed_ != nullptr) {
+        const rg::FieldTableConfig& t = raster_table_config_;
+        const std::size_t count = raster_table_held_.size();
+        int done = 0;
+        for (std::size_t k = 0; k < count && done < c.table_layers_per_frame; ++k) {
+            const std::size_t layer = (raster_table_next_ + k) % count;
+            if (raster_feed_->layer_version(static_cast<std::int32_t>(layer)) == raster_table_held_[layer]) continue;
+            const auto t0 = std::chrono::steady_clock::now();
+            const std::uint64_t v = raster_feed_->copy_layer(static_cast<std::int32_t>(layer), raster_layer_bytes_);
+            godot::Ref<godot::Image> img = godot::Image::create_from_data(t.width, t.height, false, godot::Image::FORMAT_RGBA8,
+                                                                         raster_packed(raster_layer_bytes_.data(), raster_layer_bytes_.size()));
+            rs->texture_2d_update(raster_table_tex_, img, static_cast<int>(layer));
+            const double ms = raster_ms(t0, std::chrono::steady_clock::now());
+            raster_table_held_[layer] = v;
+            raster_table_ms_sum_ += ms;
+            raster_table_ms_max_ = std::max(raster_table_ms_max_, ms);
+            raster_table_ms_last_ = ms;
+            ++raster_table_installs_;
+            ++done;
+            raster_table_next_ = (layer + 1) % count;
+        }
+    }
+    raster_tick_ms_last_ = raster_ms(t_tick, std::chrono::steady_clock::now());
+    raster_tick_ms_max_ = std::max(raster_tick_ms_max_, raster_tick_ms_last_);
+}
+
+bool RgTerrainView::is_field_raster_settled() const {
+    if (raster_streamer_ == nullptr || terrain_ == nullptr) return false;
+    if (const auto board = terrain_->field_colour_board(); board == nullptr || board->version() != raster_geometry_version_) return false;
+    const rg::FieldRasterStats s = raster_streamer_->stats();
+    if (s.pending > 0 || s.mailbox > 0 || s.wanted == 0 || s.resident != s.wanted) return false;
+    if (raster_streamer_->pending()) return false;
+    if (raster_feed_ != nullptr) {
+        for (std::size_t l = 0; l < raster_table_held_.size(); ++l)
+            if (raster_feed_->layer_version(static_cast<std::int32_t>(l)) != raster_table_held_[l]) return false;
+    }
+    return true;
+}
+
+godot::Dictionary RgTerrainView::get_field_raster_census(std::int64_t samples, std::int64_t seed, double corner_texels) {
+    godot::Dictionary d;
+    d["ok"] = false;
+    if (!raster_config_ || terrain_ == nullptr || !field_focus_) {
+        d["error"] = String("no field raster config or focus (enable_field_raster, update_focus first)");
+        return d;
+    }
+    std::shared_ptr<const rg::FieldGeometry> g = raster_geometry_;
+    if (!g && terrain_->field_colour_board() != nullptr) g = terrain_->field_colour_board()->current()->geometry;
+    if (!g) {
+        d["error"] = String("no published field geometry yet");
+        return d;
+    }
+    const auto& frame = terrain_->frame();
+    const double e = static_cast<double>(frame.e0_m()) + field_focus_->first, n = static_cast<double>(frame.n0_m()) + field_focus_->second;
+    const auto t0 = std::chrono::steady_clock::now();
+    const rg::FieldCensus r = rg::field_raster_census(*raster_config_, g, e, n, static_cast<std::int32_t>(samples), static_cast<std::uint64_t>(seed), corner_texels);
+    const auto level = [&](const char* prefix, const rg::FieldCensusLevel& l) {
+        const std::string p(prefix);
+        d[String((p + "_checked").c_str())] = static_cast<std::int64_t>(l.checked);
+        d[String((p + "_wrong").c_str())] = static_cast<std::int64_t>(l.wrong);
+        d[String((p + "_measured").c_str())] = static_cast<std::int64_t>(l.measured);
+        d[String((p + "_p50").c_str())] = l.p50;
+        d[String((p + "_p99").c_str())] = l.p99;
+        d[String((p + "_max").c_str())] = l.max;
+        d[String((p + "_measured_long").c_str())] = static_cast<std::int64_t>(l.measured_long);
+        d[String((p + "_p99_long").c_str())] = l.p99_long;
+        d[String((p + "_wrong_share").c_str())] = l.wrong_share();
+    };
+    level("near", r.near_level);
+    level("far", r.far_level);
+    d["agree_checked"] = static_cast<std::int64_t>(r.agree_checked);
+    d["agree_same"] = static_cast<std::int64_t>(r.agree_same);
+    d["agree_near_wrong"] = static_cast<std::int64_t>(r.agree_near_wrong);
+    d["agree_far_wrong"] = static_cast<std::int64_t>(r.agree_far_wrong);
+    d["agreement"] = r.agreement();
+    d["pages"] = static_cast<std::int64_t>(r.pages_rasterised);
+    d["raster_ms_mean"] = r.raster_ms_mean;
+    d["raster_ms_max"] = r.raster_ms_max;
+    d["fields_in_range"] = static_cast<std::int64_t>(r.fields_in_range);
+    d["geometry_fields"] = static_cast<std::int64_t>(g->size());
+    d["census_ms"] = raster_ms(t0, std::chrono::steady_clock::now());
+    d["ok"] = true;
+    return d;
+}
+
+godot::Array RgTerrainView::get_field_edge_views(std::int64_t count, double min_m, double max_m, double min_length_m) {
+    godot::Array out;
+    if (terrain_ == nullptr || !field_focus_) return out;
+    std::shared_ptr<const rg::FieldGeometry> g = raster_geometry_;
+    if (!g && terrain_->field_colour_board() != nullptr) g = terrain_->field_colour_board()->current()->geometry;
+    if (!g) return out;
+    const auto& frame = terrain_->frame();
+    const double e0 = static_cast<double>(frame.e0_m()), n0 = static_cast<double>(frame.n0_m());
+    const auto edges = rg::field_long_edges(*g, e0 + field_focus_->first, n0 + field_focus_->second, min_m, max_m, min_length_m,
+                                            static_cast<std::size_t>(std::max<std::int64_t>(count, 0)));
+    for (const rg::FieldEdgeView& e : edges) {
+        godot::Dictionary d;
+        d["id"] = static_cast<std::int64_t>(e.id);
+        d["x"] = e.mid_east_m - e0; // session metres, the frame update_focus takes
+        d["y"] = e.mid_north_m - n0;
+        d["in_x"] = e.in_x;
+        d["in_y"] = e.in_y;
+        d["length"] = e.length_m;
+        out.push_back(d);
+    }
+    return out;
 }
 
 void RgTerrainView::_bind_methods() {
@@ -1342,6 +1756,13 @@ void RgTerrainView::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("get_fields_enabled"), &RgTerrainView::get_fields_enabled);
     godot::ClassDB::bind_method(D_METHOD("set_field_date", "year", "month", "day"), &RgTerrainView::set_field_date);
     godot::ClassDB::bind_method(D_METHOD("get_field_stats"), &RgTerrainView::get_field_stats);
+    godot::ClassDB::bind_method(D_METHOD("enable_field_raster", "render_json"), &RgTerrainView::enable_field_raster);
+    godot::ClassDB::bind_method(D_METHOD("disable_field_raster"), &RgTerrainView::disable_field_raster);
+    godot::ClassDB::bind_method(D_METHOD("get_field_raster_enabled"), &RgTerrainView::get_field_raster_enabled);
+    godot::ClassDB::bind_method(D_METHOD("set_field_soil_texture", "texture_rid"), &RgTerrainView::set_field_soil_texture);
+    godot::ClassDB::bind_method(D_METHOD("get_field_raster_census", "samples", "seed", "corner_texels"), &RgTerrainView::get_field_raster_census, DEFVAL(1), DEFVAL(1.5));
+    godot::ClassDB::bind_method(D_METHOD("is_field_raster_settled"), &RgTerrainView::is_field_raster_settled);
+    godot::ClassDB::bind_method(D_METHOD("get_field_edge_views", "count", "min_m", "max_m", "min_length_m"), &RgTerrainView::get_field_edge_views);
     godot::ClassDB::bind_method(D_METHOD("get_last_error"), &RgTerrainView::get_last_error);
     godot::ClassDB::bind_method(D_METHOD("get_chunk_count"), &RgTerrainView::get_chunk_count);
     godot::ClassDB::bind_method(D_METHOD("get_uploaded_chunk_count"), &RgTerrainView::get_uploaded_chunk_count);

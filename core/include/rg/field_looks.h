@@ -19,6 +19,7 @@
 
 #include "rg/crop_looks.h"
 #include "rg/crops.h"
+#include "rg/field_weather_trend.h"
 #include "rg/sky.h"
 
 #include "g2m/layer/field_tile.h"
@@ -109,23 +110,31 @@ private:
 
 // racing_game's source: rg::field_look's crop and BBCH on the look table. Holds every field whose land use has a
 // calendar (farmland, meadow, orchard, vineyard; not farmyard). Never changes except by the day, so revision() is 0.
+// With a weather trend (fields plan F3b) the calendar is asked for the trend's stage date (a warm or dry year is ahead)
+// and a standing crop gets stress = drought_stress x the look's drought sensitivity x the trend's dryness; still a
+// pure function of (field, world seed, climate, trend seed, date).
 class DefaultFieldLooks final : public FieldLookSource {
 public:
     // nullptr with a message when a crop of the calendar names a look the table does not have.
     static std::shared_ptr<const DefaultFieldLooks> create(std::shared_ptr<const CropConfig> crops, std::shared_ptr<const CropLooks> looks,
-                                                           std::string* error);
+                                                           std::string* error,
+                                                           std::shared_ptr<const FieldWeatherTrend> trend = nullptr);
     bool appearance(const FieldInfo& field, const CivilDate& day, FieldAppearance& out) const override;
     std::uint64_t revision() const override { return 0; }
     void changed_since(std::uint64_t, std::vector<FieldKey>&) const override {}
 
     const CropConfig& crops() const { return *crops_; }
     const CropLooks& looks() const { return *looks_; }
+    const FieldWeatherTrend* trend() const { return trend_.get(); }
 
 private:
-    DefaultFieldLooks(std::shared_ptr<const CropConfig> crops, std::shared_ptr<const CropLooks> looks);
+    DefaultFieldLooks(std::shared_ptr<const CropConfig> crops, std::shared_ptr<const CropLooks> looks,
+                      std::shared_ptr<const FieldWeatherTrend> trend);
     std::shared_ptr<const CropConfig> crops_;
     std::shared_ptr<const CropLooks> looks_;
+    std::shared_ptr<const FieldWeatherTrend> trend_;
     std::vector<std::uint16_t> look_of_crop_; // per CropConfig::crops index
+    std::vector<double> drought_of_look_;     // per look id: drought_stress x sensitivity (0 without a trend)
 };
 
 } // namespace rg

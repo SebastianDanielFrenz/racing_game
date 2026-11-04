@@ -90,13 +90,18 @@ bool FieldLookChain::appearance(const FieldInfo& field, const CivilDate& day, Fi
     return false;
 }
 
-DefaultFieldLooks::DefaultFieldLooks(std::shared_ptr<const CropConfig> crops, std::shared_ptr<const CropLooks> looks)
-    : crops_(std::move(crops)), looks_(std::move(looks)) {
+DefaultFieldLooks::DefaultFieldLooks(std::shared_ptr<const CropConfig> crops, std::shared_ptr<const CropLooks> looks,
+                                     std::shared_ptr<const FieldWeatherTrend> trend)
+    : crops_(std::move(crops)), looks_(std::move(looks)), trend_(std::move(trend)) {
     for (const CropDef& c : crops_->crops) look_of_crop_.push_back(looks_->look_id(c.look));
+    drought_of_look_.assign(looks_->crops.size() + 1, 0.0);
+    if (trend_)
+        for (const auto& [name, sens] : trend_->desc().drought_sensitivity)
+            if (const std::uint16_t id = looks_->look_id(name); id != 0) drought_of_look_[id] = trend_->desc().drought_stress * sens;
 }
 
 std::shared_ptr<const DefaultFieldLooks> DefaultFieldLooks::create(std::shared_ptr<const CropConfig> crops, std::shared_ptr<const CropLooks> looks,
-                                                                   std::string* error) {
+                                                                   std::string* error, std::shared_ptr<const FieldWeatherTrend> trend) {
     if (!crops || !looks) {
         if (error) *error = "DefaultFieldLooks: no crop calendar or look table";
         return nullptr;
@@ -106,11 +111,18 @@ std::shared_ptr<const DefaultFieldLooks> DefaultFieldLooks::create(std::shared_p
             if (error) *error = "DefaultFieldLooks: crop " + c.id + " names the look \"" + c.look + "\", which crop_looks.json does not have";
             return nullptr;
         }
-    return std::shared_ptr<const DefaultFieldLooks>(new DefaultFieldLooks(std::move(crops), std::move(looks)));
+    return std::shared_ptr<const DefaultFieldLooks>(new DefaultFieldLooks(std::move(crops), std::move(looks), std::move(trend)));
 }
 
 bool DefaultFieldLooks::appearance(const FieldInfo& field, const CivilDate& day, FieldAppearance& out) const {
-    const auto look = field_look(*crops_, field.key.g2m_id, field.land_use, field.crop_tag, day);
+    double dryness = 0;
+    CivilDate stage_day = day;
+    if (trend_) {
+        const WeatherTrendDay t = trend_->day(day);
+        stage_day = t.stage_date;
+        dryness = t.dryness;
+    }
+    const auto look = field_look(*crops_, field.key.g2m_id, field.land_use, field.crop_tag, stage_day);
     if (!look) return false;
     const CropDef* crop = crops_->find(look->crop_id);
     const std::uint16_t look_id = crop ? look_of_crop_[static_cast<std::size_t>(crop - crops_->crops.data())] : 0;
@@ -125,6 +137,7 @@ bool DefaultFieldLooks::appearance(const FieldInfo& field, const CivilDate& day,
         a.bbch = static_cast<float>(look->bbch);
         a.cover = static_cast<float>(st.cover);
         a.height_m = static_cast<float>(st.height_m);
+        a.stress = static_cast<float>(std::clamp(drought_of_look_[look_id] * dryness, 0.0, 1.0));
     }
     std::int32_t pitch_mm = 0;
     a.pattern = looks_->pattern_of(ground_state(a), &pitch_mm);

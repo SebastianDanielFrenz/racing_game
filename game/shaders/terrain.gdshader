@@ -4,7 +4,9 @@
 // vertex kind (1 natural ground, 0 road). With surface detail on, the colours only choose the layer (green -> grass,
 // else dirt, steep -> rock; road: the dirt-brown paint -> unpaved, else paved) and the layer's CC0 texture
 // (data/textures, game/scripts/surface_materials.gd) draws it. rg_surface_detail 0 = the plain colours.
-// A field vertex (kind 0.8, rg::apply_field_colours) carries the field's colour: field/field_colour.gdshaderinc.
+// A field vertex (kind 0.8, rg::apply_field_colours) carries the field's colour: field/field_colour.gdshaderinc. With graphics.field_detail
+// "low" (field_region_on) the id raster of field/field_ground.gdshaderinc draws the field ground in the natural branch: exact edges,
+// soil texture, and it switches the vertex-colour field mix off where it owns the pixel (own).
 //
 // Floating origin: textures are placed by SESSION position = render-frame position + the render origin. The render
 // frame (Godot world) is the chunk instance transform (chunk origin - render origin, set by RgTerrainView), so a
@@ -16,12 +18,14 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_schlick_ggx;
 
 #include "res://shaders/field/field_colour.gdshaderinc"
+#include "res://shaders/field/field_ground.gdshaderinc"
 
 global uniform int rg_surface_detail;   // 0 off (plain colours), 1 colour textures, 2 colour + relief + puddles
 global uniform vec2 rg_origin_mod;      // render origin (session east, north) modulo 1024 m
 global uniform float rg_wetness;        // 0..1 (rg/wet_look.h)
 global uniform float rg_puddles;        // 0..1
 global uniform float rg_snow;           // 0..1 snow lying (rg/wet_look.h)
+global uniform float rg_grass_dryness;  // 0..1 the 30-day weather trend's dryness (fields plan F3b, rg/field_weather_trend.h)
 
 // A small ambient floor so the unlit side of a slope does not go black (no GI here).
 uniform float ambient_floor : hint_range(0.0, 1.0) = 0.12;
@@ -42,6 +46,8 @@ uniform int layer_paved = 0;
 uniform int layer_unpaved = 4;
 uniform int layer_macro = 6;
 uniform vec2 greenness = vec2(-0.02, 0.12);
+// Grass layer multiplier at rg_grass_dryness 1: towards straw (more red, less blue) [AS].
+uniform vec3 dry_grass_tint = vec3(1.6, 1.1, 0.45);
 uniform vec2 rock_slope = vec2(0.18, 0.4);
 // A road vertex whose paint is redder than this (red minus blue) is unpaved (the dirt brown), else paved.
 uniform float unpaved_red_minus_blue = 0.12;
@@ -92,6 +98,11 @@ vec3 mean_colour(int layer) {
 #endif
 }
 
+// The grass layer's colour multiplier for the weather trend (1 in an ordinary or wet month).
+vec3 grass_dry() {
+	return mix(vec3(1.0), dry_grass_tint, clamp(rg_grass_dryness, 0.0, 1.0));
+}
+
 vec3 layer_albedo(int layer, vec2 p, float lod_far) {
 	if (lod_far >= 1.0) { return mean_colour(layer) * layer_tint[layer]; }
 	vec3 c = texture(surface_albedo, vec3(p / layer_tile_m[layer], float(layer))).rgb * layer_tint[layer];
@@ -125,6 +136,8 @@ void fragment() {
 		float rough = 0.0;
 		vec2 relief = vec2(0.0);
 		float wc = 0.0;
+		float field_w = 0.0;   // how far the pixel is low-tier field ground (field_ground.gdshaderinc)
+		float field_wet = 0.0; // that field's own wetness
 		if (wr < 0.999) {
 			float wb = smoothstep(greenness.x, greenness.y, COLOR.g - COLOR.r);
 			wc = smoothstep(rock_slope.x, rock_slope.y, 1.0 - world_n.y);
@@ -132,7 +145,7 @@ void fragment() {
 			rough = layer_roughness[layer_dirt];
 			if (near) { relief = layer_relief(layer_dirt, p); }
 			if (wb > 0.001) {
-				albedo = mix(albedo, layer_albedo(layer_grass, p, lod_far), wb);
+				albedo = mix(albedo, layer_albedo(layer_grass, p, lod_far) * grass_dry(), wb);
 				rough = mix(rough, layer_roughness[layer_grass], wb);
 				if (near) { relief = mix(relief, layer_relief(layer_grass, p), wb); }
 			}
@@ -144,11 +157,16 @@ void fragment() {
 				rough = mix(rough, layer_roughness[layer_rock], wc);
 				if (near) { relief = mix(relief, layer_relief(layer_rock, q), wc); }
 			}
-			// A field (vertex kind 0.8, fields plan F3): its far colour over the layers, the texture's grain kept.
-			float wf = field_weight(kind) * (1.0 - wc);
+			// A field. The low tier (fields plan F4) draws the exact outline from the id raster over the layers; where it
+			// has the pixel (`fown`) the vertex colours' field mix is off, so the colour tier's 1 m staircase cannot
+			// show outside the outline. Everywhere else (no page yet, beyond the fade) a field vertex (kind 0.8, plan
+			// F3) mixes its far colour over the layers, the texture's brightness grain kept.
+			vec3 mean_ground = mix(mean_colour(layer_dirt) * layer_tint[layer_dirt],
+				mean_colour(layer_grass) * layer_tint[layer_grass] * grass_dry(), wb);
+			float fown = 0.0;
+			field_ground(world, p, dist, mean_ground, 1.0 - wc, albedo, field_w, field_wet, fown);
+			float wf = field_weight(kind) * (1.0 - wc) * (1.0 - fown);
 			if (wf > 0.001) {
-				vec3 mean_ground = mix(mean_colour(layer_dirt) * layer_tint[layer_dirt],
-					mean_colour(layer_grass) * layer_tint[layer_grass], wb);
 				albedo = field_mix(albedo, mean_ground, COLOR.rgb, wf);
 			}
 		}
@@ -164,7 +182,8 @@ void fragment() {
 			albedo *= clamp(1.0 + macro_strength * (m / max(mean, 0.01) - 1.0) * 2.0, 0.6, 1.4);
 		}
 		// Wet: darker, glossier; puddles on flat paved/unpaved road and flat ground where the noise is low.
-		float wet = rg_wetness * (1.0 - 0.6 * wc);
+		// A low-tier field has its own wetness (table T0.A) on top of the weather's.
+		float wet = max(rg_wetness * (1.0 - 0.6 * wc), field_wet * field_w);
 		float puddle = 0.0;
 		if (rg_puddles > 0.0 && rg_surface_detail > 1) {
 			// The low spots of a blurred noise (the macro layer at a coarse mip) fill first; the threshold rises with

@@ -1,0 +1,27 @@
+{
+ "format": "rg.field_render/1",
+ "note": "The field id raster of the low field tier (docs/fields_plan.md 2.2-2.4): sizes of the two raster levels, how many layers go to the GPU per frame, and where the ground shader fades the tier out. The table geometry is rg::FieldTableConfig (16 layers of 512 x 16 texels, 4 texels a field).",
+ "ids": {
+  "texels": 256,
+  "sd_range_texels": 2,
+  "thin_bias_permille": 0,
+  "layers_per_frame": 1,
+  "plan_hz": 4,
+  "levels": [
+   {"id": "near", "texel_mm": 4000, "toroid": 6, "reach_m": 1500},
+   {"id": "far", "texel_mm": 16000, "toroid": 6, "reach_m": 0}
+  ]
+ },
+ "table": {
+  "layers_per_frame": 2
+ },
+ "view": {
+  "fade_m": [2500.0, 3000.0],
+  "soil_range_m": 250.0
+ },
+ "sources": {
+  "ids": "D: the farm's field_region.json ids block (farm docs/farm/rendering.md section 6, stage 4), kept as the farm has it except the near reach, so racing_game's pages match the farm's bytes: two levels of 6 x 6 pages of 256 x 256 texels, 4 m texels in 1024 m pages (read to 1500 m) and 16 m texels in 4096 m pages. A 6 x 6 toroid keeps two whole pages in every direction from the camera's page, 2048 m near. reach_m 1500 [AS] (the farm has 1800): the margin left after a page change is 2048 - 1500 = 548 m, 6.6 s at 300 km/h (83 m/s), against 248 m (3 s) at 1800; rg::field_drive_late_pages checks it against the streamer's plan order. sd_range_texels 2: the stored signed distance is only read within one texel of the texel centre, so two texels of range give 0.06 m (near) and 0.25 m (far) steps. thin_bias_permille 0 (off, the farm owner's decision): a field thinner than one texel owns a texel only if a texel centre falls inside it. layers_per_frame and plan_hz bound the main-thread upload work (AS).",
+  "table": "AS: the farm's value. A day's recolour changes one or two table layers, each at most 0.19 ms to upload (farm FR section 12 stage 4, [M]).",
+  "view": "AS: fade_m is cut from the farm's 6000-8000 m to 2500-3000 m because racing_game streams fields only to FieldStreamerConfig::reach_m = 3000 m (docs/fields_plan.md 2.4), so the id raster has nothing to show beyond it; the F3 colour tier (vertex colours) shows from there. soil_range_m: the farm's value, the soil texture only modulates a field's colour this close (farm FR section 7)."
+ }
+}

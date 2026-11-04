@@ -33,11 +33,1842 @@
     "hail":          {"format": "physics_sim.weather_preset/1", "regime": "hail", "cloud_cover": 0.95, "precip_mm_h": 10.0, "precip_type": "hail", "hail_diameter_mm": 15.0, "wind_mean_m_s": 8.0, "wind_dir_deg": 240.0, "gust_factor": 1.8, "rh": 0.95},
     "thunder":       {"format": "physics_sim.weather_preset/1", "regime": "thunderstorm", "cloud_cover": 1.0, "precip_mm_h": 15.0, "precip_type": "rain", "wind_mean_m_s": 7.0, "wind_dir_deg": 240.0, "gust_factor": 2.0, "rh": 0.97, "lightning_per_min": 4.0}
   },
+  "weather_statistics": {
+    "jan": {
+      "regimes": {
+        "clear": {
+          "duration_h": {
+            "min": 2,
+            "median": 10,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.779,
+            0.835
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 3.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 70.0
+          },
+          "gust_factor": 1.4,
+          "temp_offset_k": [
+            0.5,
+            2.0
+          ],
+          "rh": [
+            0.684,
+            0.799
+          ],
+          "pressure_offset_hpa": [
+            3,
+            8
+          ]
+        },
+        "cloudy": {
+          "duration_h": {
+            "min": 2,
+            "median": 8,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.912,
+            0.989
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.5,
+          "temp_offset_k": [
+            -1.0,
+            0.0
+          ],
+          "rh": [
+            0.799,
+            0.914
+          ],
+          "pressure_offset_hpa": [
+            -3,
+            3
+          ]
+        },
+        "rain": {
+          "duration_h": {
+            "min": 1,
+            "median": 5,
+            "sigma_log": 0.6
+          },
+          "cloud_cover": [
+            0.978,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.333,
+            "sigma_log": 0.6
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 5.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.6,
+          "temp_offset_k": [
+            -2.0,
+            -1.0
+          ],
+          "rh": [
+            0.914,
+            0.971
+          ],
+          "pressure_offset_hpa": [
+            -10,
+            -4
+          ]
+        }
+      },
+      "transitions": {
+        "clear": {
+          "clear": 0.5,
+          "cloudy": 0.4,
+          "rain": 0.1
+        },
+        "cloudy": {
+          "clear": 0.3,
+          "cloudy": 0.4,
+          "rain": 0.3
+        },
+        "rain": {
+          "clear": 0.2,
+          "cloudy": 0.5,
+          "rain": 0.3
+        }
+      },
+      "initial_regime": "cloudy"
+    },
+    "feb": {
+      "regimes": {
+        "clear": {
+          "duration_h": {
+            "min": 2,
+            "median": 10,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.712,
+            0.784
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 3.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 70.0
+          },
+          "gust_factor": 1.4,
+          "temp_offset_k": [
+            0.5,
+            2.0
+          ],
+          "rh": [
+            0.614,
+            0.754
+          ],
+          "pressure_offset_hpa": [
+            3,
+            8
+          ]
+        },
+        "cloudy": {
+          "duration_h": {
+            "min": 2,
+            "median": 8,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.885,
+            0.986
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.5,
+          "temp_offset_k": [
+            -1.0,
+            0.0
+          ],
+          "rh": [
+            0.754,
+            0.895
+          ],
+          "pressure_offset_hpa": [
+            -3,
+            3
+          ]
+        },
+        "rain": {
+          "duration_h": {
+            "min": 1,
+            "median": 5,
+            "sigma_log": 0.6
+          },
+          "cloud_cover": [
+            0.971,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.292,
+            "sigma_log": 0.6
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 5.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.6,
+          "temp_offset_k": [
+            -2.0,
+            -1.0
+          ],
+          "rh": [
+            0.895,
+            0.965
+          ],
+          "pressure_offset_hpa": [
+            -10,
+            -4
+          ]
+        }
+      },
+      "transitions": {
+        "clear": {
+          "clear": 0.5,
+          "cloudy": 0.4,
+          "rain": 0.1
+        },
+        "cloudy": {
+          "clear": 0.3,
+          "cloudy": 0.4,
+          "rain": 0.3
+        },
+        "rain": {
+          "clear": 0.2,
+          "cloudy": 0.5,
+          "rain": 0.3
+        }
+      },
+      "initial_regime": "cloudy"
+    },
+    "mar": {
+      "regimes": {
+        "clear": {
+          "duration_h": {
+            "min": 2,
+            "median": 10,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.598,
+            0.698
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 3.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 70.0
+          },
+          "gust_factor": 1.4,
+          "temp_offset_k": [
+            0.5,
+            2.0
+          ],
+          "rh": [
+            0.491,
+            0.676
+          ],
+          "pressure_offset_hpa": [
+            3,
+            8
+          ]
+        },
+        "cloudy": {
+          "duration_h": {
+            "min": 2,
+            "median": 8,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.839,
+            0.98
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.5,
+          "temp_offset_k": [
+            -1.0,
+            0.0
+          ],
+          "rh": [
+            0.676,
+            0.861
+          ],
+          "pressure_offset_hpa": [
+            -3,
+            3
+          ]
+        },
+        "rain": {
+          "duration_h": {
+            "min": 1,
+            "median": 5,
+            "sigma_log": 0.6
+          },
+          "cloud_cover": [
+            0.96,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.293,
+            "sigma_log": 0.6
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 5.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.6,
+          "temp_offset_k": [
+            -2.0,
+            -1.0
+          ],
+          "rh": [
+            0.861,
+            0.954
+          ],
+          "pressure_offset_hpa": [
+            -10,
+            -4
+          ]
+        }
+      },
+      "transitions": {
+        "clear": {
+          "clear": 0.5,
+          "cloudy": 0.4,
+          "rain": 0.1
+        },
+        "cloudy": {
+          "clear": 0.3,
+          "cloudy": 0.4,
+          "rain": 0.3
+        },
+        "rain": {
+          "clear": 0.2,
+          "cloudy": 0.5,
+          "rain": 0.3
+        }
+      },
+      "initial_regime": "cloudy"
+    },
+    "apr": {
+      "regimes": {
+        "clear": {
+          "duration_h": {
+            "min": 2,
+            "median": 10,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.469,
+            0.601
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 3.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 70.0
+          },
+          "gust_factor": 1.4,
+          "temp_offset_k": [
+            0.5,
+            2.0
+          ],
+          "rh": [
+            0.419,
+            0.606
+          ],
+          "pressure_offset_hpa": [
+            3,
+            8
+          ]
+        },
+        "cloudy": {
+          "duration_h": {
+            "min": 2,
+            "median": 8,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.787,
+            0.973
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.5,
+          "temp_offset_k": [
+            -1.0,
+            0.0
+          ],
+          "rh": [
+            0.606,
+            0.792
+          ],
+          "pressure_offset_hpa": [
+            -3,
+            3
+          ]
+        },
+        "rain": {
+          "duration_h": {
+            "min": 1,
+            "median": 5,
+            "sigma_log": 0.6
+          },
+          "cloud_cover": [
+            0.947,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.277,
+            "sigma_log": 0.6
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 5.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.6,
+          "temp_offset_k": [
+            -2.0,
+            -1.0
+          ],
+          "rh": [
+            0.792,
+            0.885
+          ],
+          "pressure_offset_hpa": [
+            -10,
+            -4
+          ]
+        }
+      },
+      "transitions": {
+        "clear": {
+          "clear": 0.5,
+          "cloudy": 0.4,
+          "rain": 0.1
+        },
+        "cloudy": {
+          "clear": 0.3,
+          "cloudy": 0.4,
+          "rain": 0.3
+        },
+        "rain": {
+          "clear": 0.2,
+          "cloudy": 0.5,
+          "rain": 0.3
+        }
+      },
+      "initial_regime": "cloudy"
+    },
+    "may": {
+      "regimes": {
+        "clear": {
+          "duration_h": {
+            "min": 2,
+            "median": 10,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.589,
+            0.692
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 3.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 70.0
+          },
+          "gust_factor": 1.4,
+          "temp_offset_k": [
+            0.5,
+            2.0
+          ],
+          "rh": [
+            0.45,
+            0.65
+          ],
+          "pressure_offset_hpa": [
+            3,
+            8
+          ]
+        },
+        "cloudy": {
+          "duration_h": {
+            "min": 2,
+            "median": 8,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.836,
+            0.979
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.5,
+          "temp_offset_k": [
+            -1.0,
+            0.0
+          ],
+          "rh": [
+            0.65,
+            0.85
+          ],
+          "pressure_offset_hpa": [
+            -3,
+            3
+          ]
+        },
+        "rain": {
+          "duration_h": {
+            "min": 1,
+            "median": 5,
+            "sigma_log": 0.6
+          },
+          "cloud_cover": [
+            0.959,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.329,
+            "sigma_log": 0.6
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 5.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.6,
+          "temp_offset_k": [
+            -2.0,
+            -1.0
+          ],
+          "rh": [
+            0.85,
+            0.95
+          ],
+          "pressure_offset_hpa": [
+            -10,
+            -4
+          ]
+        },
+        "thunderstorm": {
+          "duration_h": {
+            "min": 1,
+            "median": 3,
+            "sigma_log": 0.4
+          },
+          "cloud_cover": [
+            0.877,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.066,
+            "sigma_log": 0.5
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.0
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.8,
+          "temp_offset_k": [
+            -3.0,
+            -1.0
+          ],
+          "rh": [
+            0.75,
+            0.9
+          ],
+          "pressure_offset_hpa": [
+            -5,
+            -1
+          ],
+          "convective": {
+            "cell_duration_min": {
+              "median": 30,
+              "sigma_log": 0.3
+            },
+            "gap_min": {
+              "median": 45,
+              "sigma_log": 0.5
+            },
+            "peak_mm_h": {
+              "median": 5.479,
+              "sigma_log": 0.7
+            },
+            "rise_fraction": 0.3,
+            "gust_factor": 2.0,
+            "hail": {
+              "probability": 0.05,
+              "diameter_mm": {
+                "median": 12,
+                "sigma_log": 0.4
+              },
+              "min_shape": 0.6
+            }
+          },
+          "lightning_per_min": 3.0
+        }
+      },
+      "transitions": {
+        "clear": {
+          "clear": 0.5,
+          "cloudy": 0.3,
+          "rain": 0.05,
+          "thunderstorm": 0.15
+        },
+        "cloudy": {
+          "clear": 0.35,
+          "cloudy": 0.35,
+          "rain": 0.2,
+          "thunderstorm": 0.1
+        },
+        "rain": {
+          "clear": 0.3,
+          "cloudy": 0.5,
+          "rain": 0.2
+        },
+        "thunderstorm": {
+          "clear": 0.5,
+          "cloudy": 0.4,
+          "rain": 0.1
+        }
+      },
+      "initial_regime": "cloudy"
+    },
+    "jun": {
+      "regimes": {
+        "clear": {
+          "duration_h": {
+            "min": 2,
+            "median": 10,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.571,
+            0.679
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 3.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 70.0
+          },
+          "gust_factor": 1.4,
+          "temp_offset_k": [
+            0.5,
+            2.0
+          ],
+          "rh": [
+            0.443,
+            0.64
+          ],
+          "pressure_offset_hpa": [
+            3,
+            8
+          ]
+        },
+        "cloudy": {
+          "duration_h": {
+            "min": 2,
+            "median": 8,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.829,
+            0.979
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.5,
+          "temp_offset_k": [
+            -1.0,
+            0.0
+          ],
+          "rh": [
+            0.64,
+            0.837
+          ],
+          "pressure_offset_hpa": [
+            -3,
+            3
+          ]
+        },
+        "rain": {
+          "duration_h": {
+            "min": 1,
+            "median": 5,
+            "sigma_log": 0.6
+          },
+          "cloud_cover": [
+            0.957,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.302,
+            "sigma_log": 0.6
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 5.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.6,
+          "temp_offset_k": [
+            -2.0,
+            -1.0
+          ],
+          "rh": [
+            0.837,
+            0.936
+          ],
+          "pressure_offset_hpa": [
+            -10,
+            -4
+          ]
+        },
+        "thunderstorm": {
+          "duration_h": {
+            "min": 1,
+            "median": 3,
+            "sigma_log": 0.4
+          },
+          "cloud_cover": [
+            0.871,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.06,
+            "sigma_log": 0.5
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.0
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.8,
+          "temp_offset_k": [
+            -3.0,
+            -1.0
+          ],
+          "rh": [
+            0.739,
+            0.887
+          ],
+          "pressure_offset_hpa": [
+            -5,
+            -1
+          ],
+          "convective": {
+            "cell_duration_min": {
+              "median": 30,
+              "sigma_log": 0.3
+            },
+            "gap_min": {
+              "median": 45,
+              "sigma_log": 0.5
+            },
+            "peak_mm_h": {
+              "median": 5.025,
+              "sigma_log": 0.7
+            },
+            "rise_fraction": 0.3,
+            "gust_factor": 2.0,
+            "hail": {
+              "probability": 0.05,
+              "diameter_mm": {
+                "median": 12,
+                "sigma_log": 0.4
+              },
+              "min_shape": 0.6
+            }
+          },
+          "lightning_per_min": 3.0
+        }
+      },
+      "transitions": {
+        "clear": {
+          "clear": 0.5,
+          "cloudy": 0.3,
+          "rain": 0.05,
+          "thunderstorm": 0.15
+        },
+        "cloudy": {
+          "clear": 0.35,
+          "cloudy": 0.35,
+          "rain": 0.2,
+          "thunderstorm": 0.1
+        },
+        "rain": {
+          "clear": 0.3,
+          "cloudy": 0.5,
+          "rain": 0.2
+        },
+        "thunderstorm": {
+          "clear": 0.5,
+          "cloudy": 0.4,
+          "rain": 0.1
+        }
+      },
+      "initial_regime": "cloudy"
+    },
+    "jul": {
+      "regimes": {
+        "clear": {
+          "duration_h": {
+            "min": 2,
+            "median": 10,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.571,
+            0.679
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 3.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 70.0
+          },
+          "gust_factor": 1.4,
+          "temp_offset_k": [
+            0.5,
+            2.0
+          ],
+          "rh": [
+            0.437,
+            0.631
+          ],
+          "pressure_offset_hpa": [
+            3,
+            8
+          ]
+        },
+        "cloudy": {
+          "duration_h": {
+            "min": 2,
+            "median": 8,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.829,
+            0.979
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.5,
+          "temp_offset_k": [
+            -1.0,
+            0.0
+          ],
+          "rh": [
+            0.631,
+            0.825
+          ],
+          "pressure_offset_hpa": [
+            -3,
+            3
+          ]
+        },
+        "rain": {
+          "duration_h": {
+            "min": 1,
+            "median": 5,
+            "sigma_log": 0.6
+          },
+          "cloud_cover": [
+            0.957,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.346,
+            "sigma_log": 0.6
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 5.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.6,
+          "temp_offset_k": [
+            -2.0,
+            -1.0
+          ],
+          "rh": [
+            0.825,
+            0.922
+          ],
+          "pressure_offset_hpa": [
+            -10,
+            -4
+          ]
+        },
+        "thunderstorm": {
+          "duration_h": {
+            "min": 1,
+            "median": 3,
+            "sigma_log": 0.4
+          },
+          "cloud_cover": [
+            0.871,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.069,
+            "sigma_log": 0.5
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.0
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.8,
+          "temp_offset_k": [
+            -3.0,
+            -1.0
+          ],
+          "rh": [
+            0.728,
+            0.873
+          ],
+          "pressure_offset_hpa": [
+            -5,
+            -1
+          ],
+          "convective": {
+            "cell_duration_min": {
+              "median": 30,
+              "sigma_log": 0.3
+            },
+            "gap_min": {
+              "median": 45,
+              "sigma_log": 0.5
+            },
+            "peak_mm_h": {
+              "median": 5.76,
+              "sigma_log": 0.7
+            },
+            "rise_fraction": 0.3,
+            "gust_factor": 2.0,
+            "hail": {
+              "probability": 0.05,
+              "diameter_mm": {
+                "median": 12,
+                "sigma_log": 0.4
+              },
+              "min_shape": 0.6
+            }
+          },
+          "lightning_per_min": 3.0
+        }
+      },
+      "transitions": {
+        "clear": {
+          "clear": 0.5,
+          "cloudy": 0.3,
+          "rain": 0.05,
+          "thunderstorm": 0.15
+        },
+        "cloudy": {
+          "clear": 0.35,
+          "cloudy": 0.35,
+          "rain": 0.2,
+          "thunderstorm": 0.1
+        },
+        "rain": {
+          "clear": 0.3,
+          "cloudy": 0.5,
+          "rain": 0.2
+        },
+        "thunderstorm": {
+          "clear": 0.5,
+          "cloudy": 0.4,
+          "rain": 0.1
+        }
+      },
+      "initial_regime": "cloudy"
+    },
+    "aug": {
+      "regimes": {
+        "clear": {
+          "duration_h": {
+            "min": 2,
+            "median": 10,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.533,
+            0.65
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 3.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 70.0
+          },
+          "gust_factor": 1.4,
+          "temp_offset_k": [
+            0.5,
+            2.0
+          ],
+          "rh": [
+            0.467,
+            0.661
+          ],
+          "pressure_offset_hpa": [
+            3,
+            8
+          ]
+        },
+        "cloudy": {
+          "duration_h": {
+            "min": 2,
+            "median": 8,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.813,
+            0.977
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.5,
+          "temp_offset_k": [
+            -1.0,
+            0.0
+          ],
+          "rh": [
+            0.661,
+            0.855
+          ],
+          "pressure_offset_hpa": [
+            -3,
+            3
+          ]
+        },
+        "rain": {
+          "duration_h": {
+            "min": 1,
+            "median": 5,
+            "sigma_log": 0.6
+          },
+          "cloud_cover": [
+            0.953,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.334,
+            "sigma_log": 0.6
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 5.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.6,
+          "temp_offset_k": [
+            -2.0,
+            -1.0
+          ],
+          "rh": [
+            0.855,
+            0.952
+          ],
+          "pressure_offset_hpa": [
+            -10,
+            -4
+          ]
+        },
+        "thunderstorm": {
+          "duration_h": {
+            "min": 1,
+            "median": 3,
+            "sigma_log": 0.4
+          },
+          "cloud_cover": [
+            0.86,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.067,
+            "sigma_log": 0.5
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.0
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.8,
+          "temp_offset_k": [
+            -3.0,
+            -1.0
+          ],
+          "rh": [
+            0.758,
+            0.903
+          ],
+          "pressure_offset_hpa": [
+            -5,
+            -1
+          ],
+          "convective": {
+            "cell_duration_min": {
+              "median": 30,
+              "sigma_log": 0.3
+            },
+            "gap_min": {
+              "median": 45,
+              "sigma_log": 0.5
+            },
+            "peak_mm_h": {
+              "median": 5.569,
+              "sigma_log": 0.7
+            },
+            "rise_fraction": 0.3,
+            "gust_factor": 2.0,
+            "hail": {
+              "probability": 0.05,
+              "diameter_mm": {
+                "median": 12,
+                "sigma_log": 0.4
+              },
+              "min_shape": 0.6
+            }
+          },
+          "lightning_per_min": 3.0
+        }
+      },
+      "transitions": {
+        "clear": {
+          "clear": 0.5,
+          "cloudy": 0.3,
+          "rain": 0.05,
+          "thunderstorm": 0.15
+        },
+        "cloudy": {
+          "clear": 0.35,
+          "cloudy": 0.35,
+          "rain": 0.2,
+          "thunderstorm": 0.1
+        },
+        "rain": {
+          "clear": 0.3,
+          "cloudy": 0.5,
+          "rain": 0.2
+        },
+        "thunderstorm": {
+          "clear": 0.5,
+          "cloudy": 0.4,
+          "rain": 0.1
+        }
+      },
+      "initial_regime": "cloudy"
+    },
+    "sep": {
+      "regimes": {
+        "clear": {
+          "duration_h": {
+            "min": 2,
+            "median": 10,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.606,
+            0.705
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 3.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 70.0
+          },
+          "gust_factor": 1.4,
+          "temp_offset_k": [
+            0.5,
+            2.0
+          ],
+          "rh": [
+            0.58,
+            0.733
+          ],
+          "pressure_offset_hpa": [
+            3,
+            8
+          ]
+        },
+        "cloudy": {
+          "duration_h": {
+            "min": 2,
+            "median": 8,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.842,
+            0.98
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.5,
+          "temp_offset_k": [
+            -1.0,
+            0.0
+          ],
+          "rh": [
+            0.733,
+            0.885
+          ],
+          "pressure_offset_hpa": [
+            -3,
+            3
+          ]
+        },
+        "rain": {
+          "duration_h": {
+            "min": 1,
+            "median": 5,
+            "sigma_log": 0.6
+          },
+          "cloud_cover": [
+            0.961,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.26,
+            "sigma_log": 0.6
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 5.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.6,
+          "temp_offset_k": [
+            -2.0,
+            -1.0
+          ],
+          "rh": [
+            0.885,
+            0.962
+          ],
+          "pressure_offset_hpa": [
+            -10,
+            -4
+          ]
+        },
+        "thunderstorm": {
+          "duration_h": {
+            "min": 1,
+            "median": 3,
+            "sigma_log": 0.4
+          },
+          "cloud_cover": [
+            0.882,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.052,
+            "sigma_log": 0.5
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.0
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.8,
+          "temp_offset_k": [
+            -3.0,
+            -1.0
+          ],
+          "rh": [
+            0.809,
+            0.924
+          ],
+          "pressure_offset_hpa": [
+            -5,
+            -1
+          ],
+          "convective": {
+            "cell_duration_min": {
+              "median": 30,
+              "sigma_log": 0.3
+            },
+            "gap_min": {
+              "median": 45,
+              "sigma_log": 0.5
+            },
+            "peak_mm_h": {
+              "median": 4.327,
+              "sigma_log": 0.7
+            },
+            "rise_fraction": 0.3,
+            "gust_factor": 2.0,
+            "hail": {
+              "probability": 0.05,
+              "diameter_mm": {
+                "median": 12,
+                "sigma_log": 0.4
+              },
+              "min_shape": 0.6
+            }
+          },
+          "lightning_per_min": 3.0
+        }
+      },
+      "transitions": {
+        "clear": {
+          "clear": 0.5,
+          "cloudy": 0.3,
+          "rain": 0.05,
+          "thunderstorm": 0.15
+        },
+        "cloudy": {
+          "clear": 0.35,
+          "cloudy": 0.35,
+          "rain": 0.2,
+          "thunderstorm": 0.1
+        },
+        "rain": {
+          "clear": 0.3,
+          "cloudy": 0.5,
+          "rain": 0.2
+        },
+        "thunderstorm": {
+          "clear": 0.5,
+          "cloudy": 0.4,
+          "rain": 0.1
+        }
+      },
+      "initial_regime": "cloudy"
+    },
+    "oct": {
+      "regimes": {
+        "clear": {
+          "duration_h": {
+            "min": 2,
+            "median": 10,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.667,
+            0.75
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 3.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 70.0
+          },
+          "gust_factor": 1.4,
+          "temp_offset_k": [
+            0.5,
+            2.0
+          ],
+          "rh": [
+            0.684,
+            0.799
+          ],
+          "pressure_offset_hpa": [
+            3,
+            8
+          ]
+        },
+        "cloudy": {
+          "duration_h": {
+            "min": 2,
+            "median": 8,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.867,
+            0.983
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.5,
+          "temp_offset_k": [
+            -1.0,
+            0.0
+          ],
+          "rh": [
+            0.799,
+            0.914
+          ],
+          "pressure_offset_hpa": [
+            -3,
+            3
+          ]
+        },
+        "rain": {
+          "duration_h": {
+            "min": 1,
+            "median": 5,
+            "sigma_log": 0.6
+          },
+          "cloud_cover": [
+            0.967,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.382,
+            "sigma_log": 0.6
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 5.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.6,
+          "temp_offset_k": [
+            -2.0,
+            -1.0
+          ],
+          "rh": [
+            0.914,
+            0.971
+          ],
+          "pressure_offset_hpa": [
+            -10,
+            -4
+          ]
+        }
+      },
+      "transitions": {
+        "clear": {
+          "clear": 0.5,
+          "cloudy": 0.4,
+          "rain": 0.1
+        },
+        "cloudy": {
+          "clear": 0.3,
+          "cloudy": 0.4,
+          "rain": 0.3
+        },
+        "rain": {
+          "clear": 0.2,
+          "cloudy": 0.5,
+          "rain": 0.3
+        }
+      },
+      "initial_regime": "cloudy"
+    },
+    "nov": {
+      "regimes": {
+        "clear": {
+          "duration_h": {
+            "min": 2,
+            "median": 10,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.792,
+            0.844
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 3.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 70.0
+          },
+          "gust_factor": 1.4,
+          "temp_offset_k": [
+            0.5,
+            2.0
+          ],
+          "rh": [
+            0.737,
+            0.832
+          ],
+          "pressure_offset_hpa": [
+            3,
+            8
+          ]
+        },
+        "cloudy": {
+          "duration_h": {
+            "min": 2,
+            "median": 8,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.917,
+            0.99
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.5,
+          "temp_offset_k": [
+            -1.0,
+            0.0
+          ],
+          "rh": [
+            0.832,
+            0.928
+          ],
+          "pressure_offset_hpa": [
+            -3,
+            3
+          ]
+        },
+        "rain": {
+          "duration_h": {
+            "min": 1,
+            "median": 5,
+            "sigma_log": 0.6
+          },
+          "cloud_cover": [
+            0.979,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.358,
+            "sigma_log": 0.6
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 5.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.6,
+          "temp_offset_k": [
+            -2.0,
+            -1.0
+          ],
+          "rh": [
+            0.928,
+            0.976
+          ],
+          "pressure_offset_hpa": [
+            -10,
+            -4
+          ]
+        }
+      },
+      "transitions": {
+        "clear": {
+          "clear": 0.5,
+          "cloudy": 0.4,
+          "rain": 0.1
+        },
+        "cloudy": {
+          "clear": 0.3,
+          "cloudy": 0.4,
+          "rain": 0.3
+        },
+        "rain": {
+          "clear": 0.2,
+          "cloudy": 0.5,
+          "rain": 0.3
+        }
+      },
+      "initial_regime": "cloudy"
+    },
+    "dec": {
+      "regimes": {
+        "clear": {
+          "duration_h": {
+            "min": 2,
+            "median": 10,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.816,
+            0.862
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 3.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 70.0
+          },
+          "gust_factor": 1.4,
+          "temp_offset_k": [
+            0.5,
+            2.0
+          ],
+          "rh": [
+            0.737,
+            0.832
+          ],
+          "pressure_offset_hpa": [
+            3,
+            8
+          ]
+        },
+        "cloudy": {
+          "duration_h": {
+            "min": 2,
+            "median": 8,
+            "sigma_log": 0.5
+          },
+          "cloud_cover": [
+            0.926,
+            0.991
+          ],
+          "precip_mm_h": null,
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 4.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.5,
+          "temp_offset_k": [
+            -1.0,
+            0.0
+          ],
+          "rh": [
+            0.832,
+            0.928
+          ],
+          "pressure_offset_hpa": [
+            -3,
+            3
+          ]
+        },
+        "rain": {
+          "duration_h": {
+            "min": 1,
+            "median": 5,
+            "sigma_log": 0.6
+          },
+          "cloud_cover": [
+            0.982,
+            1.0
+          ],
+          "precip_mm_h": {
+            "median": 0.413,
+            "sigma_log": 0.6
+          },
+          "wind_mean_m_s": {
+            "weibull_k": 2.0,
+            "weibull_c": 5.5
+          },
+          "wind_dir_deg": {
+            "mean": 240.0,
+            "spread": 60.0
+          },
+          "gust_factor": 1.6,
+          "temp_offset_k": [
+            -2.0,
+            -1.0
+          ],
+          "rh": [
+            0.928,
+            0.976
+          ],
+          "pressure_offset_hpa": [
+            -10,
+            -4
+          ]
+        }
+      },
+      "transitions": {
+        "clear": {
+          "clear": 0.5,
+          "cloudy": 0.4,
+          "rain": 0.1
+        },
+        "cloudy": {
+          "clear": 0.3,
+          "cloudy": 0.4,
+          "rain": 0.3
+        },
+        "rain": {
+          "clear": 0.2,
+          "cloudy": 0.5,
+          "rain": 0.3
+        }
+      },
+      "initial_regime": "cloudy"
+    }
+  },
   "source": {
     "monthly": "ASSUMED approximations of the DWD 1991-2020 normals for Frankfurt/Main (monthly mean air temperature, mean daily maximum minus minimum, relative humidity); not re-read from the DWD tables. ground_temp_c: soil about 1 m deep [AS]. pressure: [AS].",
     "temperature": "lapse 0.0065 K/m = ISA (the physics lifts the station value with the same lapse); peak 14:30 local mean solar time [AS, typical mid-afternoon maximum]; cloud_range_reduction 0.6 = physics_sim diurnal_temperature default.",
     "resync": "rg::WeatherSync re-sends the pinned temperature when it moved by temperature_k, and the clock when the physics environment drifted from the game clock by more than max(clock_s, clock_real_s x rate) game seconds [AS].",
     "physics": "lags/precip_phase/humidity/diurnal/lightning blocks copied from physics_sim data/climates/test_weather.json (required by its WeatherTimeline even in Preset mode; the diurnal curve is unused because every preset pins the temperature); condition.spinup_s 1 day [AS: shorter spin-up after a backward clock jump].",
+    "weather_statistics": "natural weather per month for rg::FieldWeatherTrend only (fields plan 2.5; the session keeps its Preset weather and never reads it): regimes, transitions and initial_regime copied unchanged from physics_sim data/climates/farm_de_home.json (a1c3583: DWD station Frankfurt/Main 1991-2020 monthly normals [C], cloud via Angstrom-Prescott [D], regime shapes [AS], tags as in that file's source block).",
     "weather": "ASSUMED game presets per sky.json weather id: rain 4 mm/h (WMO moderate), thunder 15 mm/h with 4 strikes/min, snow 1.5 mm/h water equivalent, hail 10 mm/h of 15 mm stones; wind/rh plausible for the phenomenon."
   }
 }

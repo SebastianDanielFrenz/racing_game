@@ -119,6 +119,13 @@ std::optional<ClimateConfig> load_climate_config(const std::string& path, std::s
     const auto ph = root->find("physics");
     if (ph == root->end() || !ph->is_object()) { fail(error, "physics block missing"); return std::nullopt; }
     c.physics_blocks_json = ph->dump();
+    if (const auto ws = root->find("weather_statistics"); ws != root->end()) {
+        if (!ws->is_object()) { fail(error, "weather_statistics must be an object"); return std::nullopt; }
+        for (const char* m : kMonthNames)
+            if (!ws->contains(m) || !(*ws)[m].is_object()) { fail(error, std::string("weather_statistics.") + m + " missing"); return std::nullopt; }
+        if (ws->size() != 12) { fail(error, "weather_statistics: only the twelve month keys"); return std::nullopt; }
+        c.weather_statistics_json = ws->dump();
+    }
     const std::filesystem::path dir = std::filesystem::path(path).parent_path();
     std::string sc_path, tp_path;
     if (!detail::get_string(*root, "surface_conditions", sc_path) || !detail::get_string(*root, "tyre_profile", tp_path)) {
@@ -164,8 +171,9 @@ double climate_temperature_c(const ClimateConfig& c, const CivilDate& date_ut, d
            c.lapse_k_per_m * (altitude_m - c.station_elevation_m);
 }
 
-std::optional<ps::environment::ClimateDesc> make_physics_climate(const ClimateConfig& c, double latitude_deg,
-                                                                 double longitude_deg, std::string* error) {
+namespace {
+std::optional<ps::environment::ClimateDesc> build_physics_climate(const ClimateConfig& c, double latitude_deg, double longitude_deg,
+                                                                  bool with_statistics, std::string* error) {
     json j;
     j["format"] = "physics_sim.climate/1";
     j["location"] = {{"latitude_deg", latitude_deg}, {"longitude_deg", longitude_deg}, {"elevation_m", c.station_elevation_m}};
@@ -181,6 +189,12 @@ std::optional<ps::environment::ClimateDesc> make_physics_climate(const ClimateCo
                            {"pressure_msl_hpa", c.pressure_msl_hpa}, {"ground_temp_c", c.ground_temp_c[m]}});
         start = end + 1;
     }
+    if (with_statistics) {
+        const auto stats = detail::parse_json(c.weather_statistics_json);
+        if (!stats || !stats->is_object()) { fail(error, "no weather_statistics block"); return std::nullopt; }
+        for (std::size_t m = 0; m < 12; ++m)
+            for (auto it = (*stats)[kMonthNames[m]].begin(); it != (*stats)[kMonthNames[m]].end(); ++it) seasons[m][it.key()] = it.value();
+    }
     j["seasons"] = seasons;
     const auto blocks = detail::parse_json(c.physics_blocks_json);
     if (!blocks || !blocks->is_object()) { fail(error, "physics block is not an object"); return std::nullopt; }
@@ -191,6 +205,18 @@ std::optional<ps::environment::ClimateDesc> make_physics_climate(const ClimateCo
         fail(error, e.what());
         return std::nullopt;
     }
+}
+} // namespace
+
+std::optional<ps::environment::ClimateDesc> make_physics_climate(const ClimateConfig& c, double latitude_deg,
+                                                                 double longitude_deg, std::string* error) {
+    return build_physics_climate(c, latitude_deg, longitude_deg, false, error);
+}
+
+std::optional<ps::environment::ClimateDesc> make_trend_climate(const ClimateConfig& c, double latitude_deg, double longitude_deg,
+                                                               std::string* error) {
+    if (c.weather_statistics_json.empty()) { fail(error, "no weather_statistics block"); return std::nullopt; }
+    return build_physics_climate(c, latitude_deg, longitude_deg, true, error);
 }
 
 std::optional<ps::environment::WeatherPresetDesc> physics_weather_preset(const ClimateConfig& c, const std::string& weather_id,
