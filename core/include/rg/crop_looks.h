@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -41,6 +42,24 @@ struct CropLook {
     LookRgb stress_rgb, lodged_rgb;
     std::vector<LookStage> stages;  // ascending BBCH
 };
+
+// How the weather trend (rg/field_weather_trend.h, fields plan 2.5) moves the default look: crop_looks.json's optional
+// "weather_trend" block. A window is four days of the (non-leap) year a, b, c, d: weight 0 before a, ramping to 1 at b,
+// 1 to c, back to 0 at d.
+struct WeatherTrendDesc {
+    double gdd_base_c = 5;            // degree-day base, sum of max(0, Tmean - base) since 1 January
+    std::int32_t normal_years = 10;   // synthetic years of the normal
+    double max_shift_days = 14;       // cap on the stage date shift
+    double water_shift_days = 10;     // stage shift at the 90-day water index -1 (dry: earlier) / +1 (wet: later)
+    double water30_scale_sd = 1, water90_scale_sd = 1; // index = tanh(anomaly / (scale x the normal's sd))
+    std::array<double, 4> gdd_window{}, water_window{}, stress_window{};
+    double drought_stress = 0.8;      // stress at the 30-day water index -1 for a look of sensitivity 1
+    std::map<std::string, double> drought_sensitivity; // per look name; a look not listed has 0
+    double grass_dryness = 1;         // the terrain grass layer's dryness at the 30-day water index -1
+};
+
+// Weight of a day of year in a window (see WeatherTrendDesc).
+double trend_window_weight(const std::array<double, 4>& w, double doy);
 
 // The order of the crop art layers (tools/cropgen writes them in this order).
 struct CropArt {
@@ -85,6 +104,7 @@ public:
     double furrow_loosening = 0.6, tine_loosening = 0.3, stubble_cover = 0.3;
     CropArt art;
     std::vector<CropLook> crops; // ascending name; look id = index + 1
+    std::optional<WeatherTrendDesc> weather_trend; // absent: the default look follows the date alone
 
     // The look id of a name, 0 for none.
     std::uint16_t look_id(const std::string& name) const;

@@ -42,6 +42,10 @@ rg_snow={
 "type": "float",
 "value": 0.0
 }
+rg_grass_dryness={
+"type": "float",
+"value": 0.0
+}
 rg_snow_t1={
 "type": "float",
 "value": 0.0

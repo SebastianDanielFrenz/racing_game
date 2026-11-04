@@ -82,6 +82,13 @@ void FieldStreamer::publish(const CivilDate& day) {
         const FieldRow row = feed_->row(feed_->slot_of(r.id));
         snap.rgb.emplace(r.id, (static_cast<std::uint32_t>(row[0]) << 16) | (static_cast<std::uint32_t>(row[1]) << 8) | row[2]);
     });
+    if (config_.trend) {
+        const WeatherTrendDay t = config_.trend->day(day);
+        snap.grass_dryness = std::clamp(t.dryness * config_.trend->desc().grass_dryness, 0.0, 1.0);
+        snap.trend_shift_days = t.shift_days;
+        snap.trend_water30_index = t.water30_index;
+        snap.trend_water90_index = t.water90_index;
+    }
     const std::size_t coloured = snap.rgb.size();
     const std::uint64_t v = board_->publish(std::move(snap));
     published_index_revision_ = index_.revision();

@@ -202,6 +202,13 @@ LookRgb CropLooks::colour_of(const GroundState& s) const {
     return col;
 }
 
+double trend_window_weight(const std::array<double, 4>& w, double doy) {
+    if (doy <= w[0] || doy >= w[3]) return 0;
+    if (doy < w[1]) return (doy - w[0]) / (w[1] - w[0]);
+    if (doy <= w[2]) return 1;
+    return (w[3] - doy) / (w[3] - w[2]);
+}
+
 PatternKind CropLooks::pattern_of(const GroundState& s, std::int32_t* pitch_mm) const {
     PatternKind kind = PatternKind::None;
     std::int32_t pitch = 0;
@@ -317,12 +324,55 @@ std::optional<CropLooks> load_crop_looks(const std::string& path, std::string* e
         }
         for (auto& kv : sorted) out.crops.push_back(std::move(kv.second));
     }
+    if (j.is_object() && j.contains("weather_trend")) {
+        if (const json* w = r.field("weather_trend")) {
+            Reader s(*w, "crop_looks.weather_trend", err);
+            WeatherTrendDesc d;
+            d.gdd_base_c = s.number("gdd_base_c", -10, 20);
+            d.normal_years = s.integer("normal_years", 2, 100);
+            d.max_shift_days = s.number("max_shift_days", 0, 30);
+            d.water_shift_days = s.number("water_shift_days", 0, 30);
+            d.water30_scale_sd = s.number("water30_scale_sd", 0.1, 10);
+            d.water90_scale_sd = s.number("water90_scale_sd", 0.1, 10);
+            const auto window = [&](const char* key, std::array<double, 4>& out) {
+                const json* v = s.field(key);
+                if (!v) return;
+                if (!v->is_array() || v->size() != 4) return s.fail(std::string(key) + ": four days of the year expected");
+                for (std::size_t i = 0; i < 4; ++i) {
+                    if (!(*v)[i].is_number()) return s.fail(std::string(key) + ": numbers expected");
+                    out[i] = (*v)[i].get<double>();
+                    if (!(out[i] >= 1 && out[i] <= 365) || (i > 0 && !(out[i] >= out[i - 1])))
+                        return s.fail(std::string(key) + ": ascending days in 1..365 expected");
+                }
+            };
+            window("gdd_window_doy", d.gdd_window);
+            window("water_window_doy", d.water_window);
+            window("stress_window_doy", d.stress_window);
+            d.drought_stress = s.number("drought_stress", 0, 1);
+            if (const json* m = s.field("drought_sensitivity")) {
+                if (!m->is_object()) s.fail("drought_sensitivity: an object of look names expected");
+                for (auto it = m->begin(); s.ok() && it != m->end(); ++it) {
+                    if (out.look_id(it.key()) == 0) s.fail("drought_sensitivity: no look called \"" + it.key() + "\"");
+                    else if (!it.value().is_number() || !(it.value().get<double>() >= 0 && it.value().get<double>() <= 2))
+                        s.fail("drought_sensitivity." + it.key() + ": a number in 0..2 expected");
+                    else d.drought_sensitivity[it.key()] = it.value().get<double>();
+                }
+            }
+            d.grass_dryness = s.number("grass_dryness", 0, 1);
+            s.finish();
+            out.weather_trend = d;
+        }
+    }
     if (const json* src = r.field("sources")) {
         if (!src->is_object()) r.fail("sources: an object expected");
-        else
+        else {
             for (const char* need : {"ground", "rows", "art", "crops"})
                 if (r.ok() && (!src->contains(need) || !(*src)[need].is_string() || (*src)[need].get<std::string>().size() < 4))
                     r.fail(std::string("sources: no source for \"") + need + "\"");
+            if (r.ok() && out.weather_trend &&
+                (!src->contains("weather_trend") || !(*src)["weather_trend"].is_string() || (*src)["weather_trend"].get<std::string>().size() < 4))
+                r.fail("sources: no source for \"weather_trend\"");
+        }
     }
     r.finish();
     if (!err.empty()) return bad(err);

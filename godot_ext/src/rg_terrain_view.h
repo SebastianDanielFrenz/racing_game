@@ -433,6 +433,8 @@ private:
     std::uint64_t field_set_serial_ = 0; // bumps when an uploaded chunk is added, replaced or removed
     std::uint64_t field_swept_serial_ = 0;
     std::uint64_t field_swept_version_ = 0;
+    std::uint64_t field_dryness_version_ = 0; // F3b: board version whose grass dryness went to the shader global
+    double field_dryness_ = 0.0;
     bool field_sweeping_ = false;
     std::size_t field_cursor_ = 0;
     g2m::world::ChunkColourFn field_hook_;   // the terrain's colour hook, taken at a sweep's start

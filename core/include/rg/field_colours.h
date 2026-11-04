@@ -36,6 +36,11 @@ struct FieldColourSnapshot {
     // Field id -> 0xRRGGBB (the row's T0 bytes). A resident field without an entry (no source holds it, or the table
     // was full) keeps the terrain's own colour. Lookup only, never iterated.
     std::unordered_map<std::uint64_t, std::uint32_t> rgb;
+    // The weather trend of `day` (fields plan F3b, rg/field_weather_trend.h), 0 without one: the terrain grass layer's
+    // dryness 0..1 (the trend's dryness x WeatherTrendDesc::grass_dryness) and, for stats, the applied stage shift and the
+    // two water indices.
+    double grass_dryness = 0.0;
+    double trend_shift_days = 0.0, trend_water30_index = 0.0, trend_water90_index = 0.0;
 
     [[nodiscard]] std::optional<std::uint32_t> colour_of(std::uint64_t field_id) const;
 };

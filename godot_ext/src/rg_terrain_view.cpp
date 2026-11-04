@@ -12,8 +12,10 @@
 #include "g2m/world/building_mesh.h"
 #include "g2m/world/road_paint.h"
 #include "rg/crop_looks.h"
+#include "rg/climate.h"
 #include "rg/crops.h"
 #include "rg/field_looks.h"
+#include "rg/field_weather_trend.h"
 #include "rg/flat_tangent.h"
 
 #include <godot_cpp/classes/rendering_server.hpp>
@@ -35,6 +37,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -1096,6 +1100,49 @@ void RgTerrainView::_process(double /*delta*/) {
 
 // ---- Field colours (fields plan F3) ----
 
+namespace {
+
+// F3b: the weather trend of climate.json (beside crop_looks.json) at the session origin, or null with the reason in
+// `why` (a missing weather_statistics block is not an error: the fields keep their plain season colours).
+std::shared_ptr<const rg::FieldWeatherTrend> make_field_trend(const std::string& looks_path, const rg::CropLooks& looks,
+                                                               const g2m::geo::SessionFrame& frame, std::string& why) {
+    if (!looks.weather_trend) {
+        why = "crop_looks.json has no weather_trend block";
+        return nullptr;
+    }
+    const auto slash = looks_path.find_last_of("/\\");
+    const std::string climate_path = looks_path.substr(0, slash == std::string::npos ? 0 : slash + 1) + "climate.json";
+    std::string err;
+    const auto cfg = rg::load_climate_config(climate_path, &err);
+    if (!cfg) {
+        why = err;
+        return nullptr;
+    }
+    const auto origin = frame.to_geodetic(g2m::geo::LocalXY{0.0, 0.0});
+    const auto climate = rg::make_trend_climate(*cfg, origin.lat, origin.lon, &err);
+    if (!climate) {
+        why = err;
+        return nullptr;
+    }
+    // The normal cache key: FNV-1a over the climate file's bytes and the origin (the same key = the same climate).
+    std::ifstream in(climate_path, std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::uint64_t key = 0xcbf29ce484222325ull;
+    const auto mix = [&key](const void* data, std::size_t n) {
+        const auto* p = static_cast<const unsigned char*>(data);
+        for (std::size_t i = 0; i < n; ++i) key = (key ^ p[i]) * 0x100000001b3ull;
+    };
+    mix(bytes.data(), bytes.size());
+    mix(&origin.lat, sizeof origin.lat);
+    mix(&origin.lon, sizeof origin.lon);
+    auto trend = rg::FieldWeatherTrend::create(*climate, key, cfg->seed, *looks.weather_trend, &err);
+    if (trend == nullptr) why = err;
+    return trend;
+}
+
+} // namespace
+
+
 bool RgTerrainView::enable_fields(const String& crops_path, const String& looks_path) {
     if (field_streamer_ != nullptr) {
         field_streamer_->set_enabled(true);
@@ -1123,7 +1170,11 @@ bool RgTerrainView::enable_fields(const String& crops_path, const String& looks_
     }
     const auto crops_p = std::make_shared<const rg::CropConfig>(std::move(*crops));
     const auto looks_p = std::make_shared<const rg::CropLooks>(std::move(*looks));
-    auto source = rg::DefaultFieldLooks::create(crops_p, looks_p, &err);
+    std::string trend_why;
+    auto trend = make_field_trend(to_std_string(looks_path), *looks_p, terrain_->frame(), trend_why);
+    if (trend == nullptr)
+        godot::UtilityFunctions::print(godot::String::utf8(("fields: no weather trend (" + trend_why + "), plain season colours").c_str()));
+    auto source = rg::DefaultFieldLooks::create(crops_p, looks_p, &err, trend);
     if (source == nullptr) {
         last_error_ = String(("RgTerrainView::enable_fields: " + err).c_str());
         return false;
@@ -1138,7 +1189,9 @@ bool RgTerrainView::enable_fields(const String& crops_path, const String& looks_
             return nullptr; // retried after FieldStreamerConfig::retry_s
         }
     };
-    field_streamer_ = std::make_unique<rg::FieldStreamer>(rg::FieldStreamerConfig{}, terrain_->frame().zone(), std::move(fetch),
+    rg::FieldStreamerConfig streamer_config;
+    streamer_config.trend = trend;
+    field_streamer_ = std::make_unique<rg::FieldStreamer>(streamer_config, terrain_->frame().zone(), std::move(fetch),
                                                           std::move(chain), looks_p, terrain_->field_colour_board());
     if (field_day_) field_streamer_->set_day(*field_day_);
     feed_field_focus();
@@ -1188,6 +1241,16 @@ void RgTerrainView::field_recolour_tick(std::chrono::steady_clock::time_point fr
     if (board == nullptr) return;
     const std::uint64_t v = board->version();
     if (v == 0) return; // nothing was ever published, so no chunk carries a field colour
+    // F3b: the terrain grass layer's dryness, one global per published snapshot (the empty board of a disabled layer
+    // carries 0).
+    if (v != field_dryness_version_) {
+        field_dryness_version_ = v;
+        const double dry = board->current()->grass_dryness;
+        if (dry != field_dryness_) {
+            field_dryness_ = dry;
+            godot::RenderingServer::get_singleton()->global_shader_parameter_set("rg_grass_dryness", dry);
+        }
+    }
     if (!field_sweeping_) {
         if (v == field_swept_version_ && field_set_serial_ == field_swept_serial_) return;
         field_sweeping_ = true;
@@ -1303,6 +1366,14 @@ godot::Dictionary RgTerrainView::get_field_stats() const {
         d["publishes"] = static_cast<std::int64_t>(s.publishes);
         d["board_version"] = static_cast<std::int64_t>(s.board_version);
         d["last_step_ms"] = s.last_step_ms;
+        d["weather_trend"] = field_streamer_->config().trend != nullptr;
+    }
+    if (terrain_ != nullptr && terrain_->field_colour_board() != nullptr) {
+        const auto snap = terrain_->field_colour_board()->current();
+        d["grass_dryness"] = snap->grass_dryness;
+        d["trend_shift_days"] = snap->trend_shift_days;
+        d["trend_water30_index"] = snap->trend_water30_index;
+        d["trend_water90_index"] = snap->trend_water90_index;
     }
     d["swept_version"] = static_cast<std::int64_t>(field_swept_version_);
     d["sweeping"] = field_sweeping_;

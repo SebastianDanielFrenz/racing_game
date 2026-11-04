@@ -37,6 +37,9 @@ struct FieldStreamerConfig {
     int fetches_per_step = 4;
     double retry_s = 2.0;
     FieldTableConfig table;
+    // F3b: the weather trend whose day values go into every snapshot (grass dryness, stats); null = none. The first
+    // publish builds the trend's normal on the worker (rg/field_weather_trend.h).
+    std::shared_ptr<const FieldWeatherTrend> trend;
 };
 
 // The decoded tile (an absent one = an empty tile), or null on a failed fetch. Blocking; called on the worker.

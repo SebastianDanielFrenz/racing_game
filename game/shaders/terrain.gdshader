@@ -22,6 +22,7 @@ global uniform vec2 rg_origin_mod;      // render origin (session east, north) m
 global uniform float rg_wetness;        // 0..1 (rg/wet_look.h)
 global uniform float rg_puddles;        // 0..1
 global uniform float rg_snow;           // 0..1 snow lying (rg/wet_look.h)
+global uniform float rg_grass_dryness;  // 0..1 the 30-day weather trend's dryness (fields plan F3b, rg/field_weather_trend.h)
 
 // A small ambient floor so the unlit side of a slope does not go black (no GI here).
 uniform float ambient_floor : hint_range(0.0, 1.0) = 0.12;
@@ -42,6 +43,8 @@ uniform int layer_paved = 0;
 uniform int layer_unpaved = 4;
 uniform int layer_macro = 6;
 uniform vec2 greenness = vec2(-0.02, 0.12);
+// Grass layer multiplier at rg_grass_dryness 1: towards straw (more red, less blue) [AS].
+uniform vec3 dry_grass_tint = vec3(1.6, 1.1, 0.45);
 uniform vec2 rock_slope = vec2(0.18, 0.4);
 // A road vertex whose paint is redder than this (red minus blue) is unpaved (the dirt brown), else paved.
 uniform float unpaved_red_minus_blue = 0.12;
@@ -92,6 +95,11 @@ vec3 mean_colour(int layer) {
 #endif
 }
 
+// The grass layer's colour multiplier for the weather trend (1 in an ordinary or wet month).
+vec3 grass_dry() {
+	return mix(vec3(1.0), dry_grass_tint, clamp(rg_grass_dryness, 0.0, 1.0));
+}
+
 vec3 layer_albedo(int layer, vec2 p, float lod_far) {
 	if (lod_far >= 1.0) { return mean_colour(layer) * layer_tint[layer]; }
 	vec3 c = texture(surface_albedo, vec3(p / layer_tile_m[layer], float(layer))).rgb * layer_tint[layer];
@@ -132,7 +140,7 @@ void fragment() {
 			rough = layer_roughness[layer_dirt];
 			if (near) { relief = layer_relief(layer_dirt, p); }
 			if (wb > 0.001) {
-				albedo = mix(albedo, layer_albedo(layer_grass, p, lod_far), wb);
+				albedo = mix(albedo, layer_albedo(layer_grass, p, lod_far) * grass_dry(), wb);
 				rough = mix(rough, layer_roughness[layer_grass], wb);
 				if (near) { relief = mix(relief, layer_relief(layer_grass, p), wb); }
 			}
@@ -148,7 +156,7 @@ void fragment() {
 			float wf = field_weight(kind) * (1.0 - wc);
 			if (wf > 0.001) {
 				vec3 mean_ground = mix(mean_colour(layer_dirt) * layer_tint[layer_dirt],
-					mean_colour(layer_grass) * layer_tint[layer_grass], wb);
+					mean_colour(layer_grass) * layer_tint[layer_grass] * grass_dry(), wb);
 				albedo = field_mix(albedo, mean_ground, COLOR.rgb, wf);
 			}
 		}

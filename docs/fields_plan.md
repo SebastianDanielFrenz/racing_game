@@ -1,6 +1,6 @@
 # Fields in both games: polygons, rendering and the look seam (plan, 2026-11-04)
 
-Status: approved 2026-11-04; F1-F3 built (sections 1.3, 3.3, 2.3 "As built"). The owner answered the six questions
+Status: approved 2026-11-04; F1-F3 and F3b built (sections 1.3, 3.3, 2.3 and 2.5 "As built"). The owner answered the six questions
 on 2026-11-04 (section 5); the weather trend (2.5), the billboard tier (2.6) and the multi-crop rule (3.1, 3.4) come
 from those answers.
 
@@ -280,6 +280,42 @@ a dry summer browns and ripens early, a wet spring stays green longer.
 
 Order: **F3b**, after the F3 review stop and before F4. F3's review shots show date-only colours ("season colors
 are still a good way of describing it"); F3b's shots add the same dates in a dry and a wet year.
+
+**As built in F3b** (2026-11-04, branch `claude/fields-f3b`; release build). Where it differs from the plan above:
+
+- **Weather statistics.** racing_game's physics climate had no weather regimes, so `DailyWeatherSource` could not
+  run on it. `climate.json` gained a `weather_statistics` block: the twelve monthly regime/transition tables
+  copied from physics_sim `data/climates/farm_de_home.json` (DWD Frankfurt/Main 1991-2020, physics_sim a1c3583).
+  Only `rg::make_trend_climate` merges it in. The session's `make_physics_climate` is unchanged, so the driving
+  weather (Preset mode) and every session hash stay the same.
+- **Normal of 30 years, not 10.** With 10 years the normal's 90-day water sum came out 11 mm too dry and its
+  standard deviation 25 % low against 30 seeds × 30 years, so an ordinary year read up to +0.9 wet. 30 years is
+  the WMO climate-normal length. It removes the bias and costs 0.38 s once per climate (`normal_years` 30 in
+  `crop_looks.json`).
+- **Indices scaled by the normal's spread.** `tanh(anomaly / (scale × sd))`, where sd is the standard deviation
+  of that day's sum over the normal years (smoothed ±7 days, floor 1 mm). A fixed millimetre scale would treat a
+  wet winter and a dry summer alike. With the spread, `scale` 1 means one standard deviation.
+- **Stage date never goes back.** stage(d) = max over the last 2 × cap + 1 days of (day + shift). That equals the
+  running maximum over all earlier days, so a field that ripened early in a dry July does not turn green again
+  after a wet August.
+- **Degree-day shift is small.** About ±1 day. ps_environment's weather has no year-level temperature anomaly, so
+  the 90-day water index carries the shift (up to ±10 days). Seed 1: 2018 is dry (20 July: 90-day index -0.99,
+  shift +10.2 days, dryness 0.81); 2026, 2019 and 2023 are wet (shift about -9.6 days).
+- **Grass layer.** `rg_grass_dryness` = the day's dryness × `weather_trend.grass_dryness`. It is published with
+  each `FieldColourSnapshot` and set as a shader global when a new board version arrives. `terrain.gdshader`
+  multiplies the grass layer, and the grass part of the field mix's ground mean, by
+  mix(1, `dry_grass_tint` (1.6, 1.1, 0.45) [AS], dryness). Measured natural ground in the July shot: (114, 115, 35)
+  in the dry year against (94, 110, 48) in the wet year. With surface detail off, the ground keeps its vertex
+  colours (no dryness).
+- **Cost** (release, measured in the `[field_trend]` diag case):
+  - normal: 0.38 s, on the field streamer's worker at the first publish;
+  - first day after load: 42 ms (152 records);
+  - each further day: 0.03 ms.
+- **Year mapping.** Game year Y uses trend year max(1, Y - 1990). 29 February shares 28 February's weather.
+- **Shots** (`field_shots.gd`, high and low view):
+  - `out/field_shots/f3b_trend_2560x1440/`: 15 June and 20 July 2018 (dry) and 2026 (wet);
+  - `cmp_july_dry_wet_high_tint2.jpg`: July, dry above, wet below, with the final tint;
+  - `tint2/`: the dry July retaken after the tint was raised from (1.25, 1.02, 0.62).
 
 ### 2.6 Billboard tier (owner answer 2)
 

@@ -37,6 +37,9 @@ struct ClimateConfig {
     double resync_temperature_k = 0.25, resync_clock_s = 120, resync_clock_real_s = 0.5; // rg::WeatherSync
     std::string physics_blocks_json;            // lags_s/precip_phase/humidity/diurnal/lightning/condition (serialised)
     std::map<std::string, ps::environment::WeatherPresetDesc> weather; // by sky.json weather id
+    // Optional natural weather per month (regimes, transitions, initial_regime; serialised, "" when absent). Read only by
+    // make_trend_climate (the field weather trend, rg/field_weather_trend.h); the session keeps its Preset weather.
+    std::string weather_statistics_json;
 };
 std::optional<ClimateConfig> load_climate_config(const std::string& path, std::string* error);
 
@@ -60,6 +63,11 @@ inline double climate_station_temperature_c(const ClimateConfig& c, const CivilD
 // physics validation failure.
 std::optional<ps::environment::ClimateDesc> make_physics_climate(const ClimateConfig& c, double latitude_deg,
                                                                  double longitude_deg, std::string* error);
+
+// The same climate with the natural weather statistics (weather_statistics) in every month, so a
+// ps::field::DailyWeatherSource can run on it. nullopt + error when the block is absent or invalid.
+std::optional<ps::environment::ClimateDesc> make_trend_climate(const ClimateConfig& c, double latitude_deg, double longitude_deg,
+                                                               std::string* error);
 
 // The physics preset for a sky.json weather id with the temperature pinned;
 // nullopt for an id climate.json does not map.
