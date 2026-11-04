@@ -96,8 +96,11 @@ Nothing for F1-F5. Worth having later, none of it blocking:
     both the whole-tile gap and (b). Not taken in F1: bumping the pin from 4700f5f also brings five other geo2map
     commits, one of which (b08a6ba, carve) changes the PLAIN release id, so every existing store re-derives, the
     owner's included - the same kind of decision as owner question 5. F1 ships the client ring, which the near
-    raster needs anyway for the whole-tile case. The fix is offered to the planner as a separate geo2map branch,
-    merged together with the next pin bump that is taken for its own reasons.
+    raster needs anyway for the whole-tile case. Planner, after F1: the fix lives on its own geo2map branch,
+    unmerged, and F2 does not bump the pin.
+  - **Bundled with question 5.** Turning the layer on in the playable snapshot already re-derives the owner's
+    store. If the owner says yes to that, the pin bump (the geo2map fix plus b08a6ba) is taken in the same change,
+    so the store re-derives once, not twice. Until then the fix waits on its branch.
   - Measured on the Hessen store [M]: no field contains a whole tile. The largest is 2.13 km² (a tile is 1.05 km²),
     and the three LargeArea fields checked in F1 cover none. The piece gap (b) is the one that shows in this region.
 
@@ -107,7 +110,9 @@ Nothing for F1-F5. Worth having later, none of it blocking:
   stores re-derive the new layer, and the playable release snapshot needs a re-bake. Owner question 5. Measured
   in F1 at pin 4700f5f [M]: `world_config_rhein_main_hessen.json` 2388fb0c…5fbf, the same config with `"fields":
   true` 8a30417e…2c55. F1 therefore ships the layer in its own config, `world_config_rhein_main_hessen_fields.json`,
-  with its own derived folder `baked_fields`; the shipped configs keep their id.
+  with its own derived folder `baked_fields`; the shipped configs keep their id. If the owner turns the layer on
+  in the snapshot, the geo2map pin bump for G-4 (the fields fix plus b08a6ba) goes into the same change, so the
+  store re-derives once (section 1.3 G-4).
 - **Size.** About 2.3 KB per tile [D], against the existing layers.
 - **Derive.** About 0.19 s of one core per tile [D]; measured in F1 [M]: 0.13 s mean, 0.12 s median, 0.32 s worst
   over 45 tiles around the known Hessen fields, cold derive store, one tile at a time, Windows release build. On the server or bake worker, never on the main thread. The near
