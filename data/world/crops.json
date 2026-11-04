@@ -1,506 +1,93 @@
 {
- "format": "rg.crops/1",
- "description": "Field looks by date (rg::field_look, core/include/rg/crops.h). Rotations and weights are an assumed [AS] Hessian arable mix (winter wheat about a third of the area, then maize, barley, rapeseed, beet), to be checked against the Hessian statistics office. Stage start days are non-leap day-of-year numbers for the Main-Taunus lowlands, assumed [AS] from typical sowing/harvest windows; heights and colours are visual targets for the renderer. season_end_doy: from this day the field belongs to the next crop of its rotation (autumn sowing shows up before the harvest year). fixed_landuse: OSM landuse/natural values with one fixed calendar. An OSM crop=* tag naming a crop id or alias wins over the rotation.",
+ "format": "rg.crops/2",
+ "description": "The crop calendar (rg::field_look, core/include/rg/crops.h): which crop a field grows and its growth stage (BBCH) or ground state by date. How a crop looks at a BBCH (height, cover, colour, rows, art) is data/world/crop_looks.json (rg.crop_looks/1), the one look table racing_game and the farming game share (docs/fields_plan.md 3.3). Rotations and weights are an assumed [AS] Hessian arable mix (winter wheat about a third of the area, then maize, barley, rapeseed, beet), to be checked against the Hessian statistics office. Stage start days are non-leap day-of-year numbers for the Main-Taunus lowlands, assumed [AS] from typical sowing/harvest windows. season_end_doy: from this day the field belongs to the next crop of its rotation (autumn sowing shows up before the harvest year). fixed_landuse: OSM landuse/natural values with one fixed calendar. An OSM crop=* tag naming a crop id or alias wins over the rotation. look: the crop_looks.json look the crop is drawn with (default its id).",
  "world_seed": 20261014,
  "date_jitter_days": 6,
  "crops": [
   {
    "id": "winter_wheat",
    "label": "Winter wheat",
-   "aliases": [
-    "wheat"
-   ],
+   "aliases": ["wheat"],
    "row_spacing_m": 0.125,
    "season_end_doy": 235,
    "stages": [
-    {
-     "id": "tillering",
-     "start_doy": 60,
-     "height_m": 0.15,
-     "ground_cover": 0.5,
-     "rgb": [
-      0.38,
-      0.52,
-      0.22
-     ]
-    },
-    {
-     "id": "stem_extension",
-     "start_doy": 105,
-     "height_m": 0.45,
-     "ground_cover": 0.85,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "heading",
-     "start_doy": 150,
-     "height_m": 0.85,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.28,
-      0.44,
-      0.26
-     ]
-    },
-    {
-     "id": "ripening",
-     "start_doy": 172,
-     "height_m": 0.85,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.66,
-      0.62,
-      0.32
-     ]
-    },
-    {
-     "id": "ripe",
-     "start_doy": 195,
-     "height_m": 0.85,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.82,
-      0.7,
-      0.38
-     ]
-    },
-    {
-     "id": "stubble",
-     "start_doy": 215,
-     "height_m": 0.15,
-     "ground_cover": 0.6,
-     "rgb": [
-      0.74,
-      0.65,
-      0.43
-     ]
-    },
-    {
-     "id": "cultivated",
-     "start_doy": 235,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.36,
-      0.28,
-      0.2
-     ]
-    },
-    {
-     "id": "sown",
-     "start_doy": 280,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.3,
-      0.23,
-      0.17
-     ]
-    },
-    {
-     "id": "emerged",
-     "start_doy": 300,
-     "height_m": 0.06,
-     "ground_cover": 0.2,
-     "rgb": [
-      0.38,
-      0.52,
-      0.22
-     ]
-    }
+    {"id": "tillering", "start_doy": 60, "bbch": 21, "bbch_to": 31},
+    {"id": "stem_extension", "start_doy": 105, "bbch": 31, "bbch_to": 51},
+    {"id": "heading", "start_doy": 150, "bbch": 51, "bbch_to": 75},
+    {"id": "ripening", "start_doy": 172, "bbch": 75, "bbch_to": 89},
+    {"id": "ripe", "start_doy": 195, "bbch": 89},
+    {"id": "stubble", "start_doy": 215, "straw": 0.8},
+    {"id": "cultivated", "start_doy": 235, "rough": 0.4, "straw": 0.25},
+    {"id": "sown", "start_doy": 280, "bbch": 0, "bbch_to": 11, "rough": 0.3},
+    {"id": "emerged", "start_doy": 300, "bbch": 11, "bbch_to": 21}
    ]
   },
   {
    "id": "winter_barley",
    "label": "Winter barley",
-   "aliases": [
-    "barley"
-   ],
+   "aliases": ["barley"],
    "row_spacing_m": 0.125,
    "season_end_doy": 215,
    "stages": [
-    {
-     "id": "tillering",
-     "start_doy": 55,
-     "height_m": 0.15,
-     "ground_cover": 0.5,
-     "rgb": [
-      0.38,
-      0.52,
-      0.22
-     ]
-    },
-    {
-     "id": "stem_extension",
-     "start_doy": 95,
-     "height_m": 0.5,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "heading",
-     "start_doy": 130,
-     "height_m": 0.8,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.28,
-      0.44,
-      0.26
-     ]
-    },
-    {
-     "id": "ripening",
-     "start_doy": 160,
-     "height_m": 0.8,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.66,
-      0.62,
-      0.32
-     ]
-    },
-    {
-     "id": "ripe",
-     "start_doy": 180,
-     "height_m": 0.8,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.82,
-      0.7,
-      0.38
-     ]
-    },
-    {
-     "id": "stubble",
-     "start_doy": 195,
-     "height_m": 0.15,
-     "ground_cover": 0.6,
-     "rgb": [
-      0.74,
-      0.65,
-      0.43
-     ]
-    },
-    {
-     "id": "cultivated",
-     "start_doy": 215,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.36,
-      0.28,
-      0.2
-     ]
-    },
-    {
-     "id": "sown",
-     "start_doy": 265,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.3,
-      0.23,
-      0.17
-     ]
-    },
-    {
-     "id": "emerged",
-     "start_doy": 285,
-     "height_m": 0.06,
-     "ground_cover": 0.25,
-     "rgb": [
-      0.38,
-      0.52,
-      0.22
-     ]
-    }
+    {"id": "tillering", "start_doy": 55, "bbch": 21, "bbch_to": 31},
+    {"id": "stem_extension", "start_doy": 95, "bbch": 31, "bbch_to": 51},
+    {"id": "heading", "start_doy": 130, "bbch": 51, "bbch_to": 75},
+    {"id": "ripening", "start_doy": 160, "bbch": 75, "bbch_to": 89},
+    {"id": "ripe", "start_doy": 180, "bbch": 89},
+    {"id": "stubble", "start_doy": 195, "straw": 0.8},
+    {"id": "cultivated", "start_doy": 215, "rough": 0.4, "straw": 0.25},
+    {"id": "sown", "start_doy": 265, "bbch": 0, "bbch_to": 11, "rough": 0.3},
+    {"id": "emerged", "start_doy": 285, "bbch": 11, "bbch_to": 21}
    ]
   },
   {
    "id": "winter_rapeseed",
    "label": "Winter rapeseed",
-   "aliases": [
-    "rape",
-    "rapeseed",
-    "canola"
-   ],
+   "aliases": ["rape", "rapeseed", "canola"],
    "row_spacing_m": 0.25,
    "season_end_doy": 225,
    "stages": [
-    {
-     "id": "rosette",
-     "start_doy": 50,
-     "height_m": 0.25,
-     "ground_cover": 0.6,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "stem_extension",
-     "start_doy": 85,
-     "height_m": 0.7,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "flowering",
-     "start_doy": 110,
-     "height_m": 1.4,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.95,
-      0.85,
-      0.12
-     ]
-    },
-    {
-     "id": "pods",
-     "start_doy": 140,
-     "height_m": 1.5,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "ripening",
-     "start_doy": 175,
-     "height_m": 1.5,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.66,
-      0.62,
-      0.32
-     ]
-    },
-    {
-     "id": "stubble",
-     "start_doy": 205,
-     "height_m": 0.2,
-     "ground_cover": 0.5,
-     "rgb": [
-      0.74,
-      0.65,
-      0.43
-     ]
-    },
-    {
-     "id": "sown",
-     "start_doy": 235,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.3,
-      0.23,
-      0.17
-     ]
-    },
-    {
-     "id": "emerged",
-     "start_doy": 250,
-     "height_m": 0.1,
-     "ground_cover": 0.4,
-     "rgb": [
-      0.38,
-      0.52,
-      0.22
-     ]
-    }
+    {"id": "rosette", "start_doy": 50, "bbch": 19, "bbch_to": 31},
+    {"id": "stem_extension", "start_doy": 85, "bbch": 31, "bbch_to": 63},
+    {"id": "flowering", "start_doy": 110, "bbch": 63, "bbch_to": 71},
+    {"id": "pods", "start_doy": 140, "bbch": 71, "bbch_to": 85},
+    {"id": "ripening", "start_doy": 175, "bbch": 85, "bbch_to": 89},
+    {"id": "stubble", "start_doy": 205, "straw": 0.6},
+    {"id": "sown", "start_doy": 235, "bbch": 0, "bbch_to": 12, "rough": 0.3},
+    {"id": "emerged", "start_doy": 250, "bbch": 12, "bbch_to": 19}
    ]
   },
   {
    "id": "maize",
    "label": "Maize",
-   "aliases": [
-    "corn",
-    "maize"
-   ],
+   "look": "grain_maize",
+   "aliases": ["corn", "maize"],
    "row_spacing_m": 0.75,
    "season_end_doy": 290,
    "stages": [
-    {
-     "id": "ploughed",
-     "start_doy": 60,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.3,
-      0.23,
-      0.17
-     ]
-    },
-    {
-     "id": "sown",
-     "start_doy": 115,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.3,
-      0.23,
-      0.17
-     ]
-    },
-    {
-     "id": "emerged",
-     "start_doy": 135,
-     "height_m": 0.15,
-     "ground_cover": 0.1,
-     "rgb": [
-      0.38,
-      0.52,
-      0.22
-     ]
-    },
-    {
-     "id": "growing",
-     "start_doy": 160,
-     "height_m": 1.0,
-     "ground_cover": 0.5,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "tall",
-     "start_doy": 190,
-     "height_m": 2.6,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "ripening",
-     "start_doy": 235,
-     "height_m": 2.6,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.66,
-      0.62,
-      0.32
-     ]
-    },
-    {
-     "id": "harvested",
-     "start_doy": 270,
-     "height_m": 0.25,
-     "ground_cover": 0.2,
-     "rgb": [
-      0.74,
-      0.65,
-      0.43
-     ]
-    },
-    {
-     "id": "cultivated",
-     "start_doy": 290,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.36,
-      0.28,
-      0.2
-     ]
-    }
+    {"id": "ploughed", "start_doy": 60, "rough": 0.8},
+    {"id": "sown", "start_doy": 115, "bbch": 0, "bbch_to": 12, "rough": 0.3},
+    {"id": "emerged", "start_doy": 135, "bbch": 12, "bbch_to": 32},
+    {"id": "growing", "start_doy": 160, "bbch": 32, "bbch_to": 65},
+    {"id": "tall", "start_doy": 190, "bbch": 65, "bbch_to": 85},
+    {"id": "ripening", "start_doy": 235, "bbch": 85, "bbch_to": 89},
+    {"id": "harvested", "start_doy": 270, "straw": 0.5},
+    {"id": "cultivated", "start_doy": 290, "rough": 0.4, "straw": 0.2}
    ]
   },
   {
    "id": "sugar_beet",
    "label": "Sugar beet",
-   "aliases": [
-    "sugar_beet",
-    "beet"
-   ],
+   "aliases": ["sugar_beet", "beet"],
    "row_spacing_m": 0.45,
    "season_end_doy": 300,
    "stages": [
-    {
-     "id": "ploughed",
-     "start_doy": 60,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.3,
-      0.23,
-      0.17
-     ]
-    },
-    {
-     "id": "sown",
-     "start_doy": 95,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.3,
-      0.23,
-      0.17
-     ]
-    },
-    {
-     "id": "emerged",
-     "start_doy": 120,
-     "height_m": 0.08,
-     "ground_cover": 0.15,
-     "rgb": [
-      0.38,
-      0.52,
-      0.22
-     ]
-    },
-    {
-     "id": "leaves",
-     "start_doy": 160,
-     "height_m": 0.4,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "harvested",
-     "start_doy": 280,
-     "height_m": 0.0,
-     "ground_cover": 0.05,
-     "rgb": [
-      0.36,
-      0.28,
-      0.2
-     ]
-    },
-    {
-     "id": "cultivated",
-     "start_doy": 300,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.36,
-      0.28,
-      0.2
-     ]
-    }
+    {"id": "ploughed", "start_doy": 60, "rough": 0.8},
+    {"id": "sown", "start_doy": 95, "bbch": 0, "bbch_to": 12, "rough": 0.3},
+    {"id": "emerged", "start_doy": 120, "bbch": 12, "bbch_to": 39},
+    {"id": "leaves", "start_doy": 160, "bbch": 39, "bbch_to": 49},
+    {"id": "harvested", "start_doy": 280, "rough": 0.3, "straw": 0.05},
+    {"id": "cultivated", "start_doy": 300, "rough": 0.4}
    ]
   },
   {
@@ -510,529 +97,93 @@
    "row_spacing_m": 0.125,
    "season_end_doy": 240,
    "stages": [
-    {
-     "id": "ploughed",
-     "start_doy": 60,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.3,
-      0.23,
-      0.17
-     ]
-    },
-    {
-     "id": "sown",
-     "start_doy": 80,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.3,
-      0.23,
-      0.17
-     ]
-    },
-    {
-     "id": "emerged",
-     "start_doy": 100,
-     "height_m": 0.08,
-     "ground_cover": 0.3,
-     "rgb": [
-      0.38,
-      0.52,
-      0.22
-     ]
-    },
-    {
-     "id": "stem_extension",
-     "start_doy": 130,
-     "height_m": 0.45,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "heading",
-     "start_doy": 165,
-     "height_m": 0.7,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.28,
-      0.44,
-      0.26
-     ]
-    },
-    {
-     "id": "ripe",
-     "start_doy": 200,
-     "height_m": 0.7,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.82,
-      0.7,
-      0.38
-     ]
-    },
-    {
-     "id": "stubble",
-     "start_doy": 218,
-     "height_m": 0.15,
-     "ground_cover": 0.6,
-     "rgb": [
-      0.74,
-      0.65,
-      0.43
-     ]
-    },
-    {
-     "id": "cultivated",
-     "start_doy": 240,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.36,
-      0.28,
-      0.2
-     ]
-    }
+    {"id": "ploughed", "start_doy": 60, "rough": 0.8},
+    {"id": "sown", "start_doy": 80, "bbch": 0, "bbch_to": 12, "rough": 0.3},
+    {"id": "emerged", "start_doy": 100, "bbch": 12, "bbch_to": 31},
+    {"id": "stem_extension", "start_doy": 130, "bbch": 31, "bbch_to": 51},
+    {"id": "heading", "start_doy": 165, "bbch": 51, "bbch_to": 89},
+    {"id": "ripe", "start_doy": 200, "bbch": 89},
+    {"id": "stubble", "start_doy": 218, "straw": 0.8},
+    {"id": "cultivated", "start_doy": 240, "rough": 0.4, "straw": 0.25}
    ]
   },
   {
    "id": "rye",
    "label": "Winter rye / triticale",
-   "aliases": [
-    "rye",
-    "triticale"
-   ],
+   "aliases": ["rye", "triticale"],
    "row_spacing_m": 0.125,
    "season_end_doy": 230,
    "stages": [
-    {
-     "id": "tillering",
-     "start_doy": 55,
-     "height_m": 0.2,
-     "ground_cover": 0.5,
-     "rgb": [
-      0.38,
-      0.52,
-      0.22
-     ]
-    },
-    {
-     "id": "stem_extension",
-     "start_doy": 95,
-     "height_m": 0.7,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "heading",
-     "start_doy": 135,
-     "height_m": 1.4,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.28,
-      0.44,
-      0.26
-     ]
-    },
-    {
-     "id": "ripe",
-     "start_doy": 190,
-     "height_m": 1.4,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.82,
-      0.7,
-      0.38
-     ]
-    },
-    {
-     "id": "stubble",
-     "start_doy": 210,
-     "height_m": 0.15,
-     "ground_cover": 0.6,
-     "rgb": [
-      0.74,
-      0.65,
-      0.43
-     ]
-    },
-    {
-     "id": "cultivated",
-     "start_doy": 230,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.36,
-      0.28,
-      0.2
-     ]
-    },
-    {
-     "id": "sown",
-     "start_doy": 270,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.3,
-      0.23,
-      0.17
-     ]
-    },
-    {
-     "id": "emerged",
-     "start_doy": 290,
-     "height_m": 0.06,
-     "ground_cover": 0.2,
-     "rgb": [
-      0.38,
-      0.52,
-      0.22
-     ]
-    }
+    {"id": "tillering", "start_doy": 55, "bbch": 21, "bbch_to": 31},
+    {"id": "stem_extension", "start_doy": 95, "bbch": 31, "bbch_to": 51},
+    {"id": "heading", "start_doy": 135, "bbch": 51, "bbch_to": 89},
+    {"id": "ripe", "start_doy": 190, "bbch": 89},
+    {"id": "stubble", "start_doy": 210, "straw": 0.8},
+    {"id": "cultivated", "start_doy": 230, "rough": 0.4, "straw": 0.25},
+    {"id": "sown", "start_doy": 270, "bbch": 0, "bbch_to": 11, "rough": 0.3},
+    {"id": "emerged", "start_doy": 290, "bbch": 11, "bbch_to": 21}
    ]
   },
   {
    "id": "potatoes",
    "label": "Potatoes",
-   "aliases": [
-    "potato",
-    "potatoes"
-   ],
+   "aliases": ["potato", "potatoes"],
    "row_spacing_m": 0.75,
    "season_end_doy": 270,
    "stages": [
-    {
-     "id": "ploughed",
-     "start_doy": 60,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.3,
-      0.23,
-      0.17
-     ]
-    },
-    {
-     "id": "planted",
-     "start_doy": 105,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.36,
-      0.28,
-      0.2
-     ]
-    },
-    {
-     "id": "emerged",
-     "start_doy": 135,
-     "height_m": 0.15,
-     "ground_cover": 0.2,
-     "rgb": [
-      0.38,
-      0.52,
-      0.22
-     ]
-    },
-    {
-     "id": "canopy",
-     "start_doy": 165,
-     "height_m": 0.6,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "haulm_dead",
-     "start_doy": 225,
-     "height_m": 0.3,
-     "ground_cover": 0.6,
-     "rgb": [
-      0.74,
-      0.65,
-      0.43
-     ]
-    },
-    {
-     "id": "harvested",
-     "start_doy": 250,
-     "height_m": 0.0,
-     "ground_cover": 0.0,
-     "rgb": [
-      0.36,
-      0.28,
-      0.2
-     ]
-    }
+    {"id": "ploughed", "start_doy": 60, "rough": 0.8},
+    {"id": "planted", "start_doy": 105, "bbch": 0, "bbch_to": 12, "rough": 0.6},
+    {"id": "emerged", "start_doy": 135, "bbch": 12, "bbch_to": 39},
+    {"id": "canopy", "start_doy": 165, "bbch": 39, "bbch_to": 95},
+    {"id": "haulm_dead", "start_doy": 225, "bbch": 95},
+    {"id": "harvested", "start_doy": 250, "rough": 0.5}
    ]
   },
   {
    "id": "field_grass",
    "label": "Field grass / clover",
-   "aliases": [
-    "grass",
-    "clover",
-    "alfalfa"
-   ],
+   "aliases": ["grass", "clover", "alfalfa"],
    "row_spacing_m": 0.125,
    "season_end_doy": 300,
    "stages": [
-    {
-     "id": "dormant",
-     "start_doy": 1,
-     "height_m": 0.08,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.4,
-      0.46,
-      0.28
-     ]
-    },
-    {
-     "id": "growing",
-     "start_doy": 90,
-     "height_m": 0.3,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "cut",
-     "start_doy": 145,
-     "height_m": 0.06,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.55,
-      0.6,
-      0.3
-     ]
-    },
-    {
-     "id": "regrowth",
-     "start_doy": 160,
-     "height_m": 0.35,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "cut2",
-     "start_doy": 200,
-     "height_m": 0.06,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.55,
-      0.6,
-      0.3
-     ]
-    },
-    {
-     "id": "regrowth2",
-     "start_doy": 215,
-     "height_m": 0.3,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "dormant_late",
-     "start_doy": 300,
-     "height_m": 0.12,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.4,
-      0.46,
-      0.28
-     ]
-    }
+    {"id": "dormant", "start_doy": 1, "bbch": 21, "bbch_to": 31},
+    {"id": "growing", "start_doy": 90, "bbch": 31},
+    {"id": "cut", "start_doy": 145, "bbch": 13, "bbch_to": 31},
+    {"id": "regrowth", "start_doy": 160, "bbch": 31},
+    {"id": "cut2", "start_doy": 200, "bbch": 13, "bbch_to": 31},
+    {"id": "regrowth2", "start_doy": 215, "bbch": 31, "bbch_to": 21},
+    {"id": "dormant_late", "start_doy": 300, "bbch": 21}
    ]
   },
   {
    "id": "fallow",
    "label": "Fallow / flower strip",
-   "aliases": [
-    "fallow",
-    "flowers"
-   ],
+   "aliases": ["fallow", "flowers"],
    "row_spacing_m": 0.3,
    "season_end_doy": 300,
    "stages": [
-    {
-     "id": "dormant",
-     "start_doy": 1,
-     "height_m": 0.15,
-     "ground_cover": 0.7,
-     "rgb": [
-      0.48,
-      0.45,
-      0.3
-     ]
-    },
-    {
-     "id": "growing",
-     "start_doy": 100,
-     "height_m": 0.5,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "flowering",
-     "start_doy": 160,
-     "height_m": 0.8,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.62,
-      0.55,
-      0.45
-     ]
-    },
-    {
-     "id": "seeding",
-     "start_doy": 215,
-     "height_m": 0.8,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.6,
-      0.52,
-      0.32
-     ]
-    },
-    {
-     "id": "dormant_late",
-     "start_doy": 290,
-     "height_m": 0.3,
-     "ground_cover": 0.7,
-     "rgb": [
-      0.48,
-      0.45,
-      0.3
-     ]
-    }
+    {"id": "dormant", "start_doy": 1, "bbch": 21, "bbch_to": 31},
+    {"id": "growing", "start_doy": 100, "bbch": 31, "bbch_to": 65},
+    {"id": "flowering", "start_doy": 160, "bbch": 65, "bbch_to": 85},
+    {"id": "seeding", "start_doy": 215, "bbch": 85},
+    {"id": "dormant_late", "start_doy": 290, "bbch": 97}
    ]
   },
   {
    "id": "meadow",
    "label": "Meadow",
-   "aliases": [
-    "meadow",
-    "hay"
-   ],
+   "aliases": ["meadow", "hay"],
    "row_spacing_m": 0.1,
    "season_end_doy": 365,
    "stages": [
-    {
-     "id": "dormant",
-     "start_doy": 1,
-     "height_m": 0.1,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.4,
-      0.46,
-      0.28
-     ]
-    },
-    {
-     "id": "growing",
-     "start_doy": 95,
-     "height_m": 0.35,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "tall",
-     "start_doy": 135,
-     "height_m": 0.7,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.36,
-      0.48,
-      0.22
-     ]
-    },
-    {
-     "id": "mown",
-     "start_doy": 160,
-     "height_m": 0.06,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.6,
-      0.62,
-      0.32
-     ]
-    },
-    {
-     "id": "regrowth",
-     "start_doy": 175,
-     "height_m": 0.3,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "mown2",
-     "start_doy": 225,
-     "height_m": 0.06,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.6,
-      0.62,
-      0.32
-     ]
-    },
-    {
-     "id": "regrowth2",
-     "start_doy": 240,
-     "height_m": 0.25,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "dormant_late",
-     "start_doy": 305,
-     "height_m": 0.15,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.4,
-      0.46,
-      0.28
-     ]
-    }
+    {"id": "dormant", "start_doy": 1, "bbch": 21, "bbch_to": 31},
+    {"id": "growing", "start_doy": 95, "bbch": 31, "bbch_to": 55},
+    {"id": "tall", "start_doy": 135, "bbch": 55},
+    {"id": "mown", "start_doy": 160, "bbch": 13, "bbch_to": 31},
+    {"id": "regrowth", "start_doy": 175, "bbch": 31},
+    {"id": "mown2", "start_doy": 225, "bbch": 13, "bbch_to": 31},
+    {"id": "regrowth2", "start_doy": 240, "bbch": 31, "bbch_to": 21},
+    {"id": "dormant_late", "start_doy": 305, "bbch": 21}
    ]
   },
   {
@@ -1042,202 +193,54 @@
    "row_spacing_m": 8.0,
    "season_end_doy": 365,
    "stages": [
-    {
-     "id": "dormant",
-     "start_doy": 1,
-     "height_m": 0.2,
-     "ground_cover": 0.8,
-     "rgb": [
-      0.42,
-      0.45,
-      0.3
-     ]
-    },
-    {
-     "id": "blossom",
-     "start_doy": 105,
-     "height_m": 0.4,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.85,
-      0.85,
-      0.8
-     ]
-    },
-    {
-     "id": "leaf",
-     "start_doy": 130,
-     "height_m": 0.5,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "fruit",
-     "start_doy": 230,
-     "height_m": 0.5,
-     "ground_cover": 1.0,
-     "rgb": [
-      0.3,
-      0.42,
-      0.18
-     ]
-    },
-    {
-     "id": "autumn",
-     "start_doy": 290,
-     "height_m": 0.3,
-     "ground_cover": 0.9,
-     "rgb": [
-      0.6,
-      0.5,
-      0.25
-     ]
-    },
-    {
-     "id": "bare",
-     "start_doy": 320,
-     "height_m": 0.2,
-     "ground_cover": 0.8,
-     "rgb": [
-      0.42,
-      0.45,
-      0.3
-     ]
-    }
+    {"id": "dormant", "start_doy": 1, "bbch": 0},
+    {"id": "blossom", "start_doy": 105, "bbch": 65},
+    {"id": "leaf", "start_doy": 130, "bbch": 71, "bbch_to": 81},
+    {"id": "fruit", "start_doy": 230, "bbch": 81, "bbch_to": 89},
+    {"id": "autumn", "start_doy": 290, "bbch": 93, "bbch_to": 97},
+    {"id": "bare", "start_doy": 320, "bbch": 97}
    ]
   },
   {
    "id": "vineyard",
    "label": "Vineyard",
-   "aliases": [
-    "grape",
-    "grapes"
-   ],
+   "aliases": ["grape", "grapes"],
    "row_spacing_m": 2.0,
    "season_end_doy": 365,
    "stages": [
-    {
-     "id": "dormant",
-     "start_doy": 1,
-     "height_m": 1.0,
-     "ground_cover": 0.3,
-     "rgb": [
-      0.45,
-      0.38,
-      0.28
-     ]
-    },
-    {
-     "id": "budburst",
-     "start_doy": 115,
-     "height_m": 1.1,
-     "ground_cover": 0.4,
-     "rgb": [
-      0.38,
-      0.52,
-      0.22
-     ]
-    },
-    {
-     "id": "leaf",
-     "start_doy": 150,
-     "height_m": 1.6,
-     "ground_cover": 0.8,
-     "rgb": [
-      0.22,
-      0.42,
-      0.16
-     ]
-    },
-    {
-     "id": "harvest",
-     "start_doy": 265,
-     "height_m": 1.6,
-     "ground_cover": 0.8,
-     "rgb": [
-      0.35,
-      0.4,
-      0.2
-     ]
-    },
-    {
-     "id": "autumn",
-     "start_doy": 290,
-     "height_m": 1.4,
-     "ground_cover": 0.6,
-     "rgb": [
-      0.72,
-      0.55,
-      0.2
-     ]
-    },
-    {
-     "id": "bare",
-     "start_doy": 320,
-     "height_m": 1.0,
-     "ground_cover": 0.3,
-     "rgb": [
-      0.45,
-      0.38,
-      0.28
-     ]
-    }
+    {"id": "dormant", "start_doy": 1, "bbch": 0},
+    {"id": "budburst", "start_doy": 115, "bbch": 9, "bbch_to": 15},
+    {"id": "leaf", "start_doy": 150, "bbch": 15},
+    {"id": "harvest", "start_doy": 265, "bbch": 89},
+    {"id": "autumn", "start_doy": 290, "bbch": 93, "bbch_to": 97},
+    {"id": "bare", "start_doy": 320, "bbch": 97}
    ]
   }
  ],
  "rotations": [
   {
    "weight": 4,
-   "sequence": [
-    "winter_rapeseed",
-    "winter_wheat",
-    "winter_barley"
-   ]
+   "sequence": ["winter_rapeseed", "winter_wheat", "winter_barley"]
   },
   {
    "weight": 3,
-   "sequence": [
-    "maize",
-    "winter_wheat",
-    "winter_barley",
-    "winter_wheat"
-   ]
+   "sequence": ["maize", "winter_wheat", "winter_barley", "winter_wheat"]
   },
   {
    "weight": 2,
-   "sequence": [
-    "sugar_beet",
-    "winter_wheat",
-    "spring_barley"
-   ]
+   "sequence": ["sugar_beet", "winter_wheat", "spring_barley"]
   },
   {
    "weight": 1,
-   "sequence": [
-    "potatoes",
-    "winter_wheat",
-    "rye"
-   ]
+   "sequence": ["potatoes", "winter_wheat", "rye"]
   },
   {
    "weight": 1,
-   "sequence": [
-    "field_grass",
-    "field_grass",
-    "winter_wheat",
-    "maize"
-   ]
+   "sequence": ["field_grass", "field_grass", "winter_wheat", "maize"]
   },
   {
    "weight": 0.5,
-   "sequence": [
-    "fallow",
-    "winter_wheat"
-   ]
+   "sequence": ["fallow", "winter_wheat"]
   }
  ],
  "fixed_landuse": {
@@ -1246,5 +249,10 @@
   "grassland": "meadow",
   "orchard": "orchard",
   "vineyard": "vineyard"
+ },
+ "sources": {
+  "bbch": "AS: the BBCH code (Meier 2001, BBCH monograph) of each stage, picked from the stage name: cereals tillering 21, stem extension 31, heading 51, ripening 75, ripe 89; rapeseed rosette 19, flowering 63, pods 71; maize and beet emergence 12; potato canopy closure 39, dead haulm 95; grass regrowth after a cut 13, a growing sward 31; fruit trees and vines 0 dormant, 65 full bloom, 9 budburst, 89 harvest ripe, 93 to 97 leaf fall. Recalled, not looked up.",
+  "bbch_to": "AS: the BBCH the stage has reached when the next stage starts; the day's BBCH is linear in between, so a crop ripens over weeks instead of on one day. Absent = the stage holds its BBCH (a dormant sward, a blossom, a cut).",
+  "ground": "AS: rough (soil loosening 0..1) and straw (residue cover 0..1) of a stage without a standing crop, on the farm's scales (crop_looks.json rows: furrows from 0.6, a tine pass from 0.3, stubble rows from straw 0.3): ploughed 0.8, a seedbed 0.3, potato ridges 0.6, cultivated stubble 0.4 with 0.25 straw left, cereal stubble 0.8 straw, maize stover 0.5."
  }
 }

@@ -18,6 +18,7 @@
 #include "rg/terrain_colours.h"
 #include "rg/terrain_render.h"
 #include "rg/rail_meshes.h"
+#include "g2m/layer/field_tile.h"
 #include "rg/world_config.h"
 
 #include "g2m/core/geo/session_frame.h"
@@ -143,6 +144,16 @@ public:
     // thread. An absent tile (outside coverage) is an empty tile; null when the release has no rail layer or the fetch failed.
     std::shared_ptr<const g2m::RailGeomTile> rail_tile(const g2m::TileKey& key,
                                                        g2m::world::Priority priority = g2m::world::Priority::Render);
+    // ---- Field polygons (fields plan F1; the release carries g2m.fields.geom only with world_config "fields": true) ----
+    [[nodiscard]] bool has_fields_layer() const { return fields_served_; }
+    // The decoded g2m.fields.geom tile (level 2), blocking, from a non-pool thread. An absent tile (outside coverage)
+    // is an empty tile; null when the release has no fields layer or the fetch failed. Feed it to an rg::FieldIndex.
+    std::shared_ptr<const g2m::FieldTile> field_tile(const g2m::TileKey& key,
+                                                     g2m::world::Priority priority = g2m::world::Priority::Prefetch);
+    // The field colours the terrain's colour hook paints (fields plan F3, rg/field_colours.h): non-null exactly when the
+    // release has the fields layer. An rg::FieldStreamer publishes to it; view_source()'s hook reads it on the build
+    // threads, so a chunk built after a publish already carries the new colours.
+    [[nodiscard]] std::shared_ptr<FieldColourBoard> field_colour_board() const { return field_colours_; }
     // The look and collision numbers (data/world/rail.json). Null config = no rail collision decks.
     void set_rail_config(std::shared_ptr<const RailConfig> config);
     [[nodiscard]] std::shared_ptr<const RailConfig> rail_config() const;
@@ -363,6 +374,8 @@ private:
     std::map<g2m::TileKey, std::shared_ptr<const g2m::HeightTile>> fallback_tiles_; // the uncarved tiles of the Fallback keys
     bool has_road_layer_ = false; // set once, at open(), from the manifest
     bool rail_served_ = false;    // set once, at open(), from world_config "rail"
+    bool fields_served_ = false;  // set once, at open(), from world_config "fields"
+    std::shared_ptr<FieldColourBoard> field_colours_; // with fields_served_
     mutable std::mutex rail_mutex_;
     std::shared_ptr<const RailConfig> rail_config_;
     std::shared_ptr<const RoadTiersConfig> road_tiers_; // null = no tiers

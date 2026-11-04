@@ -20,6 +20,7 @@ var moon: DirectionalLight3D
 var environment: Environment
 var _sky_material: ProceduralSkyMaterial
 var _accum := 1.0
+var date_text := "" # the clock's local date, YYYY-MM-DD (main.gd hands it to the field colours)
 var _last_colors := []
 
 func setup(sky_json_path: String, world_config_path: String) -> void:
@@ -71,6 +72,7 @@ func _process(delta: float) -> void:
 	if simulation != null and simulation.has_method("sync_weather"):
 		simulation.sync_weather() # clock jumps, day change, weather choice, temperature drift -> the Session
 	var s: Dictionary = sky.get_state()
+	date_text = str(s.get("date_text", ""))
 	LightExposure.exposure = float(s.get("exposure", -1.0))
 	LightExposure.ambient_lux = float(s.get("illuminance_lux", NAN))
 	_aim(sun, s["sun_direction"])

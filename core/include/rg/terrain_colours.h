@@ -4,6 +4,7 @@
 // ViewSource colour hook on the build thread. Engine-neutral (no Godot type).
 #pragma once
 
+#include "rg/field_colours.h"
 #include "rg/road_classes.h"
 #include "rg/terrain_render.h"
 
@@ -12,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace rg {
@@ -36,7 +38,9 @@ void chunk_vertex_colors(const g2m::mesh::TerrainChunkMesh& mesh, const TerrainC
 // L6 violet; carved green, Fallback magenta, not carved blue), keeping a hint of the shading. Read once; unset = no-op.
 void apply_debug_tint(RenderChunk& chunk);
 
-// The colour hook a ViewSource carries: chunk_vertex_colors with the table of `surfaces`, then apply_debug_tint.
-[[nodiscard]] g2m::world::ChunkColourFn chunk_colour_hook(const RoadSurfaceMap& surfaces = {});
+// The colour hook a ViewSource carries: chunk_vertex_colors with the table of `surfaces`, then (with a board) the field
+// colours of its current snapshot (rg/field_colours.h, fields plan F3), then apply_debug_tint.
+[[nodiscard]] g2m::world::ChunkColourFn chunk_colour_hook(const RoadSurfaceMap& surfaces = {},
+                                                          std::shared_ptr<const FieldColourBoard> fields = nullptr);
 
 } // namespace rg

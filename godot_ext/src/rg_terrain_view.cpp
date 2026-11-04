@@ -11,6 +11,9 @@
 #include "g2m/world/height_sampler.h"
 #include "g2m/world/building_mesh.h"
 #include "g2m/world/road_paint.h"
+#include "rg/crop_looks.h"
+#include "rg/crops.h"
+#include "rg/field_looks.h"
 #include "rg/flat_tangent.h"
 
 #include <godot_cpp/classes/rendering_server.hpp>
@@ -19,6 +22,7 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/color.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_color_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
@@ -56,6 +60,7 @@ rg::TerrainViewStreamer::Options view_streamer_options() {
 } // namespace
 
 RgTerrainView::~RgTerrainView() {
+    stop_fields(); // its fetch holds terrain_
     join_preview();
     reset_packing(); // pack_job_ is declared before chunks_, which its worker reads
     cancel_heal_rebuild();
@@ -69,6 +74,9 @@ void RgTerrainView::reset_chunks() {
     chunks_.clear();
     index_of_.clear();
     next_upload_index_ = 0;
+    field_stamp_.clear();
+    ++field_set_serial_;
+    field_sweeping_ = false;
     bulk_loading_ = false;
     diff_in_progress_ = false;
     diff_serial_ = 0;
@@ -91,6 +99,7 @@ void RgTerrainView::join_preview() {
 }
 
 void RgTerrainView::teardown_terrain() {
+    stop_fields(); // before terrain_: its fetch and the board belong to the terrain
     join_preview();
     cancel_heal_rebuild();
     if (heal_future_.valid()) heal_future_.wait(); // the re-carve thread reads terrain_
@@ -425,6 +434,8 @@ void RgTerrainView::set_upload_budget_ms(double budget_ms) { upload_budget_ms_ =
 void RgTerrainView::update_focus(double session_x, double session_y) {
     focus_vx_ = 0.0;
     focus_vy_ = 0.0;
+    field_focus_ = std::make_pair(session_x, session_y);
+    feed_field_focus();
     if (streamer_ != nullptr && preview_state_ != PreviewState::Building) {
         streamer_->update_focus(session_x, session_y);
     }
@@ -434,6 +445,8 @@ void RgTerrainView::update_focus_moving(double session_x, double session_y, doub
                                         double ref_y) {
     focus_vx_ = vx;
     focus_vy_ = vy;
+    field_focus_ = std::make_pair(session_x, session_y);
+    feed_field_focus();
     if (streamer_ != nullptr && preview_state_ != PreviewState::Building) {
         streamer_->update_focus(session_x, session_y, vx, vy, ref_x, ref_y);
     }
@@ -753,6 +766,7 @@ void RgTerrainView::upload_one_chunk(const rg::RenderChunk& chunk, godot::Array*
 
     mesh_rids_.push_back(mesh_rid);
     instance_rids_.push_back(instance_rid);
+    ++field_set_serial_;
 
     const auto end = std::chrono::steady_clock::now();
     total_upload_time_ms_ += std::chrono::duration<double, std::milli>(end - start).count();
@@ -867,6 +881,7 @@ void RgTerrainView::replace_chunk_at(std::size_t index, rg::RenderChunk&& fresh)
     instance_rids_[index] = instance_rids_.back();
     mesh_rids_.pop_back();
     instance_rids_.pop_back();
+    field_stamp_.erase(fresh.key);
     chunks_[index] = std::move(fresh);
 }
 
@@ -936,6 +951,8 @@ void RgTerrainView::remove_chunk_at(std::size_t index) {
     if (instance_rids_[index].is_valid()) rs->free_rid(instance_rids_[index]);
     if (mesh_rids_[index].is_valid()) rs->free_rid(mesh_rids_[index]);
     index_of_.erase(chunks_[index].key);
+    field_stamp_.erase(chunks_[index].key);
+    ++field_set_serial_;
     const std::size_t last = chunks_.size() - 1;
     if (index != last) {
         chunks_[index] = std::move(chunks_[last]);
@@ -1074,6 +1091,233 @@ void RgTerrainView::_process(double /*delta*/) {
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frame_start).count();
     upload_ms_window_.add(upload_ms_this_frame_);
     budget_ms_window_.add(current_budget_ms_);
+    field_recolour_tick(frame_start);
+}
+
+// ---- Field colours (fields plan F3) ----
+
+bool RgTerrainView::enable_fields(const String& crops_path, const String& looks_path) {
+    if (field_streamer_ != nullptr) {
+        field_streamer_->set_enabled(true);
+        fields_on_ = true;
+        return true;
+    }
+    if (terrain_ == nullptr) {
+        last_error_ = String("RgTerrainView::enable_fields: no terrain (initialize / initialize_shared first)");
+        return false;
+    }
+    if (!terrain_->has_fields_layer() || terrain_->field_colour_board() == nullptr) {
+        last_error_ = String("RgTerrainView::enable_fields: the release has no fields layer (world_config \"fields\": true)");
+        return false;
+    }
+    std::string err;
+    auto crops = rg::load_crop_config(to_std_string(crops_path), &err);
+    if (!crops) {
+        last_error_ = String(("RgTerrainView::enable_fields: " + err).c_str());
+        return false;
+    }
+    auto looks = rg::load_crop_looks(to_std_string(looks_path), &err);
+    if (!looks) {
+        last_error_ = String(("RgTerrainView::enable_fields: " + err).c_str());
+        return false;
+    }
+    const auto crops_p = std::make_shared<const rg::CropConfig>(std::move(*crops));
+    const auto looks_p = std::make_shared<const rg::CropLooks>(std::move(*looks));
+    auto source = rg::DefaultFieldLooks::create(crops_p, looks_p, &err);
+    if (source == nullptr) {
+        last_error_ = String(("RgTerrainView::enable_fields: " + err).c_str());
+        return false;
+    }
+    auto chain = std::make_shared<rg::FieldLookChain>();
+    chain->push_back(std::move(source));
+    std::shared_ptr<rg::WorldTerrain> terrain = terrain_;
+    rg::FieldTileFetch fetch = [terrain](const g2m::TileKey& key) -> std::shared_ptr<const g2m::FieldTile> {
+        try {
+            return terrain->field_tile(key, g2m::world::Priority::Prefetch);
+        } catch (...) {
+            return nullptr; // retried after FieldStreamerConfig::retry_s
+        }
+    };
+    field_streamer_ = std::make_unique<rg::FieldStreamer>(rg::FieldStreamerConfig{}, terrain_->frame().zone(), std::move(fetch),
+                                                          std::move(chain), looks_p, terrain_->field_colour_board());
+    if (field_day_) field_streamer_->set_day(*field_day_);
+    feed_field_focus();
+    field_streamer_->start();
+    fields_on_ = true;
+    last_error_ = String();
+    return true;
+}
+
+void RgTerrainView::disable_fields() {
+    if (field_streamer_ != nullptr) field_streamer_->set_enabled(false);
+    fields_on_ = false;
+}
+
+void RgTerrainView::stop_fields() {
+    field_streamer_.reset(); // stops and joins the worker
+    fields_on_ = false;
+    field_hook_ = nullptr;
+    field_sweeping_ = false;
+}
+
+void RgTerrainView::set_field_date(std::int64_t year, std::int64_t month, std::int64_t day) {
+    rg::CivilDate d;
+    d.year = static_cast<int>(year);
+    d.month = static_cast<int>(month);
+    d.day = static_cast<int>(day);
+    field_day_ = d;
+    if (field_streamer_ != nullptr) field_streamer_->set_day(d);
+}
+
+void RgTerrainView::feed_field_focus() {
+    if (field_streamer_ == nullptr || terrain_ == nullptr || !field_focus_) return;
+    const auto& frame = terrain_->frame();
+    field_streamer_->set_focus(static_cast<double>(frame.e0_m()) + field_focus_->first,
+                               static_cast<double>(frame.n0_m()) + field_focus_->second);
+}
+
+// The recolour pass: a new board version (or a changed set of uploaded chunks) starts a sweep over the uploaded chunks;
+// each chunk whose stamp is not the board's version and that field_colours_may_change re-runs the terrain's colour hook
+// on the main thread, and changed colours go to the GPU. Within the frame's remaining upload budget (at least 0.25 ms),
+// resumed next frame. A chunk swap-removed during a sweep bumps the serial, so a chunk skipped by the move is caught by
+// the next sweep.
+void RgTerrainView::field_recolour_tick(std::chrono::steady_clock::time_point frame_start) {
+    field_recolour_ms_last_ = 0.0;
+    if (terrain_ == nullptr) return;
+    const auto board = terrain_->field_colour_board();
+    if (board == nullptr) return;
+    const std::uint64_t v = board->version();
+    if (v == 0) return; // nothing was ever published, so no chunk carries a field colour
+    if (!field_sweeping_) {
+        if (v == field_swept_version_ && field_set_serial_ == field_swept_serial_) return;
+        field_sweeping_ = true;
+        field_cursor_ = 0;
+        field_swept_version_ = v;
+        field_swept_serial_ = field_set_serial_;
+        field_hook_ = terrain_->view_source().colour;
+        field_hook_ms_max_ = 0.0;
+        field_upload_ms_max_ = 0.0;
+        field_hook_max_vertices_ = 0;
+        field_hook_ms_sum_ = field_upload_ms_sum_ = 0.0;
+        field_hook_count_ = field_upload_count_ = 0;
+    }
+    const auto ms = [](std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
+        return std::chrono::duration<double, std::milli>(b - a).count();
+    };
+    const auto t0 = std::chrono::steady_clock::now();
+    const double budget = std::max(0.25, current_budget_ms_ - ms(frame_start, t0));
+    const auto snap = board->current();
+    const std::size_t limit = std::min({next_upload_index_, chunks_.size(), mesh_rids_.size()});
+    while (field_cursor_ < limit) {
+        if (ms(t0, std::chrono::steady_clock::now()) >= budget) break;
+        const std::size_t i = field_cursor_++;
+        std::uint64_t& stamp = field_stamp_[chunks_[i].key];
+        if (stamp == snap->version) continue;
+        ++field_chunks_checked_;
+        if (field_hook_ && rg::field_colours_may_change(chunks_[i], *snap)) recolour_chunk_at(i);
+        stamp = snap->version; // a newer snapshot the hook may already have used is re-checked by the next sweep
+    }
+    if (field_cursor_ >= limit) field_sweeping_ = false;
+    field_recolour_ms_last_ = ms(t0, std::chrono::steady_clock::now());
+}
+
+namespace {
+godot::PackedByteArray rgba8_bytes(const std::vector<std::uint32_t>& rgba) {
+    godot::PackedByteArray b;
+    b.resize(static_cast<std::int64_t>(rgba.size() * 4));
+    std::uint8_t* w = b.ptrw();
+    for (std::size_t k = 0; k < rgba.size(); ++k) {
+        const std::uint32_t p = rgba[k];
+        w[4 * k] = static_cast<std::uint8_t>(p >> 24);
+        w[4 * k + 1] = static_cast<std::uint8_t>(p >> 16);
+        w[4 * k + 2] = static_cast<std::uint8_t>(p >> 8);
+        w[4 * k + 3] = static_cast<std::uint8_t>(p);
+    }
+    return b;
+}
+} // namespace
+
+void RgTerrainView::recolour_chunk_at(std::size_t index) {
+    rg::RenderChunk& chunk = chunks_[index];
+    field_before_.assign(chunk.rgba.begin(), chunk.rgba.end());
+    const auto h0 = std::chrono::steady_clock::now();
+    field_hook_(chunk);
+    const double hook_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - h0).count();
+    field_hook_ms_sum_ += hook_ms;
+    ++field_hook_count_;
+    if (hook_ms > field_hook_ms_max_) {
+        field_hook_ms_max_ = hook_ms;
+        field_hook_max_vertices_ = static_cast<std::int64_t>(chunk.rgba.size());
+    }
+    if (chunk.rgba == field_before_) return;
+    ++field_chunks_recoloured_;
+    if (!mesh_rids_[index].is_valid() || chunk.mesh.indices.empty()) return; // no surface (see upload_one_chunk)
+    godot::RenderingServer* rs = godot::RenderingServer::get_singleton();
+    const godot::RID mesh = mesh_rids_[index];
+    if (field_attribute_update_ < 0) {
+        // Once: the colour-only attribute buffer must be RGBA8 per vertex, byte for byte what pack_chunk_surface
+        // uploaded (read back from this chunk), else every recolour re-uploads the whole surface.
+        const auto format = godot::BitField<godot::RenderingServer::ArrayFormat>(
+            godot::RenderingServer::ARRAY_FORMAT_VERTEX | godot::RenderingServer::ARRAY_FORMAT_NORMAL |
+            godot::RenderingServer::ARRAY_FORMAT_COLOR | godot::RenderingServer::ARRAY_FORMAT_INDEX);
+        bool ok = rs->mesh_surface_get_format_attribute_stride(format, static_cast<std::int32_t>(chunk.rgba.size())) == 4;
+        if (ok) {
+            const godot::Dictionary surface = rs->mesh_get_surface(mesh, 0);
+            const godot::PackedByteArray on_gpu = surface.get("attribute_data", godot::PackedByteArray());
+            ok = on_gpu == rgba8_bytes(field_before_);
+        }
+        field_attribute_update_ = ok ? 1 : 0;
+        godot::UtilityFunctions::print(ok ? "RG_FIELDS recolour: attribute region updates"
+                                          : "RG_FIELDS recolour: attribute layout differs, full surface re-uploads");
+    }
+    if (field_attribute_update_ == 1) {
+        const auto u0 = std::chrono::steady_clock::now();
+        rs->mesh_surface_update_attribute_region(mesh, 0, 0, rgba8_bytes(chunk.rgba));
+        const double upload_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - u0).count();
+        field_upload_ms_max_ = std::max(field_upload_ms_max_, upload_ms);
+        field_upload_ms_sum_ += upload_ms;
+        ++field_upload_count_;
+        return;
+    }
+    rs->mesh_clear(mesh);
+    const godot::Array arrays = pack_chunk_surface(chunk);
+    if (!arrays.is_empty()) {
+        rs->mesh_add_surface_from_arrays(mesh, godot::RenderingServer::PRIMITIVE_TRIANGLES, arrays);
+        if (material_rid_.is_valid()) rs->mesh_surface_set_material(mesh, 0, material_rid_);
+    }
+    ++field_full_uploads_;
+}
+
+godot::Dictionary RgTerrainView::get_field_stats() const {
+    godot::Dictionary d;
+    d["enabled"] = fields_on_;
+    if (field_streamer_ != nullptr) {
+        const auto s = field_streamer_->stats();
+        d["tiles_wanted"] = static_cast<std::int64_t>(s.tiles_wanted);
+        d["tiles_resident"] = static_cast<std::int64_t>(s.tiles_resident);
+        d["tiles_failed"] = static_cast<std::int64_t>(s.tiles_failed);
+        d["fields"] = static_cast<std::int64_t>(s.fields);
+        d["coloured"] = static_cast<std::int64_t>(s.coloured);
+        d["overflow"] = static_cast<std::int64_t>(s.overflow);
+        d["fetches"] = static_cast<std::int64_t>(s.fetches);
+        d["publishes"] = static_cast<std::int64_t>(s.publishes);
+        d["board_version"] = static_cast<std::int64_t>(s.board_version);
+        d["last_step_ms"] = s.last_step_ms;
+    }
+    d["swept_version"] = static_cast<std::int64_t>(field_swept_version_);
+    d["sweeping"] = field_sweeping_;
+    d["chunks_checked"] = field_chunks_checked_;
+    d["chunks_recoloured"] = field_chunks_recoloured_;
+    d["full_uploads"] = field_full_uploads_;
+    d["attribute_update"] = field_attribute_update_;
+    d["recolour_ms_last"] = field_recolour_ms_last_;
+    d["hook_ms_max"] = field_hook_ms_max_;
+    d["hook_max_vertices"] = field_hook_max_vertices_;
+    d["upload_ms_max"] = field_upload_ms_max_;
+    d["hook_ms_mean"] = field_hook_count_ > 0 ? field_hook_ms_sum_ / static_cast<double>(field_hook_count_) : 0.0;
+    d["upload_ms_mean"] = field_upload_count_ > 0 ? field_upload_ms_sum_ / static_cast<double>(field_upload_count_) : 0.0;
+    d["hooks"] = field_hook_count_;
+    return d;
 }
 
 void RgTerrainView::_bind_methods() {
@@ -1093,6 +1337,11 @@ void RgTerrainView::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("poll_preview"), &RgTerrainView::poll_preview);
     godot::ClassDB::bind_method(D_METHOD("set_render_origin", "session_origin"), &RgTerrainView::set_render_origin);
     godot::ClassDB::bind_method(D_METHOD("set_material", "material_rid"), &RgTerrainView::set_material);
+    godot::ClassDB::bind_method(D_METHOD("enable_fields", "crops_path", "looks_path"), &RgTerrainView::enable_fields);
+    godot::ClassDB::bind_method(D_METHOD("disable_fields"), &RgTerrainView::disable_fields);
+    godot::ClassDB::bind_method(D_METHOD("get_fields_enabled"), &RgTerrainView::get_fields_enabled);
+    godot::ClassDB::bind_method(D_METHOD("set_field_date", "year", "month", "day"), &RgTerrainView::set_field_date);
+    godot::ClassDB::bind_method(D_METHOD("get_field_stats"), &RgTerrainView::get_field_stats);
     godot::ClassDB::bind_method(D_METHOD("get_last_error"), &RgTerrainView::get_last_error);
     godot::ClassDB::bind_method(D_METHOD("get_chunk_count"), &RgTerrainView::get_chunk_count);
     godot::ClassDB::bind_method(D_METHOD("get_uploaded_chunk_count"), &RgTerrainView::get_uploaded_chunk_count);

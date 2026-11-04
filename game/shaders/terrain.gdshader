@@ -4,6 +4,7 @@
 // vertex kind (1 natural ground, 0 road). With surface detail on, the colours only choose the layer (green -> grass,
 // else dirt, steep -> rock; road: the dirt-brown paint -> unpaved, else paved) and the layer's CC0 texture
 // (data/textures, game/scripts/surface_materials.gd) draws it. rg_surface_detail 0 = the plain colours.
+// A field vertex (kind 0.8, rg::apply_field_colours) carries the field's colour: field/field_colour.gdshaderinc.
 //
 // Floating origin: textures are placed by SESSION position = render-frame position + the render origin. The render
 // frame (Godot world) is the chunk instance transform (chunk origin - render origin, set by RgTerrainView), so a
@@ -13,6 +14,8 @@
 shader_type spatial;
 // cull_disabled: chunk skirts (terrain_chunk.h write_skirt) can face either way; see the old note in git history.
 render_mode cull_disabled, diffuse_lambert, specular_schlick_ggx;
+
+#include "res://shaders/field/field_colour.gdshaderinc"
 
 global uniform int rg_surface_detail;   // 0 off (plain colours), 1 colour textures, 2 colour + relief + puddles
 global uniform vec2 rg_origin_mod;      // render origin (session east, north) modulo 1024 m
@@ -140,6 +143,13 @@ void fragment() {
 				albedo = mix(albedo, layer_albedo(layer_rock, q, lod_far), wc);
 				rough = mix(rough, layer_roughness[layer_rock], wc);
 				if (near) { relief = mix(relief, layer_relief(layer_rock, q), wc); }
+			}
+			// A field (vertex kind 0.8, fields plan F3): its far colour over the layers, the texture's grain kept.
+			float wf = field_weight(kind) * (1.0 - wc);
+			if (wf > 0.001) {
+				vec3 mean_ground = mix(mean_colour(layer_dirt) * layer_tint[layer_dirt],
+					mean_colour(layer_grass) * layer_tint[layer_grass], wb);
+				albedo = field_mix(albedo, mean_ground, COLOR.rgb, wf);
 			}
 		}
 		if (wr > 0.001) {

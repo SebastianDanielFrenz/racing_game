@@ -118,10 +118,11 @@ void apply_debug_tint(RenderChunk& chunk) {
     }
 }
 
-g2m::world::ChunkColourFn chunk_colour_hook(const RoadSurfaceMap& surfaces) {
+g2m::world::ChunkColourFn chunk_colour_hook(const RoadSurfaceMap& surfaces, std::shared_ptr<const FieldColourBoard> fields) {
     auto table = std::make_shared<const TerrainColourTable>(make_terrain_colour_table(surfaces));
-    return [table](RenderChunk& chunk) {
+    return [table, fields](RenderChunk& chunk) {
         chunk_vertex_colors(chunk.mesh, *table, chunk.rgba);
+        if (fields) apply_field_colours(chunk, *fields->current());
         apply_debug_tint(chunk);
     };
 }
