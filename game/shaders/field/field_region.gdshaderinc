@@ -9,7 +9,7 @@
 // outline (positive inside, 128 = 0, steps of range / 127), A = the direction in which it grows (a full turn over 256). field_id_slots
 // (RGBA8, one texel per layer) says which page a layer holds right now: a layer that has not caught up with the camera reads as "no field".
 // The pixel takes the nearest texel and extrapolates its distance by direction . offset (exact on a straight edge); inside one texel of the
-// edge it also reads the texel one texel outward and keeps the larger distance, so an edge is sharper than the texel.
+// edge, outside its field, it also reads the texel one texel outward, where another field may take the pixel (bounded: see the lookup).
 //
 // Positions are never large floats: the page of a point is field_region_origin_tile (64 m tiles) divided by the page size in tiles, plus
 // the page of the remaining metres.
@@ -99,15 +99,17 @@ void field_region_lookup(int level, vec2 rel, out int row, out float sd) {
 	float s_a = sd_a + dot(n_a, o);
 	row = row_a - 1;
 	sd = s_a;
-	if (s_a < texel_m) {
+	// Outside a's field the next texel out may hold a neighbour that contains the pixel, held to what disjoint fields
+	// allow (another field, no deeper than -s_a): rg::field_lookup_reference says why.
+	if (s_a < 0.0) {
 		ivec2 dg = ivec2(floor((o - n_a * texel_m + 0.5 * texel_m) / texel_m));
 		vec2 ob = o - vec2(dg) * texel_m;
 		int row_b;
 		float sd_b;
 		vec2 n_b;
 		field_region_decode(level, field_region_texel(level, g + dg), row_b, sd_b, n_b);
-		if (row_b != 0) {
-			float s_b = sd_b + dot(n_b, ob);
+		if (row_b != 0 && row_b != row_a) {
+			float s_b = min(sd_b + dot(n_b, ob), -s_a);
 			if (s_b > sd) { row = row_b - 1; sd = s_b; }
 		}
 	}

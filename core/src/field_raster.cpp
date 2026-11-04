@@ -120,13 +120,19 @@ IdSample field_lookup_reference(const FieldRasterConfig& cfg, int level, const I
     if (a.slot_plus1 == 0) return best; // nothing within two texels of the centre, and the pixel is within one
     const double sd_a = a.sd_m + (a.nx * (east_mm - cx) + a.ny * (north_mm - cy)) / 1000.0;
     best = {a.slot_plus1, sd_a};
-    if (sd_a < ts / 1000.0) {
-        // near the edge: the texel on the other side may hold a neighbour field that contains the pixel
+    if (sd_a < 0.0) {
+        // Outside a's field: the texel one texel further out may hold a neighbour field that contains the pixel. Its
+        // centre is up to 1.7 texels away, too far to extrapolate across a thin strip's midline, so the hop is held to
+        // what disjoint fields allow: another field (never a's own), no deeper than the pixel is outside a's field
+        // (sd_b <= -sd_a: a field disjoint from a's cannot reach further into the pixel's surroundings; equality on a
+        // shared edge). Within a texel inside a field an overlapping neighbour no longer wins - an overlap is a data
+        // fault, the deeper field keeps every texel beyond. (The farm's lookup hops below one texel without these limits;
+        // on the Hessen OSM outlines that put pixels up to 11 m inside fields they lie 4 m outside of - field census F4.)
         IdTexel b;
         double bx = 0.0, by = 0.0;
         texel_at(east_mm - a.nx * ts, north_mm - a.ny * ts, b, bx, by);
-        if (b.slot_plus1 != 0) {
-            const double sd_b = b.sd_m + (b.nx * (east_mm - bx) + b.ny * (north_mm - by)) / 1000.0;
+        if (b.slot_plus1 != 0 && b.slot_plus1 != a.slot_plus1) {
+            const double sd_b = std::min(b.sd_m + (b.nx * (east_mm - bx) + b.ny * (north_mm - by)) / 1000.0, -sd_a);
             if (sd_b > best.sd_m) best = {b.slot_plus1, sd_b};
         }
     }

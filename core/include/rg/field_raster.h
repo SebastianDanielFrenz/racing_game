@@ -11,9 +11,10 @@
 //     A      the direction in which that distance grows (towards the field's inside), a full turn over 256 steps
 // A texel takes the field in which it is deepest, so where two outlines meet the deeper one wins and ties go to the
 // lower slot. The shader (and field_lookup_reference, its plain twin) turns the nearest texel and the pixel's offset
-// from its centre into a distance for the pixel by a first-order extrapolation, hops to the neighbouring texel when that
-// says the pixel left the field, and so draws an outline sharper than the texel: a straight edge is exact up to the byte
-// steps.
+// from its centre into a distance for the pixel by a first-order extrapolation, and so draws an outline sharper than the
+// texel: a straight edge is exact up to the byte steps. When that says the pixel left the field it also reads the texel
+// one texel outward, and a different field there may take the pixel, no deeper than the pixel is outside the first
+// (unlike the farm's hop, which on thin neighbours claimed pixels 10-49 m deep - docs/fields_plan.md, F4 census).
 //
 // A field with holes is its outer ring minus the holes' rings: the signed distance is to the nearest edge of ANY ring,
 // positive where the even-odd rule over all the rings says inside.

@@ -48,6 +48,12 @@
 //   reach 1800 and 1600 ms at reach 1500 on the worst of four headings; the sweep case pins 1800 < 1500 and 1500 > 305.)
 //   R18 field_raster_census.cpp field_long_edges: the inward direction flipped (side = -side)
 //         -> "field edges: the long outline edges point into their field"
+//   R19 field_raster.cpp field_lookup_reference: the farm's hop restored (below one texel, any field, unclamped)
+//         -> "field raster: the hop texel never extrapolates across a thin neighbour's midline"
+//   R20 field_raster.cpp field_lookup_reference: the clamp to -sd_a dropped
+//         -> the same case (its gap block)
+//   R21 field_raster.cpp field_lookup_reference: the hop only across opposed directions (a rejected variant)
+//         -> the same case and "a strip thinner than a texel is kept by the thin-field bias" (drawn 0.755)
 // A race the sabotage runs exposed and the code now avoids: step() used to mark the inputs seen before it updated the
 // pending count, so pending() could read false while a round was half done ("the worker thread builds the pages" failed
 // once under R4's timing).
@@ -63,6 +69,8 @@
 #include "rg/field_raster_streamer.h"
 #include "rg/field_streamer.h"
 #include "rg/field_table_feed.h"
+#include "rg/world_config.h"
+#include "rg/world_terrain.h"
 
 #include "g2m/layer/field_rules.h"
 
@@ -550,6 +558,58 @@ TEST_CASE("field raster: overlap goes to the deeper field, a tie to the lower sl
         }
         CHECK(n > 3000);
         CHECK(wrong == 0);
+    }
+}
+
+TEST_CASE("field raster: the hop texel never extrapolates across a thin neighbour's midline", "[fields][field_raster]") {
+    // Field A (x up to 299 m) abuts a 4.5 m strip B (299 to 303.5 m); near texel centres lie at 4k + 2 m from the page
+    // origin. A pixel 1-3 m inside A reads the texel at 298 m (A's, exact) and would hop to the one at 302 m: B's, 1.5 m
+    // in from B's FAR edge, its direction pointing back at A. Extrapolated 4-6 m from there it claimed the pixel 6 m inside
+    // B (the Hessen census found the same, up to 11 m on 4 m texels). The pixel is A's, B's distance at it negative.
+    std::vector<rg::FieldGeometry::Source> s;
+    s.push_back(source(50, 2, rect_m(100, 100, 299, 300)));
+    s.push_back(source(51, 1, rect_m(299, 100, 303.5, 300)));
+    const PageRig rig(std::move(s), 0, kE0 + 10, kN0 + 10);
+    const std::size_t ra = rig.row_of(50);
+    double worst = 0.0;
+    int wrong = 0, n = 0;
+    for (double e = 296.05; e < 299.0; e += 0.1) {
+        for (double north = 150.0; north < 250.0; north += 7.3) {
+            const double pe = (kE0 + e) * 1000.0, pn = (kN0 + north) * 1000.0;
+            if (std::abs(rig.raster.exact_distance(ra, pe, pn).sd_mm) < 100.0) continue;
+            ++n;
+            if (rig.winner(kE0 + e, kN0 + north) != 3) ++wrong; // slot 2 + 1
+            const rg::IdSample got = rig.look(kE0 + e, kN0 + north);
+            REQUIRE(got.slot_plus1 == 3);
+            worst = std::max(worst, std::abs(got.sd_m - rig.raster.exact_distance(ra, pe, pn).sd_mm / 1000.0));
+        }
+    }
+    INFO("worst " << worst);
+    CHECK(n > 300);
+    CHECK(wrong == 0);
+    CHECK(worst < 0.05); // A's straight edge: first order is exact up to the byte step
+    // ... and just outside A, inside B, the hop still finds B, held to the mirror of A's distance: exact on a shared edge,
+    // although B's texel lies past B's midline and its own extrapolation says 3.5-4 m.
+    for (double e = 299.2; e < 300.0; e += 0.1) {
+        INFO("e " << e);
+        const rg::IdSample got = rig.look(kE0 + e, kN0 + 200.0);
+        CHECK(got.slot_plus1 == 2);
+        CHECK(got.sd_m == Catch::Approx(e - 299.0).margin(0.05));
+    }
+    // A 1 m strip C (300-301 m) across a 1 m gap from A, no thin bias: a pixel in the gap reads A's texel at 298 m and hops
+    // to the one at 302 m - C's, outside C beyond it, facing back over C - whose extrapolation runs 2.6 m across C. The
+    // clamp holds the claim to the pixel's distance from A's edge.
+    {
+        std::vector<rg::FieldGeometry::Source> g2;
+        g2.push_back(source(60, 2, rect_m(100, 100, 299, 300)));
+        g2.push_back(source(61, 1, rect_m(300, 100, 301, 300)));
+        rg::FieldRasterConfig c = cfg();
+        c.thin_bias_permille = 0;
+        const PageRig gap(std::move(g2), 0, kE0 + 10, kN0 + 10, c);
+        for (double e = 299.15; e < 299.9; e += 0.1) {
+            INFO("gap e " << e);
+            CHECK(gap.look(kE0 + e, kN0 + 200.0).sd_m <= e - 299.0 + 0.05);
+        }
     }
 }
 
@@ -1275,4 +1335,264 @@ TEST_CASE("field census: abutting strips report", "[.][diag][field_census]") {
                 cen.near_level.wrong, cen.near_level.wrong_share(), cen.near_level.measured, cen.near_level.p50, cen.near_level.p99, cen.near_level.max);
     std::printf("RG_F4 abutting strips far:  checked %d wrong %d (%.4f) measured %d p50 %.4f p99 %.4f max %.4f m\n", cen.far_level.checked,
                 cen.far_level.wrong, cen.far_level.wrong_share(), cen.far_level.measured, cen.far_level.p50, cen.far_level.p99, cen.far_level.max);
+}
+
+// ---- real store (hidden): what the edge census misses on the Hessen fields ----------------------------------------
+//
+// The fields layer around the spawn of world_config_rhein_main_hessen_fields.json (RG_G2M_CACHE's baked derived store),
+// slots from a default FieldTableFeed, the census on that geometry, then every outline edge of the level's ring sampled
+// once per texel of length within two texels of the edge, and for the worst samples what the lookup did: whether the
+// hop texel (b) won, and the nearest texel's (a) own extrapolation against the exact distance of its field.
+TEST_CASE("field census: the worst real-store samples", "[.][realdata][diag][field_census]") {
+    std::string err;
+    auto wc = rg::load_world_config(std::string(RG_SOURCE_DIR) + "/data/world/world_config_rhein_main_hessen_fields.json", &err);
+    INFO(err);
+    REQUIRE(wc);
+    auto terrain = rg::WorldTerrain::open(*wc, &err);
+    INFO(err);
+    REQUIRE(terrain);
+    REQUIRE(terrain->has_fields_layer());
+    const double se = 465364.0, sn = 5552485.0; // the spawn, UTM 32
+    const double reach_m = 3300.0;
+    rg::FieldIndex idx;
+    const g2m::geom::BoxMm box{static_cast<std::int64_t>((se - reach_m) * 1000), static_cast<std::int64_t>((sn - reach_m) * 1000),
+                               static_cast<std::int64_t>((se + reach_m) * 1000), static_cast<std::int64_t>((sn + reach_m) * 1000)};
+    for (const auto& k : rg::FieldIndex::keys_for(g2m::geo::UtmZone{32}, box, rg::FieldIndex::neighbour_radius())) {
+        auto t = terrain->field_tile(k, g2m::world::Priority::Render);
+        if (t) idx.put_tile(t);
+    }
+    rg::FieldTableFeed feed(rg::FieldTableConfig{}, default_chain(), looks());
+    feed.update(idx, rg::CivilDate{2027, 6, 20});
+    const auto g = rg::FieldGeometry::build(idx, feed);
+    std::printf("RG_DIAG fields=%zu skipped_no_slot=%zu\n", g->size(), g->skipped_no_slot());
+
+    const auto cen = rg::field_raster_census(cfg(), g, se, sn, 20000, 11);
+    std::printf("RG_DIAG census near checked %d wrong %d measured %d p50 %.3f p99 %.3f max %.3f | far checked %d wrong %d p99 %.3f max %.3f\n",
+                cen.near_level.checked, cen.near_level.wrong, cen.near_level.measured, cen.near_level.p50, cen.near_level.p99, cen.near_level.max,
+                cen.far_level.checked, cen.far_level.wrong, cen.far_level.p99, cen.far_level.max);
+    for (const double corner : {1.5, 6.0}) {
+        const auto c = rg::field_raster_census(cfg(), g, se, sn, 20000, 11, corner);
+        std::printf("RG_DIAG census corner %.1f texels: near p99 %.3f long edges n %d p99 %.3f wrong %d/%d | far p99 %.3f long edges n %d p99 %.3f wrong %d/%d | agree %d/%d\n",
+                    corner, c.near_level.p99, c.near_level.measured_long, c.near_level.p99_long, c.near_level.wrong, c.near_level.checked, c.far_level.p99,
+                    c.far_level.measured_long, c.far_level.p99_long, c.far_level.wrong, c.far_level.checked, c.agree_same, c.agree_checked);
+    }
+
+    const rg::FieldRaster raster(g);
+    rg::FieldRaster::Scratch scratch;
+    std::map<rg::FieldPageKey, std::vector<std::uint8_t>> pages;
+    const auto fdiv = [](std::int64_t a, std::int64_t b) { return a / b - (((a % b != 0) && ((a < 0) != (b < 0))) ? 1 : 0); };
+    const auto texel = [&](int level, std::int64_t tx, std::int64_t ty) {
+        const std::int64_t n = cfg().id_texels;
+        const rg::FieldPageKey key{level, static_cast<std::int32_t>(fdiv(tx, n)), static_cast<std::int32_t>(fdiv(ty, n))};
+        auto it = pages.find(key);
+        if (it == pages.end()) {
+            std::vector<std::uint8_t> bytes;
+            raster.rasterise(cfg(), key, bytes, scratch);
+            it = pages.emplace(key, std::move(bytes)).first;
+        }
+        const std::size_t k = (static_cast<std::size_t>(ty - static_cast<std::int64_t>(key.py) * n) * static_cast<std::size_t>(n) +
+                               static_cast<std::size_t>(tx - static_cast<std::int64_t>(key.px) * n)) * 4;
+        return std::array<std::uint8_t, 4>{it->second[k], it->second[k + 1], it->second[k + 2], it->second[k + 3]};
+    };
+    const auto row_of_slot = [&](std::uint32_t slot_plus1, double e_mm, double n_mm, std::vector<std::uint32_t>& rows) -> long {
+        const auto e = static_cast<std::int64_t>(e_mm), n = static_cast<std::int64_t>(n_mm);
+        raster.candidates({e, n, e, n}, 20000, rows);
+        for (std::uint32_t r : rows)
+            if (static_cast<std::uint32_t>(g->field(r).slot) + 1u == slot_plus1) return static_cast<long>(r);
+        return -1;
+    };
+
+    for (int level = 0; level < 2; ++level) {
+        const double ts = static_cast<double>(cfg().levels[static_cast<std::size_t>(level)].texel_mm);
+        const double tm = ts / 1000.0;
+        const double r_lo = level == 0 ? 0.0 : static_cast<double>(cfg().levels[0].reach_m);
+        const double r_hi = level == 0 ? static_cast<double>(cfg().levels[0].reach_m) : cfg().fade_m[0];
+        const rg::IdTexelFetch fetch = [&](std::int64_t tx, std::int64_t ty) { return texel(level, tx, ty); };
+        struct Bad {
+            double err, px, py;
+            std::uint32_t got;
+            bool hop;
+            double sd_got, sd_exact, a_err, a_sd_exact, b_dist, width;
+            int inside;
+            double turn;
+        };
+        std::vector<Bad> bad;
+        std::vector<std::uint32_t> rows, rows2;
+        std::uint64_t s = 0x9E3779B97F4A7C15ull * static_cast<std::uint64_t>(level + 7);
+        const auto rnd = [&] {
+            s = s * 6364136223846793005ull + 1442695040888963407ull;
+            return static_cast<double>((s >> 11) & ((1ull << 53) - 1)) / static_cast<double>(1ull << 53);
+        };
+        for (std::size_t row = 0; row < g->size(); ++row) {
+            const rg::GeomField& f = g->field(row);
+            const g2m::geom::PointMm* base = g->points().data() + f.first_point;
+            const std::uint32_t n = g->ring_sizes()[f.first_ring];
+            for (std::uint32_t i = 0; i < n; ++i) {
+                const auto& a = base[i];
+                const auto& b = base[i + 1 == n ? 0 : i + 1];
+                const double ax = a.x / 1000.0, ay = a.y / 1000.0, bx = b.x / 1000.0, by = b.y / 1000.0, len = std::hypot(bx - ax, by - ay);
+                if (len <= 0.0) continue;
+                const double mid = std::hypot((ax + bx) * 0.5 - se, (ay + by) * 0.5 - sn);
+                if (mid < r_lo || mid >= r_hi) continue;
+                const int count = std::max(1, static_cast<int>(len / tm));
+                for (int c = 0; c < count; ++c) {
+                    const double t = rnd(), d = (rnd() * 2.0 - 1.0) * 2.0 * tm;
+                    const double px = ax + (bx - ax) * t + (-(by - ay) / len) * d, py = ay + (by - ay) * t + ((bx - ax) / len) * d;
+                    const rg::IdSample got = rg::field_lookup_reference(cfg(), level, fetch, px * 1000.0, py * 1000.0);
+                    if (got.slot_plus1 == 0) continue;
+                    const long gr = row_of_slot(got.slot_plus1, px * 1000.0, py * 1000.0, rows);
+                    if (gr < 0) continue;
+                    const double sd_exact = raster.exact_distance(static_cast<std::size_t>(gr), px * 1000.0, py * 1000.0).sd_mm / 1000.0;
+                    if (std::abs(sd_exact) >= tm || std::abs(sd_exact) < 0.1) continue;
+                    // the lookup, step by step: the nearest texel a and its own extrapolation
+                    const auto tx = static_cast<std::int64_t>(std::floor(px * 1000.0 / ts)), ty = static_cast<std::int64_t>(std::floor(py * 1000.0 / ts));
+                    const auto ab = texel(level, tx, ty);
+                    const rg::IdTexel ta = rg::decode_id_texel(cfg(), level, ab.data());
+                    const double cx = (static_cast<double>(tx) + 0.5) * tm, cy = (static_cast<double>(ty) + 0.5) * tm;
+                    const double sd_a = ta.sd_m + ta.nx * (px - cx) + ta.ny * (py - cy);
+                    const long ar = row_of_slot(ta.slot_plus1, px * 1000.0, py * 1000.0, rows2);
+                    const double a_sd_exact = ar >= 0 ? raster.exact_distance(static_cast<std::size_t>(ar), px * 1000.0, py * 1000.0).sd_mm / 1000.0 : 0.0;
+                    const bool hop = got.slot_plus1 != ta.slot_plus1 || std::abs(got.sd_m - sd_a) > 1e-9;
+                    double b_dist = 0.0;
+                    if (hop) {
+                        const double hx = px - ta.nx * tm, hy = py - ta.ny * tm;
+                        const double bcx = (std::floor(hx / tm) + 0.5) * tm, bcy = (std::floor(hy / tm) + 0.5) * tm;
+                        b_dist = std::hypot(px - bcx, py - bcy);
+                    }
+                    const auto dp = raster.exact_distance(static_cast<std::size_t>(gr), px * 1000.0, py * 1000.0);
+                    const auto dc = raster.exact_distance(static_cast<std::size_t>(gr), cx * 1000.0, cy * 1000.0);
+                    const double turn = dp.nx * dc.nx + dp.ny * dc.ny;
+                    int inside = 0;
+                    const auto pe = static_cast<std::int64_t>(px * 1000), pn = static_cast<std::int64_t>(py * 1000);
+                    raster.candidates({pe, pn, pe, pn}, 0, rows2);
+                    for (std::uint32_t r : rows2)
+                        if (raster.exact_distance(r, px * 1000.0, py * 1000.0).sd_mm > 0.0) ++inside;
+                    bad.push_back({std::abs(got.sd_m - sd_exact), px, py, got.slot_plus1, hop, got.sd_m, sd_exact, sd_a - a_sd_exact, a_sd_exact, b_dist,
+                                   static_cast<double>(g->field(static_cast<std::size_t>(gr)).width_mm) / 1000.0, inside, turn});
+                }
+            }
+        }
+        // Lookup variants over the same sample set: 0 the farm's (below one texel, no limits), 1 as shipped (hop clamped to
+        // -s_a and never to a's own field), 2 = 1 plus opposed normals, 3 = 1 plus opposed normals where b lies inside its
+        // own field.
+        {
+            const auto variant = [&](int v, double px, double py) {
+                const auto at = [&](double e, double n, rg::IdTexel& t, double& cx, double& cy) {
+                    const auto tx = static_cast<std::int64_t>(std::floor(e / tm)), ty = static_cast<std::int64_t>(std::floor(n / tm));
+                    const auto b4 = texel(level, tx, ty);
+                    t = rg::decode_id_texel(cfg(), level, b4.data());
+                    cx = (static_cast<double>(tx) + 0.5) * tm;
+                    cy = (static_cast<double>(ty) + 0.5) * tm;
+                };
+                rg::IdSample best;
+                rg::IdTexel a, b;
+                double cx = 0, cy = 0, bx = 0, by = 0;
+                at(px, py, a, cx, cy);
+                if (a.slot_plus1 == 0) return best;
+                const double sa = a.sd_m + a.nx * (px - cx) + a.ny * (py - cy);
+                best = {a.slot_plus1, sa};
+                if (sa >= tm) return best;
+                at(px - a.nx * tm, py - a.ny * tm, b, bx, by);
+                if (b.slot_plus1 == 0) return best;
+                double sb = b.sd_m + b.nx * (px - bx) + b.ny * (py - by);
+                if (v >= 1) {
+                    if (b.slot_plus1 == a.slot_plus1) return best;
+                    sb = std::min(sb, -sa);
+                }
+                if ((v == 2 || (v == 3 && b.sd_m > 0.0)) && a.nx * b.nx + a.ny * b.ny >= 0.0) return best;
+                if (sb > best.sd_m) best = {b.slot_plus1, sb};
+                return best;
+            };
+            const std::int64_t range_mm = static_cast<std::int64_t>(cfg().sd_range_texels) * cfg().levels[static_cast<std::size_t>(level)].texel_mm;
+            std::uint64_t s2 = 0x51ED27F1ull * static_cast<std::uint64_t>(level + 3);
+            const auto rnd2 = [&] {
+                s2 = s2 * 6364136223846793005ull + 1442695040888963407ull;
+                return static_cast<double>((s2 >> 11) & ((1ull << 53) - 1)) / static_cast<double>(1ull << 53);
+            };
+            int checked = 0, wrong[4] = {0, 0, 0, 0};
+            std::vector<double> errs[4];
+            for (std::size_t row = 0; row < g->size(); ++row) {
+                const rg::GeomField& f = g->field(row);
+                const g2m::geom::PointMm* base = g->points().data() + f.first_point;
+                const std::uint32_t n = g->ring_sizes()[f.first_ring];
+                for (std::uint32_t i = 0; i < n; ++i) {
+                    const auto& a = base[i];
+                    const auto& b = base[i + 1 == n ? 0 : i + 1];
+                    const double ax = a.x / 1000.0, ay = a.y / 1000.0, bx = b.x / 1000.0, by = b.y / 1000.0, len = std::hypot(bx - ax, by - ay);
+                    if (len <= 0.0) continue;
+                    const double mid = std::hypot((ax + bx) * 0.5 - se, (ay + by) * 0.5 - sn);
+                    if (mid < r_lo || mid >= r_hi) continue;
+                    const int count = std::max(1, static_cast<int>(len / tm));
+                    for (int c = 0; c < count; ++c) {
+                        const double t = rnd2(), d = (rnd2() * 2.0 - 1.0) * 2.0 * tm;
+                        const double px = ax + (bx - ax) * t + (-(by - ay) / len) * d, py = ay + (by - ay) * t + ((bx - ax) / len) * d;
+                        const auto pe = static_cast<std::int64_t>(px * 1000), pn = static_cast<std::int64_t>(py * 1000);
+                        raster.candidates({pe, pn, pe, pn}, range_mm, rows);
+                        std::uint32_t owner = 0;
+                        double best_depth = 0.0, min_abs = 1e18;
+                        for (std::uint32_t r : rows) {
+                            const double sd = raster.exact_distance(r, px * 1000.0, py * 1000.0).sd_mm;
+                            min_abs = std::min(min_abs, std::abs(sd));
+                            const double depth = std::min(sd, static_cast<double>(range_mm));
+                            if (sd > 0.0 && depth > best_depth) {
+                                best_depth = depth;
+                                owner = static_cast<std::uint32_t>(g->field(r).slot) + 1u;
+                            }
+                        }
+                        if (min_abs < 100.0) continue;
+                        ++checked;
+                        for (int v = 0; v < 4; ++v) {
+                            const rg::IdSample got = variant(v, px, py);
+                            const std::uint32_t drawn = got.slot_plus1 != 0 && got.sd_m > 0.0 ? got.slot_plus1 : 0u;
+                            if (drawn != owner) ++wrong[v];
+                            if (got.slot_plus1 == 0) continue;
+                            for (std::uint32_t r : rows) {
+                                if (static_cast<std::uint32_t>(g->field(r).slot) + 1u != got.slot_plus1) continue;
+                                const double sd = raster.exact_distance(r, px * 1000.0, py * 1000.0).sd_mm / 1000.0;
+                                if (std::abs(sd) < tm) errs[v].push_back(std::abs(got.sd_m - sd));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            for (int v = 0; v < 4; ++v) {
+                std::vector<double>& e = errs[v];
+                std::sort(e.begin(), e.end());
+                const auto q = [&](double p) { return e.empty() ? 0.0 : e[std::min(e.size() - 1, static_cast<std::size_t>(p * static_cast<double>(e.size())))]; };
+                std::printf("RG_DIAG level %d variant %d checked %d wrong %d (%.4f) measured %zu p50 %.3f p90 %.3f p99 %.3f max %.3f\n", level, v, checked, wrong[v],
+                            checked ? static_cast<double>(wrong[v]) / checked : 0.0, e.size(), q(0.5), q(0.9), q(0.99), e.empty() ? 0.0 : e.back());
+            }
+        }
+        std::sort(bad.begin(), bad.end(), [](const Bad& x, const Bad& y) { return x.err > y.err; });
+        std::vector<double> e_all, e_nohop, e_hop, e_overlap, e_wide, e_thin; int big = 0, big_turned = 0, big_hop = 0;
+        for (const Bad& b : bad) {
+            e_all.push_back(b.err);
+            (b.hop ? e_hop : e_nohop).push_back(b.err);
+            if (b.inside > 1) e_overlap.push_back(b.err);
+            (b.width >= 4.0 * tm ? e_wide : e_thin).push_back(b.err);
+            if (b.err > 0.5) {
+                ++big;
+                if (b.turn < 0.87) ++big_turned;
+                if (b.hop) ++big_hop;
+            }
+        }
+        const auto pct = [](std::vector<double> v, double p) {
+            if (v.empty()) return 0.0;
+            std::sort(v.begin(), v.end());
+            return v[std::min(v.size() - 1, static_cast<std::size_t>(p * static_cast<double>(v.size())))];
+        };
+        const auto mx = [](const std::vector<double>& v) { return v.empty() ? 0.0 : *std::max_element(v.begin(), v.end()); };
+        std::printf("RG_DIAG level %d measured %zu | all p50 %.3f p99 %.3f max %.3f | no hop n %zu p99 %.3f max %.3f | hop n %zu p99 %.3f max %.3f | "
+                    "in 2+ fields n %zu p99 %.3f max %.3f\n",
+                    level, e_all.size(), pct(e_all, 0.5), pct(e_all, 0.99), mx(e_all), e_nohop.size(), pct(e_nohop, 0.99), mx(e_nohop), e_hop.size(),
+                    pct(e_hop, 0.99), mx(e_hop), e_overlap.size(), pct(e_overlap, 0.99), mx(e_overlap));
+        std::printf("RG_DIAG level %d field width >= 4 texels n %zu p50 %.3f p99 %.3f max %.3f | narrower n %zu p50 %.3f p99 %.3f max %.3f\n", level, e_wide.size(), pct(e_wide, 0.5), pct(e_wide, 0.99), mx(e_wide), e_thin.size(), pct(e_thin, 0.5), pct(e_thin, 0.99), mx(e_thin));
+        std::printf("RG_DIAG level %d errors above 0.5 m: %d, of them the nearest outline piece differs between pixel and texel centre (normals > 30 deg apart) %d, hop %d\n", level, big, big_turned, big_hop);
+        for (std::size_t i = 0; i < std::min<std::size_t>(15, bad.size()); ++i) {
+            const Bad& b = bad[i];
+            std::printf("RG_DIAG   err %.2f at %.1f %.1f slot %u hop %d got %.2f exact %.2f | a extrap-exact %.2f (a exact %.2f) | b dist %.2f | width %.1f inside %d\n",
+                        b.err, b.px, b.py, b.got, b.hop ? 1 : 0, b.sd_got, b.sd_exact, b.a_err, b.a_sd_exact, b.b_dist, b.width, b.inside);
+        }
+    }
 }

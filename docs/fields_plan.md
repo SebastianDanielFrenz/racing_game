@@ -284,26 +284,47 @@ second commit; measured on the real world, Rhein-Main fields config, release bui
   That is +0.04-0.08 ms at 1080p and +0.12-0.24 ms at 2160p: at or under the FR's +0.10-0.21 ms. "Off" is the
   colour tier, so the delta is what `low` adds.
 - **Census on the real store** (`RgTerrainView.get_field_raster_census`, 20,000 points per level, four sites 1.5-2 km
-  apart, the same function as the unit test):
+  apart, the same function as the unit test). First run, with the farm's lookup:
 
   | | near p50 | near p99 | near max | near wrong | far p99 | far max | far wrong | agree |
   |---|---|---|---|---|---|---|---|---|
   | range over 4 sites | 0.016-0.017 m | 1.40-2.09 m | 9.8-11.7 m | 0.37-0.49 % | 11.6-37.8 m | 40.6-48.8 m | 0.5-4.8 % | 0.9995-1.0 |
 
-  The census **does not meet the farm's bounds** (p99 0.09 m near, 0.22 m far) on the real polygons, though it does on
-  the synthetic scene (near p99 0.040, far 0.134) and on a hidden scene of 26 abutting strips (near p99 0.034, max
-  2.8 m). Beside long edges only (>= 8 texels, corners of the own field excluded to 6 texels) the near p99 is
-  still 0.86-1.67 m. The shot at 2560 x 1440 shows the edge is clean at 3 m and wavy by about a metre
-  at 28 m up, much better than the 1 m staircase of the colour tier, but not exact. Cause not established; the
-  working guess is second-order error of the first-order lookup (about d^2 / 2r) at curved outlines of radius under
-  ~10 m and at neighbouring fields' rounded corners, which the census does not exclude. It is the first thing to
-  look at if the owner sees wobble: the next step would be a second-order term or a denser direction byte.
-  Near/far agreement in the open is 0.9995-1.0.
+  The large errors were all the **hop**: the farm reads a second texel one texel outward whenever the pixel is
+  within one texel of the edge, and takes its extrapolated distance if larger. That texel's centre is up to 1.7
+  texels from the pixel; beside a thin neighbouring field it extrapolates across the neighbour's midline and claims
+  the pixel 10-49 m deep. The nearest texel's own extrapolation was right to about 0.05 m in every worst sample.
+  **Deviation: the hop is bounded.** It runs only when the nearest texel says the pixel is outside its field, only
+  to a different field, and its distance is capped at minus the nearest field's distance (for disjoint fields
+  `sd_B(p) <= -sd_A(p)` holds exactly). An overlap inside the first texel of a field no longer goes to the
+  neighbour: overlapping outlines are a data fault. Variants on the real store (worst samples within one texel of an
+  edge; `[.][realdata][diag][field_census]`):
+
+  | lookup | near wrong | near p99 / max | far wrong | far p99 / max |
+  |---|---|---|---|---|
+  | farm (unbounded hop) | 392 | 3.19 / 11.8 m | 900 | 29.9 / 47.6 m |
+  | **shipped: outside only, other field, capped** | 330 | 2.0 / 4.8 m | 510 | 9.8 / 28 m |
+  | + only across opposed normals | 281 | 1.76 / 4.48 m | 519 | 9.4 / 18.4 m |
+  | no hop at all | 360 | 1.68 / 4.48 m | 674 | 9.3 / 18.4 m |
+
+  The opposed-normal check was dropped: it refuses a legitimate thin strip abutting a field (the thin-strip bias
+  test falls to 0.755) and gains little. The census at the spawn with the shipped lookup: near p99 1.23 m, max 4.7 m,
+  33 wrong of 10,315; far p99 10.8 m, max 20 m, 59 wrong of 6,500; near/far agreement 12,553 of 12,554. Beside long
+  edges with own corners excluded to 6 texels: near p99 1.10 m, far 5.16 m.
+  The residual is resolution, not the lookup: of the near errors above 0.5 m, 1,114 of 1,415 have a different
+  nearest outline piece at the pixel than at its texel centre (a texel holds one distance, so a corner or a
+  neighbour's edge inside it cannot be represented) and only 211 involve the hop; field width does not explain it
+  (wide fields alone still p99 1.79 m near). The real outlines meet the farm's bounds (p99 0.09 m near, 0.22 m far)
+  only on synthetic scenes (near p99 0.04, far 0.16). A second-order term would not help with that; a finer near
+  texel would, at four times the raster cost and VRAM.
 - **Shots** (`field_f4_measure.gd shots`, 21 June 2026 13:30, tier `low` against `colour`, same four views: high,
   low, `edge_near`, `edge_far`; the edge is the longest outline edge within 2 km of the start, 427 m):
-  - `out/field_shots/f4_2560x1440/` and `out/field_shots/f4_1280x720/`
+  - `out/field_shots/f4_1280x720/` and `out/field_shots/f4_1924x1061/` (after the bounded hop; the only display attached
+    then was 1920 x 1080, and Godot clamps the window to it), `out/field_shots/f4_2560x1440/` (2560 x 1421, before it).
+  - The edge is clean at 3 m. At 28 m up it wobbles by about a metre where two fields meet a grass strip: the
+    resolution residual above, still much finer than the 1 m staircase of the colour tier.
 - **Tests.** `[field_raster][fields]` adds the census case (synthetic scene, recorded sabotage R16), the drive cases
-  (R17), `field_long_edges` (R18) and the settings case.
+  (R17), `field_long_edges` (R18), the settings case, and the bounded hop (a thin neighbour, R19-R21).
 - **Not done.** The medium and high tiers (lid, tufts, normals, art) are F5; the Frame stays on `colour`.
   The low tier needs graphics.surface_detail on (the shader's natural branch is where it is called).
 
