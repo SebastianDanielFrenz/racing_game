@@ -42,6 +42,7 @@
 #pragma once
 #include <tuple>
 
+#include "rg/field_streamer.h"
 #include "rg/lod_settings.h"
 #include "rg/synthetic_terrain.h"
 #include "rg/terrain_render.h"
@@ -65,6 +66,8 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace rg_godot {
@@ -272,6 +275,24 @@ public:
     // COLOR.rgb` is what makes them show up.
     void set_material(const godot::RID& material_rid);
 
+    // ---- Field colours (fields plan F3, docs/fields_plan.md 2.3) ----
+    // Starts an rg::FieldStreamer over this view's WorldTerrain: the field polygons around the focus (fed by
+    // update_focus / update_focus_moving), their colours for the day set by set_field_date, published to the terrain's
+    // FieldColourBoard. Chunks built afterwards carry the colours (the chunk colour hook); _process's recolour pass
+    // pushes a new board version into the chunks already on the GPU within the frame budget. crops_path / looks_path:
+    // absolute paths of data/world/crops.json and crop_looks.json. False (get_last_error) without a terrain, when the
+    // release has no fields layer or a file does not load. Again after a success turns the layer back on.
+    bool enable_fields(const godot::String& crops_path, const godot::String& looks_path);
+    // Off: the streamer drops its tiles and clears the board; the recolour pass puts the terrain colours back.
+    void disable_fields();
+    [[nodiscard]] bool get_fields_enabled() const { return fields_on_; }
+    // The game day the colours are for (rg::TimeController::local_date; GDScript reads RgSky's date_text).
+    void set_field_date(std::int64_t year, std::int64_t month, std::int64_t day);
+    // {enabled, tiles_wanted, tiles_resident, tiles_failed, fields, coloured, overflow, fetches, publishes,
+    //  board_version, swept_version, sweeping, chunks_checked, chunks_recoloured, full_uploads, attribute_update,
+    //  recolour_ms_last, last_step_ms}
+    [[nodiscard]] godot::Dictionary get_field_stats() const;
+
     void _process(double delta) override;
 
 protected:
@@ -298,6 +319,11 @@ private:
     void remove_chunk_at(std::size_t index);
     // `prepacked`: the chunk's surface arrays from the pack worker (moved from); null = pack here (decks, swaps).
     void upload_one_chunk(const rg::RenderChunk& chunk, godot::Array* prepacked = nullptr);
+    // Field colours (see enable_fields): one frame of the recolour sweep, and one chunk's recolour.
+    void field_recolour_tick(std::chrono::steady_clock::time_point frame_start);
+    void recolour_chunk_at(std::size_t index);
+    void stop_fields();
+    void feed_field_focus();
     // Off-main-thread surface packing (C9): every chunk appended to chunks_ is packed by pack_job_; finished surfaces
     // move to surfaces_ (for chunks_[next_upload_index_ ...], in order). See the .cpp.
     void drain_packed();
@@ -395,6 +421,35 @@ private:
     double upload_pack_ms_total_ = 0.0;
     double upload_surface_ms_total_ = 0.0;
     double upload_instance_ms_total_ = 0.0;
+
+    // Field colours (enable_fields). The streamer is stopped before terrain_ goes (teardown_terrain, destructor).
+    std::unique_ptr<rg::FieldStreamer> field_streamer_;
+    bool fields_on_ = false;
+    std::optional<std::pair<double, double>> field_focus_; // last update_focus, session metres
+    std::optional<rg::CivilDate> field_day_;              // last set_field_date
+    // Uploaded chunk key -> the board version its GPU colours were checked against. A chunk without an entry (new,
+    // replaced) is checked by the next sweep; a sweep starts when the board version or the uploaded set changed.
+    std::map<g2m::mesh::ChunkKey, std::uint64_t> field_stamp_;
+    std::uint64_t field_set_serial_ = 0; // bumps when an uploaded chunk is added, replaced or removed
+    std::uint64_t field_swept_serial_ = 0;
+    std::uint64_t field_swept_version_ = 0;
+    bool field_sweeping_ = false;
+    std::size_t field_cursor_ = 0;
+    g2m::world::ChunkColourFn field_hook_;   // the terrain's colour hook, taken at a sweep's start
+    std::vector<std::uint32_t> field_before_; // scratch: a chunk's colours before the hook re-ran
+    int field_attribute_update_ = -1;         // -1 unchecked, 1 RGBA8 colour-only attribute buffer, 0 full re-upload
+    std::int64_t field_chunks_checked_ = 0;
+    std::int64_t field_chunks_recoloured_ = 0;
+    std::int64_t field_full_uploads_ = 0;
+    double field_recolour_ms_last_ = 0.0;
+    // Worst single chunk since the last sweep started: hook (CPU colours) and upload (GPU bytes) apart, and its size.
+    double field_hook_ms_max_ = 0.0;
+    double field_upload_ms_max_ = 0.0;
+    std::int64_t field_hook_max_vertices_ = 0;
+    double field_hook_ms_sum_ = 0.0;
+    double field_upload_ms_sum_ = 0.0;
+    std::int64_t field_hook_count_ = 0;
+    std::int64_t field_upload_count_ = 0;
 };
 
 } // namespace rg_godot

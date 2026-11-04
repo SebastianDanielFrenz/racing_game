@@ -150,6 +150,10 @@ public:
     // is an empty tile; null when the release has no fields layer or the fetch failed. Feed it to an rg::FieldIndex.
     std::shared_ptr<const g2m::FieldTile> field_tile(const g2m::TileKey& key,
                                                      g2m::world::Priority priority = g2m::world::Priority::Prefetch);
+    // The field colours the terrain's colour hook paints (fields plan F3, rg/field_colours.h): non-null exactly when the
+    // release has the fields layer. An rg::FieldStreamer publishes to it; view_source()'s hook reads it on the build
+    // threads, so a chunk built after a publish already carries the new colours.
+    [[nodiscard]] std::shared_ptr<FieldColourBoard> field_colour_board() const { return field_colours_; }
     // The look and collision numbers (data/world/rail.json). Null config = no rail collision decks.
     void set_rail_config(std::shared_ptr<const RailConfig> config);
     [[nodiscard]] std::shared_ptr<const RailConfig> rail_config() const;
@@ -371,6 +375,7 @@ private:
     bool has_road_layer_ = false; // set once, at open(), from the manifest
     bool rail_served_ = false;    // set once, at open(), from world_config "rail"
     bool fields_served_ = false;  // set once, at open(), from world_config "fields"
+    std::shared_ptr<FieldColourBoard> field_colours_; // with fields_served_
     mutable std::mutex rail_mutex_;
     std::shared_ptr<const RailConfig> rail_config_;
     std::shared_ptr<const RoadTiersConfig> road_tiers_; // null = no tiers

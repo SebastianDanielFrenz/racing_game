@@ -511,6 +511,11 @@ func _add_sun_and_sky() -> void:
 	_sky.name = "Sky"
 	add_child(_sky)
 	_sky.setup(ProjectSettings.globalize_path("res://../data/world/sky.json").simplify_path(), _world_config_path())
+	# RG_SKY_DATE=YYYY-MM-DD: start on that date instead of sky.json's (season screenshots; a server clock ignores it).
+	var sky_date := OS.get_environment("RG_SKY_DATE").split("-")
+	if sky_date.size() == 3 and _sky.sky != null:
+		_sky.sky.set_date(int(sky_date[0]), int(sky_date[1]), int(sky_date[2]))
+		_sky.apply_now()
 	# V8: the next world load installs this sky's clock, weather and climate as the physics environment.
 	if _sky.sky != null and _simulation != null and _simulation.has_method("set_weather_source"):
 		_simulation.set_weather_source(_sky.sky)
@@ -1177,6 +1182,9 @@ func _attach_world_view() -> void:
 		_world_view.set_render_origin(_simulation.get_render_origin_session())
 		SurfaceMaterials.set_render_origin(_simulation.get_render_origin_session())
 		var start_pos := chassis_session_position()
+		# Field colours before the first build, so its chunks can already carry them.
+		_world_view.update_focus(start_pos.x, start_pos.y)
+		_apply_field_detail()
 		# The first chunk build derives every coarse LOD tile (minutes on a cold store): on a worker, as its own
 		# loading stage with a chunk counter, so this thread keeps drawing the loading screen.
 		if not _world_view.begin_preview(start_pos.x, start_pos.y):
@@ -1725,6 +1733,7 @@ func _process(delta: float) -> void:
 func _process_body(delta: float) -> void:
 	# Main-thread frame hitches, to line up with RG_TICK_SPIKE (sim thread).
 	_frame_diag(delta)
+	_sync_field_date()
 	if _terrain_view != null and not _terrain_preview_reported and bool(_terrain_view.is_fully_uploaded()):
 		_terrain_preview_reported = true
 		print("terrain preview loaded: chunks=%d vertices=%d upload_ms=%.2f" % [
@@ -2406,6 +2415,36 @@ func _apply_graphics_quality() -> void:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = clampf(scale, 0.5, 1.0)
 
+# Fields plan F3 (docs/fields_plan.md 2.3): the field colour tier on the real-world terrain (RgTerrainView.enable_fields),
+# by the graphics.field_detail setting. Only a release with the fields layer has one (world_config "fields": true); any
+# other world says so once and stays plain. The day follows the sky clock (_sync_field_date).
+var _field_note_printed := false
+var _field_date_sent := ""
+
+func _apply_field_detail() -> void:
+	if _world_view == null:
+		return
+	if str(_shell.get_setting("graphics.field_detail")) == "off":
+		_world_view.disable_fields()
+		return
+	_field_date_sent = ""
+	_sync_field_date()
+	if not _world_view.enable_fields(_rg_data_path("world/crops.json"), _rg_data_path("world/crop_looks.json")):
+		if not _field_note_printed:
+			_field_note_printed = true
+			print("RG_FIELDS off: %s" % _world_view.get_last_error())
+		return
+	print("RG_FIELDS on: colour tier")
+
+func _sync_field_date() -> void:
+	if _world_view == null or _sky == null or _sky.date_text == "" or _sky.date_text == _field_date_sent:
+		return
+	var parts: PackedStringArray = _sky.date_text.split("-")
+	if parts.size() != 3:
+		return
+	_field_date_sent = _sky.date_text
+	_world_view.set_field_date(int(parts[0]), int(parts[1]), int(parts[2]))
+
 # One setting's effect, read back from RgShell (the value there is already
 # validated and clamped by rg::Settings). Called at start-up for every setting
 # and whenever the settings screen changes one.
@@ -2443,6 +2482,9 @@ func _apply_setting(key: String) -> void:
 			SurfaceMaterials.set_detail("off" if OS.get_environment("RG_TERRAIN_TINT") != "" else str(value))
 		"graphics.shadow_quality", "graphics.render_scale":
 			_apply_graphics_quality()
+		"graphics.field_detail":
+			if _view_build_started:
+				_apply_field_detail()
 		"graphics.car_lod":
 			preload("res://scripts/car_lods.gd").tier = str(value) # used at the next car load (car_lods.gd)
 		"graphics.rain_density":

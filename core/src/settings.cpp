@@ -99,6 +99,12 @@ std::vector<SettingDef> build_schema() {
                             "Ground and road textures. off = plain colours (cheapest), low = colour textures, high = "
                             "colour and relief (normal) textures, wet-road reflections.",
                             "high", {"off", "low", "high"}));
+    // fields plan F3: the colour tier (docs/fields_plan.md 2.3); F4/F5 add the texture tiers.
+    s.push_back(make_choice("graphics", "field_detail", "Field colours",
+                            "Fields (farmland, meadows, orchards, vineyards) in the colour of their crop for the day of "
+                            "the year. off = the plain ground colour. colour = every field in its crop colour. Only in "
+                            "a world release with the fields layer.",
+                            "colour", {"off", "colour"}));
     // perf (2026-10-15): both default to the look before they existed.
     s.push_back(make_choice("graphics", "shadow_quality", "Sun shadows",
                             "high = four shadow cascades to 300 m, terrain casts (the full look). medium = two "

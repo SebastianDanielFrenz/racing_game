@@ -109,6 +109,8 @@ std::int32_t FieldTableFeed::slot_of(std::uint64_t id) const {
     return it == slots_.end() ? -1 : it->second;
 }
 
+bool FieldTableFeed::held(std::uint64_t id) const { return slot_of(id) >= 0 && !unheld_.contains(id); }
+
 FieldRow FieldTableFeed::row(std::int32_t slot) const {
     FieldRow b{};
     if (slot < 0 || slot >= config_.max_fields()) return b;

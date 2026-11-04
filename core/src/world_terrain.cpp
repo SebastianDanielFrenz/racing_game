@@ -167,6 +167,7 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
     // Opt-in: g2m.fields.geom (fields plan F1). Needs only src.osm; the release id changes with it.
     service_cfg.layers.fields = config.fields_served;
     wt->fields_served_ = config.fields_served;
+    if (wt->fields_served_) wt->field_colours_ = std::make_shared<FieldColourBoard>();
     if (config.rail_served) {
         std::string rail_err;
         auto rail_config = load_rail_config(config.rail_config_path, &rail_err);
@@ -773,7 +774,7 @@ TerrainViewSource WorldTerrain::view_source() {
     } else {
         source.class_lookup = g2m::world::ClassLookup{&world_terrain_road_class_lookup, this, source.road_lod.get()};
     }
-    source.colour = chunk_colour_hook(road_surfaces_);
+    source.colour = chunk_colour_hook(road_surfaces_, field_colours_);
     source.carve_state = &world_terrain_carve_state;
     return source;
 }

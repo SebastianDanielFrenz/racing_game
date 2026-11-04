@@ -27,6 +27,8 @@ public:
     void advance(double real_dt_s);
     void set_local_time_h(double hours);
     void set_rate(double rate);
+    // Jumps the clock to this local date (the time of day stays). Ignored while a server drives the clock.
+    void set_date(std::int64_t year, std::int64_t month, std::int64_t day);
     // {clock_text, date_text, local_time_h, rate, sun_direction (Godot, towards
     // the sun), sun_elevation_deg, sun_energy, sun_color, moon_direction,
     // moon_elevation_deg, moon_illuminated, moon_energy, moon_color,

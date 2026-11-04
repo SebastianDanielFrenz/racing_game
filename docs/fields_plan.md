@@ -1,6 +1,8 @@
 # Fields in both games: polygons, rendering and the look seam (plan, 2026-11-04)
 
-Status: **plan only, nothing built.** It waits for the planner's and the owner's approval.
+Status: approved 2026-11-04; F1-F3 built (sections 1.3, 3.3, 2.3 "As built"). The owner answered the six questions
+on 2026-11-04 (section 5); the weather trend (2.5), the billboard tier (2.6) and the multi-crop rule (3.1, 3.4) come
+from those answers.
 
 Owner, 2026-11-04: "In the latest release, fields are just grass. Where fields are is knowledge required for both
 games." Owner rule: everything racing_game does carries over to the farm fork by regular full merges. So field
@@ -98,9 +100,18 @@ Nothing for F1-F5. Worth having later, none of it blocking:
     owner's included - the same kind of decision as owner question 5. F1 ships the client ring, which the near
     raster needs anyway for the whole-tile case. Planner, after F1: the fix lives on its own geo2map branch,
     unmerged, and F2 does not bump the pin.
+  - **Built (during F2).** geo2map branch `claude/fields-g4-ring`, e863078 (from main 3a0e69d, unmerged). The
+    derive's `inputs_for` names the 3 × 3 ring of `g2m.src.osm` tiles; a block only a neighbour holds is built when
+    its bounding box overlaps the target tile, and its declines stay with the tiles its outline reaches. Config hash
+    gains `candidates=ring1`. Release CI all pass; the g3f golden set and the pinned bake containers are unchanged
+    (Frankfurt-Höchst has neither case). Tests: a whole-tile meadow lists in the tile it covers, a deep piece of a
+    subdivided block lists in its own tile only, a neighbour block away from the tile is neither built nor declined
+    there. Cost: every derive reads nine OSM tiles instead of one (not measured).
   - **Bundled with question 5.** Turning the layer on in the playable snapshot already re-derives the owner's
-    store. If the owner says yes to that, the pin bump (the geo2map fix plus b08a6ba) is taken in the same change,
-    so the store re-derives once, not twice. Until then the fix waits on its branch.
+    store, so the pin bump (the geo2map fix plus b08a6ba) is taken in the same change and the store re-derives
+    once, not twice. The owner said yes (2026-11-04, section 5): after the F3 review stop, the pin bump and the
+    layer go on together and the snapshot is re-baked once, into a new snapshot folder that becomes the playable
+    one only when the bake is complete. Until then the fix waits on its branch.
   - Measured on the Hessen store [M]: no field contains a whole tile. The largest is 2.13 km² (a tile is 1.05 km²),
     and the three LargeArea fields checked in F1 cover none. The piece gap (b) is the one that shows in this region.
 
@@ -112,7 +123,9 @@ Nothing for F1-F5. Worth having later, none of it blocking:
   true` 8a30417e…2c55. F1 therefore ships the layer in its own config, `world_config_rhein_main_hessen_fields.json`,
   with its own derived folder `baked_fields`; the shipped configs keep their id. If the owner turns the layer on
   in the snapshot, the geo2map pin bump for G-4 (the fields fix plus b08a6ba) goes into the same change, so the
-  store re-derives once (section 1.3 G-4).
+  store re-derives once (section 1.3 G-4). Owner, 2026-11-04: "you may rebuild map data without my input,
+  especially if you bake before I open the game myself." So it is on: after the F3 review stop, one re-bake into a
+  new snapshot folder, switched to only when complete, so the owner never opens a half-built store.
 - **Size.** About 2.3 KB per tile [D], against the existing layers.
 - **Derive.** About 0.19 s of one core per tile [D]; measured in F1 [M]: 0.13 s mean, 0.12 s median, 0.32 s worst
   over 45 tiles around the known Hessen fields, cold derive store, one tile at a time, Windows release build. On the server or bake worker, never on the main thread. The near
@@ -180,6 +193,45 @@ the farm wins exactly one file.
   camera.
 - **Draws.** Medium/high add 16-24 draws to about 460 [M FR §8].
 
+**As built in F3** (2026-11-04, branch `claude/fields-f3`; measured on the real world, Rhein-Main fields config,
+81 field tiles, release build):
+
+- **Where it runs.** The recolour runs on the **main thread**, not on the build worker as the table above says.
+  `RgTerrainView` keeps a stamp per chunk key (the board version the chunk was last checked against). It sweeps
+  the resident chunks when the board version or the chunk set changes. For each chunk that
+  `field_colours_may_change`, it re-runs the chunk colour hook within the frame's remaining upload budget (at
+  least 0.25 ms) and sends the new bytes with `mesh_surface_update_attribute_region`. A one-time check that
+  the GPU bytes are RGBA8 comes first; if they are not, it falls back to a full surface upload. Measured:
+  attribute updates, 0 full uploads.
+- **Coverage.** 1,710 of 1,782 fields coloured. The default look gives the other 72 no colour, so they keep the terrain colour. A new day
+  checks 479-485 chunks and recolours 328.
+- **Cost of a new day** (`get_field_stats`, 1280×720, 328 chunk hooks per date):
+  - per-chunk hook: mean 0.46-0.49 ms, worst 0.94-1.19 ms (a 4,485-vertex far chunk);
+  - upload: mean 0.013-0.015 ms, worst 0.07-0.13 ms;
+  - sweep frames: about 0.5 ms.
+- **What the first version cost.** The paint tested every vertex against every candidate field with
+  `g2m::field_polygon_contains`. That test runs an exact orientation on every edge, and real OSM fields carry
+  tens to hundreds of edges. The worst chunk took 60-77 ms and sweep frames took 20-38 ms. It was the hook, not
+  the upload. Two changes fixed it, and neither changes a single painted vertex:
+  1. **A cell grid** over the chunk: about two candidates per cell, at most 64 × 64 cells. Each cell lists its
+     fields in ascending id order, so the first hit is still `field_at`'s answer.
+  2. **A y-banded edge index per field**, built the first time a vertex falls inside the field's box. Only an
+     edge whose y range contains the point can hold it or flip the parity, so the answer is the reference's, bit
+     for bit.
+
+  Unit bench (65 × 65 far chunk under 1,600 fields, a third of them concave stars of 40-120 edges, some with holes):
+  7.4 ms with the plain test, 2.6 ms with the grid and bands. A near chunk under 16 rectangles costs 0.40-0.44 ms.
+  The reference test compares every vertex with `FieldIndex::field_at_grid`. Sabotages P6 (a field listed only in
+  its first cell) and P7 (every point reads band 0) both fail it.
+- **Shots for the review stop** (`game/scripts/field_shots.gd`, 13:30 local time, a high and a low view from the
+  start position; dates 20 April, 21 June, 15 August, 15 October):
+  - `out/field_shots/2560x1440/`
+  - `out/field_shots/1280x720/`
+
+  In April, rapeseed is very saturated yellow next to brown seedbeds. June shows green cereals next to ripening
+  barley. October shows ploughed brown and stubble. Field edges follow the 1 m terrain vertices (a staircase at the
+  low view, as expected for this tier). No field colour reaches along road edges.
+
 ### 2.4 racing_game specifics
 
 - **Far level capped by data.** The far id level (16 m texels) is limited to `field_render.far_reach_m`, 3 km [AS],
@@ -188,6 +240,84 @@ the farm wins exactly one file.
 - **Floating origin.** FR's `farm_origin_tile` / `farm_origin_local` scheme comes along unchanged.
 - **Weather.** Wetness per field comes from the row. racing_game's default source writes the surface condition of
   the field land class from `ps::environment` (V8), the same `wr` the terrain uses, so a field does not darken twice.
+
+### 2.5 Weather trend (owner answer 1)
+
+Owner, 2026-11-04: "More so than seasons causing color, long-term weather trends should influence colors. But season
+colors are still a good way of describing it." So the default look takes a weather-trend input as well as the date:
+a dry summer browns and ripens early, a wet spring stays green longer.
+
+- **Input.** `rg::FieldWeatherTrend` (core). It runs ps_field's `DailyWeatherSource` (links ps_environment, never
+  ps_core) on the physics climate racing_game already builds from `data/world/climate.json` (`rg::ClimateConfig`,
+  twelve monthly seasons of real length, the climate's seed). Per game day it keeps trailing sums of
+  precipitation minus FAO-56 ET0 over 30 and 90 days, and a degree-day sum above 5 °C since 1 January [AS].
+- **Anomaly, not absolute.** Each value is compared with the climate's own normal for that day of year, so an
+  ordinary June looks like today's June. The normal is the mean over 10 synthetic years from the same source with
+  other seeds [AS], computed once per climate on a worker and cached by the climate's hash. Each anomaly is
+  squashed to -1..1 (`tanh(x / scale)`, scales [AS], data in `crop_looks.json`).
+- **Effect.**
+  - Timing: the BBCH date shifts by the degree-day anomaly in days of normal growth (warm year earlier), plus up
+    to ±10 days from the 90-day water index for the ripening and senescence stages only [AS]; the shift is
+    capped at ±14 days.
+  - Colour: a dry 30-day index raises `FieldAppearance::stress` by each look's drought sensitivity, and the look
+    table mixes the stressed colour (yellow-brown) by stress. A wet index stays green through the timing shift
+    alone; no separate "lusher" colour.
+  - Meadow and grass: the meadow look takes the same stress. The terrain's grass layer gets one global shader
+    value, `rg_grass_dryness`, from the same 30-day index, so verges and lawns brown with the fields. One value
+    per day, no recolour.
+- **Rules kept.** A pure, deterministic function of (climate, seed, date); render-only; in no state hash. The
+  player's manual weather menu does not feed it (the trend is the climate's natural weather). The farm's own source
+  ignores it: its fields carry their simulated state.
+- **Cost.** Per region, not per field: one region index per game day, one row per field unchanged. A
+  `DailyWeather` record is 48 timeline samples [D from W3: 0.28 µs a sample sequential, 5.5 µs random] plus air
+  temperature and ET0, about 0.1 ms a day [E]. The first query after load fills 90 days (about 10 ms [E]) on the
+  field streamer's worker. The normal costs 10 × 365 days, about 0.4 s of one core [E], once per climate, cached.
+  F3b measures all three.
+- **Region.** One index for the world config's climate station. A world with several climate stations would key
+  the index by station; not needed for Hessen.
+- **Seam.** `FieldLookSource::appearance(field, day, out)` is unchanged: the trend is one of `DefaultFieldLooks`'
+  inputs, given at construction (`std::shared_ptr<const FieldWeatherTrend>`).
+
+Order: **F3b**, after the F3 review stop and before F4. F3's review shots show date-only colours ("season colors
+are still a good way of describing it"); F3b's shots add the same dates in a dry and a wet year.
+
+### 2.6 Billboard tier (owner answer 2)
+
+Owner, 2026-11-04: "at least some settings" where crops are 2D images that rotate to face the camera, possibly
+morphing to fake 3D, "especially when not very close". And: "The change from 2D to 3D crops in the same image must
+not be very noticable."
+
+- **What draws.** Camera-facing quads per 16 m patch, beyond the tufts: one clump quad per 2 × 2 m from the tuft
+  reach to 120 m, one per 4 × 4 m to 300 m [AS]. Each quad samples an impostor atlas of the crop baked by
+  `tools/cropgen` from the same art as the tufts (8 azimuths × 2 elevations, colour and normal), and cross-fades
+  between the two nearest views, so it reads as 3D when the camera circles. Static MultiMesh patches like the
+  tufts; nothing per quad on the CPU.
+- **Same look.** Colour, stress, height and cover come from the same table row and look table as the tufts and
+  the lid, and the quads are lit through the baked normals with the same light. Density per m² of visible crop
+  matches the tufts in the handover band.
+- **Handover.** A distance band (tuft reach − 10 m to tuft reach [AS]) where both draw. Each fades by a dithered
+  (or alpha-to-coverage under MSAA) weight that is a smooth function of the camera distance per fragment, so the
+  band follows the camera and has no line. No hard switch anywhere.
+- **Settings.** `graphics.field_detail`: off / colour / low / **billboard** (low + billboards from 10 m, no tufts,
+  the Frame candidate) / medium (lid + thin tufts + billboards beyond) / high (wide tufts + billboards beyond).
+- **Cost.** About 18,000 quads in a half disc of 300 m over fields [D], one draw per patch; the vertex work is
+  small and the cost is alpha-tested overdraw of 2-3 layers on the field part of the screen: 0.1-0.3 ms at
+  1080p on the RX 7900 XT [E]. On the Frame it is measured against the colour tier in H5.
+- **Acceptance (F5).** Still shots and a slow camera move through the band at 2560 × 1440 and 1280 × 720; a
+  difference metric across the band (mean colour and crop coverage in strips on both sides of the band, with
+  bounds recorded in the test); a recorded sabotage, a hard switch at the band centre, fails the metric. The owner
+  reviews the band at the F5 stop.
+
+### 2.7 Where per-cell accuracy ends
+
+Owner, 2026-11-04: "multiple crop types, crop states, ... do not have to align perfectly in coarser LOD."
+
+- **Per cell** (farm pages, `has_detail`): the near id level (4 m texels, reach 1.8 km) for ground, lid, tufts
+  and billboards. The tuft-billboard band lies inside it, so both sides of the band read the same pages and the
+  2D-3D rule holds.
+- **Approximate:** the far id level (16 m texels, 1.8-8 km), the colour tier's vertex colours and the full map and
+  minimap. They draw a field from its one row: the farm writes a `has_detail` field's row as the dominant crop and
+  its mean state. The 1.8 km level boundary is the farm's existing near-far fade, not a new line.
 
 ## 3. The seam: field look sources
 
@@ -231,6 +361,12 @@ public:
 class DefaultFieldLooks : public FieldLookSource;   // rg::field_look + crop_looks.json; racing_game's only source
 }
 ```
+
+**One row is not one crop** (owner, 2026-11-04: "even a single field may have multiple crops on it if the player
+plants it so"). The seam does not assume one crop per field for the farm. A farm field with more than one crop, or
+any per-cell state, sets `has_detail` and is drawn from its pages wherever pages reach; its row then carries the
+dominant crop and mean state, for the levels in 2.7 that use rows only. racing_game's default source keeps one crop
+per piece.
 
 `rg::FieldTableFeed` (core, one worker) keeps the rows for every field in the `FieldIndex`. It re-asks the chain on
 a day change, on `changed_since`, and when tiles arrive or leave. It packs the rows into table layers with a version
@@ -281,8 +417,9 @@ and an optional `bbch_to`: the BBCH runs linearly from the stage's start to the 
 
 - **NPC fields:** the published `RegionFeed` row, decoded to `FieldAppearance` (the farm's row already is the table
   row). `changed_since` = the feed's per-layer versions.
-- **Player (claimed) fields:** `has_detail = true` plus the field's mean state. The upstream shaders then call the
-  detail hook, which the farm fills with its work and crop page reads.
+- **Player (claimed) fields:** `has_detail = true` plus the field's dominant crop and mean state. The upstream
+  shaders then call the detail hook, which the farm fills with its work and crop page reads. A field the player
+  planted with several crops is one field with pages; the farm never splits it into rows.
 - **Unsimulated land use (meadow, orchard, vineyard, farmyard):** not held. The default source draws them as in
   racing_game. That removes the farm's own land-use-by-day rule, one of the duplicates.
 
@@ -296,10 +433,11 @@ Each racing_game slice is one branch with tests and recorded sabotages, topic CI
 | F1 | racing_game | `world_config` `fields` key → `LayerOptIn::fields`; `rg::FieldIndex` (tiles in, dedupe, `fields_in`, `field_at`, 3 × 3 neighbour ring for G-4); store re-derive note | Unit tests on a synthetic tile set; a real store answers `field_at` on known Hessen fields; release id change recorded |
 | F2 | racing_game | `field_looks.h` seam, `DefaultFieldLooks`, look table upstream, `crops.json` BBCH, `field_look` on the full id, `FieldTableFeed` | Determinism, chain order, no-feedback and table packing tests; golden rows |
 | F3 | racing_game | **Colour tier**: field colour in the chunk colour hook, day recolour in the upload budget | Shots in April, June, August, October (V6b's acceptance) on the real world; chunk build time on/off |
+| F3b | racing_game | Weather trend (2.5): `FieldWeatherTrend` on ps_field's `DailyWeatherSource`, BBCH shift and stress in `DefaultFieldLooks`, `rg_grass_dryness` | Determinism; dry and wet year shots at the same dates; cost of a day, the first fill and the normal measured |
 | F4 | racing_game | Low tier: id raster from `FieldIndex`, table upload, ground include + soil arrays, `graphics.field_detail` | FR's edge census and near/far agreement on the real store; GPU on/off at 1080p and 8.3 Mpx |
-| F5 | racing_game | Medium/high: lid + tufts on the table path, `tools/cropgen`, detail hook stub | Contact sheet; FR's picture checks that do not need pages; tuft and lid ceilings |
+| F5 | racing_game | Medium/high: lid + tufts on the table path, `tools/cropgen`, detail hook stub; billboard tier and its handover band (2.6) | Contact sheet; FR's picture checks that do not need pages; tuft, lid and billboard ceilings; the band metric with its sabotage |
 | F6 | racing_game | Full map and minimap Fields layer reading the same table | `docs/full_map.md` layer shows field colours |
-| H5 | owner | Frame measurement of colour and low tiers | Decides the Frame default |
+| H5 | owner | Frame measurement of colour, low and billboard tiers | Decides the Frame default |
 | **M1a** | farm | Right after F3 merges: full merge of racing_game; `FarmFieldLooks` pushed first in the chain. The farm's own layer stays as it is | The colour tier and the farm layer show the same crop and stage for every farm field (a test on the chain's answer against the farm's row); the farm's stage 4-7 shots still pass |
 | **M1b** | farm | After F5: farm page reads moved into `field_detail_hook.gdshaderinc`; `RgFieldRegion`, `region_fields.h`, `farm_region.gdshaderinc`, the table part of `farm_ground`, the farm copy of the look table and loader, `farmgen crop_art` deleted; `field_region_host.gd` replaced by the upstream host; `farm_*` globals renamed `field_*` once | The farm's stage 4-7 shots (`field_region_shot.gd` plans `edges agree views perf year`, `farm_crop_shot.gd`, `farm_crop_real_shot.gd`) pass on the merged code |
 
@@ -350,18 +488,28 @@ table and the art are shared.
 
 ### Questions for the owner (each with a recommendation)
 
-Planner, 2026-11-04: the recommendations for questions 1, 2, 3, 4 and 6 are the defaults until the owner overrules
-them. Question 5 waits for the owner before any snapshot re-bake. F1-F3 keep the layer opt-in by data
-(`"fields"` absent = off).
+Owner answers, 2026-11-04 (through the planner), after each question. F1-F3 keep the layer opt-in by data
+(`"fields"` absent = off) until the snapshot bake after the F3 review.
 
 1. **Colour tier first?** *Recommendation:* yes. F3 alone puts every field in both games in season colour, at no
    GPU cost, before the heavier tiers.
+   *Owner:* weather trends should drive the colours more than the season, though season colours describe it
+   well. → 2.5, step F3b.
 2. **racing_game default tier on desktop:** *Recommendation:* medium (lid + thin tufts). High is for screenshots.
+   *Owner:* wants at least some settings with camera-facing 2D crops, possibly morphing to fake 3D, especially
+   away from the camera; the 2D-3D change must not be very noticeable; coarse levels need not align exactly. →
+   2.6, 2.7, step F5.
 3. **Field rules outside Germany:** use `de.json` everywhere for now? *Recommendation:* yes, it only cuts blocks
    along tracks and hedges, which is not country-specific; regional rules when a region asks for them.
+   *Owner:* does not know. `de.json` everywhere stays.
 4. **Cropland without OSM fields** (much of the world): plain arable colour from WorldCover, or nothing?
    *Recommendation:* plain colour through the land class, no invented outlines (FARM-005).
+   *Owner:* accepted for now.
 5. **Release id change:** turn the fields layer on in the next playable snapshot, or keep the snapshot as is?
    *Recommendation:* on, with one re-bake, since the snapshot is where the owner saw the grass.
+   *Owner:* map data may be rebuilt without asking, best before the owner opens the game. → on, with the G-4 pin
+   bump, one bake into a new snapshot folder after the F3 review stop (1.3, 1.4).
 6. **Crop rotation per piece:** pieces of one OSM block may grow different crops. *Recommendation:* yes, as real
    fields along a track do.
+   *Owner:* even a single field may hold several crops if the player plants it so. → yes per piece for
+   racing_game; the farm's multi-crop fields go through `has_detail` (3.1, 3.4).

@@ -61,6 +61,14 @@ bool RgSky::initialize(const godot::String& sky_json_path, const godot::String& 
 void RgSky::advance(double dt) { if (tw_) { if (remote_) remote_->advance(*tw_, dt); else tw_->advance(dt); } }
 void RgSky::set_local_time_h(double h) { if (tw_ && !remote_) tw_->clock().set_local_time_h(h); }
 void RgSky::set_rate(double r) { if (tw_ && !remote_) tw_->clock().set_rate(r); }
+void RgSky::set_date(std::int64_t year, std::int64_t month, std::int64_t day) {
+    if (!tw_ || remote_) return;
+    rg::CivilDate d;
+    d.year = static_cast<int>(year);
+    d.month = static_cast<int>(month);
+    d.day = static_cast<int>(day);
+    tw_->clock().set_date(d);
+}
 
 godot::Dictionary RgSky::get_state() {
     godot::Dictionary d;
@@ -130,6 +138,7 @@ void RgSky::_bind_methods() {
     ClassDB::bind_method(D_METHOD("advance", "real_dt_s"), &RgSky::advance);
     ClassDB::bind_method(D_METHOD("set_local_time_h", "hours"), &RgSky::set_local_time_h);
     ClassDB::bind_method(D_METHOD("set_rate", "rate"), &RgSky::set_rate);
+    ClassDB::bind_method(D_METHOD("set_date", "year", "month", "day"), &RgSky::set_date);
     ClassDB::bind_method(D_METHOD("get_state"), &RgSky::get_state);
     ClassDB::bind_method(D_METHOD("get_menu"), &RgSky::get_menu);
     ClassDB::bind_method(D_METHOD("choose", "id"), &RgSky::choose);

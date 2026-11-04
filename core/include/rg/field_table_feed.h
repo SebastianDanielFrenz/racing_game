@@ -49,6 +49,8 @@ public:
     const FieldTableConfig& config() const { return config_; }
     // The field's slot (row), -1 when it has none.
     std::int32_t slot_of(std::uint64_t field_id) const;
+    // True when the field has a slot and some source holds it (its row is not the empty row). The update() thread only.
+    [[nodiscard]] bool held(std::uint64_t field_id) const;
     FieldRow row(std::int32_t slot) const;
     std::uint64_t layer_version(std::int32_t layer) const;
     // Copies a layer (width x height texels, 4 bytes each, row-major) and returns its version.
