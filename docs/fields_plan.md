@@ -497,7 +497,11 @@ off screen, 1280 × 720 and 1924 × 1061 - the planner's sizes in place of 2560 
   - plants stand on the ground: feet -14 / -19 px over the ground line, against 103 / 151 px when lifted 0.3 m;
   - brown at the feet: green share 0.465 at the feet against 0.51-0.52 far out;
   - the lid sits on the terrain: worst drawn tuft patch 0.134 m and worst drawn clump patch 0.248 m (`max_patch_fit_m` 0.25). 47 of about 944
-    clump patches are withheld (worst 2.13 m off the ground).
+    clump patches were withheld whole in the first build (worst 2.13 m off the ground). Follow-up 4c: such a patch is now served by its four
+    quarters (key kind 2, half the side, their own plane fit and their own 8 m MultiMesh of the same cells, so the cells and the band do not
+    move): 47 split patches give 183-207 active quarters, of which 61-72 are still withheld, worst 2.02 m (steps in the terrain the plane
+    cannot follow at 8 m either), so the withheld ground fell from 47 x 256 m2 to about 65 x 64 m2. Stats `billboard_split`,
+    `billboard_quarters`; `billboard_withheld` now counts quarters only. Checks of the harness unchanged (feet 14 px over the line).
   - The lid does not pop while the camera walks: the worst frame-to-frame step of the centre box's mean colour is 0.005 (medium) and
     0.012 (high), bound 0.04. The check is about the lid, so it is not applied to the billboard tier (no lid); its centre box steps 0.09
     in the per-plant walk (0.02 hard switch, 0.01 dither) - reported, not explained: the box sits on the 5-10 m ring where tufts and clumps

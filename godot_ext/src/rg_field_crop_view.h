@@ -82,7 +82,7 @@ public:
 
     // {tuft_patches_full, tuft_patches_quarter, billboard_patches_small, billboard_patches_big, lid_chunks, idle, held, update_ms_last,
     //  update_ms_p99, update_ms_max, crop_on, tier, band_start_m, band_end_m; over the patches placed now: misfit_max_m (the worst drawn tuft patch), withheld and
-    //  withheld_misfit_max_m (tuft patches over max_patch_fit_m, not drawn), billboard_misfit_max_m, billboard_withheld,
+    //  withheld_misfit_max_m (tuft patches over max_patch_fit_m, not drawn), billboard_misfit_max_m, billboard_quarters (quarter patches in use), billboard_split (patches withheld whole, drawn as quarters), billboard_withheld (quarters still withheld),
     //  billboard_withheld_misfit_max_m}
     [[nodiscard]] godot::Dictionary stats() const;
 
@@ -91,8 +91,8 @@ protected:
 
 private:
     struct Key {
-        std::int8_t kind = 0;        // 0 tufts, 1 billboards
-        std::int32_t x = 0, y = 0;   // rg::CropPatch px, py
+        std::int8_t kind = 0;        // 0 tufts, 1 billboards, 2 a quarter (half the side) of a billboard patch the plane could not follow
+        std::int32_t x = 0, y = 0;   // rg::CropPatch px, py (a quarter: in units of half a patch)
         std::int8_t density = 0;     // tufts: always 0 (the instance changes its MultiMesh); billboards: the cell size
         bool operator<(const Key& o) const {
             if (kind != o.kind) return kind < o.kind;
@@ -121,6 +121,8 @@ private:
     void acquire_instance(Patch& p);
     bool place(Patch& p, const Key& key);
     void send_transform(const Patch& p, const Key& key) const;
+    // The side of the patch a key stands for, metres: the patch for tufts and billboards, half of it for a billboard quarter.
+    [[nodiscard]] double key_side_m(const Key& key) const;
     // Any field outline box touching the box (UTM millimetres: west, south, east, north)?
     bool area_has_field(std::int64_t west_mm, std::int64_t south_mm, std::int64_t east_mm, std::int64_t north_mm) const;
     void sync_lid_now();
@@ -140,7 +142,7 @@ private:
     std::string art_dir_;
     godot::RID scenario_;
     godot::RID tuft_material_[2], billboard_material_[2], lid_material_;
-    godot::RID ribbon_mesh_, quad_mesh_, tuft_multimesh_[2], billboard_multimesh_[2];
+    godot::RID ribbon_mesh_, quad_mesh_, tuft_multimesh_[2], billboard_multimesh_[2], billboard_quarter_multimesh_[2];
     godot::RID looks_texture_, frames_texture_;
     godot::RID art_textures_[3];
 

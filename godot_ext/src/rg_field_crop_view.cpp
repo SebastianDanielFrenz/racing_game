@@ -201,6 +201,10 @@ void RgFieldCropView::build_meshes() {
         billboard_multimesh_[i] = make_multimesh(rs, quad_mesh_, places, false);
         const real_t m = static_cast<real_t>(config_.cell_m[i]);   // a clump is up to its cell wide (and scaled by billboard_look.z)
         rs->multimesh_set_custom_aabb(billboard_multimesh_[i], AABB(Vector3(-m, -4.0f, -m), Vector3(static_cast<real_t>(patch_m) + 2.0f * m, static_cast<real_t>(kBillboardHeightMaxM) + 4.0f, static_cast<real_t>(patch_m) + 2.0f * m)));
+        // The same cells on half the side: a quarter of a patch whose plane the whole patch could not follow.
+        rg::billboard_layout(0.5 * patch_m, config_.cell_m[i], places);
+        billboard_quarter_multimesh_[i] = make_multimesh(rs, quad_mesh_, places, false);
+        rs->multimesh_set_custom_aabb(billboard_quarter_multimesh_[i], AABB(Vector3(-m, -4.0f, -m), Vector3(static_cast<real_t>(0.5 * patch_m) + 2.0f * m, static_cast<real_t>(kBillboardHeightMaxM) + 4.0f, static_cast<real_t>(0.5 * patch_m) + 2.0f * m)));
     }
 }
 
@@ -381,7 +385,7 @@ void RgFieldCropView::close() {
     RenderingServer* rs = RenderingServer::get_singleton();
     if (rs != nullptr) {
         clear_globals();
-        for (RID* m : {&tuft_multimesh_[0], &tuft_multimesh_[1], &billboard_multimesh_[0], &billboard_multimesh_[1], &ribbon_mesh_, &quad_mesh_, &looks_texture_, &frames_texture_}) {
+        for (RID* m : {&tuft_multimesh_[0], &tuft_multimesh_[1], &billboard_multimesh_[0], &billboard_multimesh_[1], &billboard_quarter_multimesh_[0], &billboard_quarter_multimesh_[1], &ribbon_mesh_, &quad_mesh_, &looks_texture_, &frames_texture_}) {
             if (m->is_valid()) rs->free_rid(*m);
             *m = RID();
         }
@@ -395,8 +399,13 @@ void RgFieldCropView::close() {
 }
 
 // The patch's NE corner in the render frame: x to the south and z to the west (the frame of rg::TuftPlace).
-void RgFieldCropView::send_transform(const Patch& p, const Key& key) const {
+double RgFieldCropView::key_side_m(const Key& key) const {
     const double patch_m = static_cast<double>(config_.patch_mm) / 1000.0;
+    return key.kind == 2 ? 0.5 * patch_m : patch_m;
+}
+
+void RgFieldCropView::send_transform(const Patch& p, const Key& key) const {
+    const double patch_m = key_side_m(key);
     const double east = (static_cast<double>(key.x) + 1.0) * patch_m - terrain_->session_e0_m();
     const double north = (static_cast<double>(key.y) + 1.0) * patch_m - terrain_->session_n0_m();
     Basis basis;
@@ -411,9 +420,10 @@ void RgFieldCropView::send_transform(const Patch& p, const Key& key) const {
 // plants stand only there, and a ditch or a hedge beside the field must not tilt their plane. A point whose height tile is not resident
 // leaves the patch unplaced and it tries again. A patch whose marked points leave the plane by more than max_patch_fit_m (a bump in the
 // field the plane cannot follow) is withheld: its plants would be buried under the lid or float beside it, so the lid shows the crop
-// there alone (the billboard tier, without a lid, shows the field's colour on the ground).
+// there alone (the billboard tier, without a lid, shows the field's colour on the ground). A billboard patch withheld is not given up: its
+// four quarters (kind 2, half the side) are placed and fitted on their own, and only a quarter the plane still cannot follow stays out.
 bool RgFieldCropView::place(Patch& p, const Key& key) {
-    const double patch_m = static_cast<double>(config_.patch_mm) / 1000.0;
+    const double patch_m = key_side_m(key);
     const double east = (static_cast<double>(key.x) + 1.0) * patch_m - terrain_->session_e0_m();
     const double north = (static_cast<double>(key.y) + 1.0) * patch_m - terrain_->session_n0_m();
     const double step = patch_m / static_cast<double>(kGroundGrid - 1);
@@ -483,8 +493,9 @@ void RgFieldCropView::step(const Vector3& render_origin, const Vector3& camera, 
     }
     const std::int64_t size = config_.patch_mm;
     const auto touches = [this, size](const Key& k) {
-        const std::int64_t e = static_cast<std::int64_t>(k.x) * size, n = static_cast<std::int64_t>(k.y) * size;
-        return area_has_field(e, n, e + size, n + size);
+        const std::int64_t side = k.kind == 2 ? size / 2 : size;
+        const std::int64_t e = static_cast<std::int64_t>(k.x) * side, n = static_cast<std::int64_t>(k.y) * side;
+        return area_has_field(e, n, e + side, n + side);
     };
 
     const std::int64_t cam_e = static_cast<std::int64_t>(std::llround((e0 + camera.x) * 1000.0));
@@ -498,6 +509,14 @@ void RgFieldCropView::step(const Vector3& render_origin, const Vector3& camera, 
     std::map<Key, std::int8_t> wanted;
     for (const rg::CropPatch& t : tufts) wanted[Key{0, t.px, t.py, 0}] = static_cast<std::int8_t>(t.density);
     for (const rg::CropPatch& t : clumps) wanted[Key{1, t.px, t.py, static_cast<std::int8_t>(t.density)}] = static_cast<std::int8_t>(t.density);
+    // A withheld billboard patch is served by its four quarters.
+    const auto quarters = [&](const rg::CropPatch& t, const auto& fn) {
+        const auto parent = patches_.find(Key{1, t.px, t.py, static_cast<std::int8_t>(t.density)});
+        if (parent == patches_.end() || !parent->second.placed || !parent->second.withheld) return;
+        for (int qy = 0; qy < 2; ++qy)
+            for (int qx = 0; qx < 2; ++qx) fn(Key{2, 2 * t.px + qx, 2 * t.py + qy, static_cast<std::int8_t>(t.density)});
+    };
+    for (const rg::CropPatch& t : clumps) quarters(t, [&](const Key& k) { wanted[k] = static_cast<std::int8_t>(k.density); });
     for (auto it = patches_.begin(); it != patches_.end();) {
         if (wanted.count(it->first) == 0) {
             free_patch_instance(it->second);
@@ -536,9 +555,9 @@ void RgFieldCropView::step(const Vector3& render_origin, const Vector3& camera, 
         if (p.shown != p.density) {
             p.shown = p.density;
             const bool tuft = key.kind == 0;
-            rs->instance_set_base(p.instance, tuft ? tuft_multimesh_[p.density] : billboard_multimesh_[p.density]);
+            rs->instance_set_base(p.instance, tuft ? tuft_multimesh_[p.density] : (key.kind == 2 ? billboard_quarter_multimesh_[p.density] : billboard_multimesh_[p.density]));
             rs->instance_geometry_set_material_override(p.instance, tuft ? tuft_material_[p.density] : billboard_material_[p.density]);
-            const real_t pm = static_cast<real_t>(config_.patch_mm) / 1000.0f;
+            const real_t pm = static_cast<real_t>(key_side_m(key));
             if (tuft) {
                 rs->instance_set_custom_aabb(p.instance, AABB(Vector3(-2.0f, -2.0f, -2.0f), Vector3(pm + 4.0f, static_cast<real_t>(kCropHeightMaxM) + 4.0f, pm + 4.0f)));
             } else {
@@ -550,6 +569,7 @@ void RgFieldCropView::step(const Vector3& render_origin, const Vector3& camera, 
     };
     for (const rg::CropPatch& t : tufts) serve(Key{0, t.px, t.py, 0}, static_cast<std::int8_t>(t.density));
     for (const rg::CropPatch& t : clumps) serve(Key{1, t.px, t.py, static_cast<std::int8_t>(t.density)}, static_cast<std::int8_t>(t.density));
+    for (const rg::CropPatch& t : clumps) quarters(t, [&](const Key& k) { serve(k, k.density); });
 
     if (moved_origin)
         for (auto& kv : patches_)
@@ -604,29 +624,33 @@ void RgFieldCropView::set_lid_visible(bool on) {
 
 Dictionary RgFieldCropView::stats() const {
     Dictionary d;
-    int tuft[2] = {0, 0}, clump[2] = {0, 0};
+    int tuft[2] = {0, 0}, clump[2] = {0, 0}, quarters = 0;
     for (const auto& kv : patches_) {
         const Patch& p = kv.second;
         if (!p.active || !p.placed) continue;
         if (kv.first.kind == 0) ++tuft[p.density == 0 ? 0 : 1];
-        else ++clump[p.density == 0 ? 0 : 1];
+        else if (kv.first.kind == 1) ++clump[p.density == 0 ? 0 : 1];
+        else ++quarters;
     }
     d["tuft_patches_full"] = tuft[0];
     d["tuft_patches_quarter"] = tuft[1];
     d["billboard_patches_small"] = clump[0];
     d["billboard_patches_big"] = clump[1];
+    d["billboard_quarters"] = quarters;   // quarter patches standing in for a billboard patch the plane could not follow
     d["held"] = static_cast<int64_t>(patches_.size());
     d["idle"] = static_cast<int64_t>(idle_.size());
     const RgTerrainView* t = live_terrain();
     d["lid_chunks"] = t != nullptr ? t->lid_chunk_count() : static_cast<int64_t>(0);
     // Over the patches placed now: the worst misfit of the ones drawn, and the ones withheld (count, worst).
     double drawn_max[2] = {0.0, 0.0}, withheld_max[2] = {0.0, 0.0};
-    std::int64_t withheld[2] = {0, 0};
+    std::int64_t withheld[2] = {0, 0}, split = 0;
     for (const auto& kv : patches_) {
         const Patch& p = kv.second;
         if (!p.active || !p.placed) continue;
         const int k = kv.first.kind == 0 ? 0 : 1;
-        if (p.withheld) {
+        if (p.withheld && kv.first.kind == 1) {
+            ++split;   // withheld whole, drawn as four quarters
+        } else if (p.withheld) {
             ++withheld[k];
             withheld_max[k] = std::max(withheld_max[k], p.misfit_m);
         } else {
@@ -637,7 +661,8 @@ Dictionary RgFieldCropView::stats() const {
     d["withheld"] = withheld[0];
     d["withheld_misfit_max_m"] = withheld_max[0];
     d["billboard_misfit_max_m"] = drawn_max[1];
-    d["billboard_withheld"] = withheld[1];
+    d["billboard_split"] = split;
+    d["billboard_withheld"] = withheld[1];   // quarters the plane still cannot follow
     d["billboard_withheld_misfit_max_m"] = withheld_max[1];
     d["update_ms_last"] = update_ms_last_;
     std::vector<double> c;
