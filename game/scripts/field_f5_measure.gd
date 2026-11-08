@@ -250,7 +250,7 @@ func _walk(edge: Dictionary, mode: int, directory: String, base: Dictionary = {}
 		"width": w, "height": h, "frames": BAND_FRAMES + 1, "fov_v_deg": camera.fov,
 		"basis": [[b.x.x, b.x.y, b.x.z], [b.y.x, b.y.y, b.y.z], [b.z.x, b.z.y, b.z.z]],
 		"height_m": height, "forward": [forward.x, forward.y, forward.z], "step_m": BAND_STEP_M,
-		"band": [float(st["band_start_m"]), float(st["band_end_m"])], "strip_m": BAND_STRIP_M, "bin_m": 1.0, "max_m": BAND_BIN_MAX,
+		"band": [float(st["band_start_m"]), float(st["band_end_m"])], "strip_m": BAND_STRIP_M, "far_gap_m": _band_far_gap(float(st["band_end_m"])), "bin_m": 1.0, "max_m": BAND_BIN_MAX,
 		"frames_file": "frames.bin", "bare_file": "bare.bin", "swaps_file": "swaps.bin",
 	}
 	var meta_path := directory.path_join("walk.json")
@@ -276,10 +276,23 @@ func _walk(edge: Dictionary, mode: int, directory: String, base: Dictionary = {}
 	r["meta_path"] = meta_path
 	return r
 
+# A band that ends within 20 m of the eye: its clumps stand tall against the camera and hide ground out to 3 times their distance, so
+# the far strip starts 2 x the band's end beyond it (band_metric.py, far_gap_m). Farther bands read their strips as before.
+func _band_far_gap(band_end_m: float) -> float:
+	return 2.0 * band_end_m if band_end_m < 20.0 else 0.0
+
+# Whether a tier carries the lid (crops.tiers in data/world/field_render.json): the lid-pop check is about it.
+func _tier_has_lid(tier: String) -> bool:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://../data/world/field_render.json")))
+	for t: Dictionary in parsed["crops"]["tiers"]:
+		if t["id"] == tier:
+			return bool(t["lid"])
+	return false
+
 func _band() -> void:
 	await _set_date(DATE)
 	var root_dir := ProjectSettings.globalize_path("res://../out/field_band")
-	for tier in ["medium", "high"]:
+	for tier in (OS.get_environment("RG_F5_TIERS").split(",") if OS.get_environment("RG_F5_TIERS") != "" else ["billboard", "medium", "high"]):
 		await _set_detail(tier)
 		# Still air: opening a tier sets the look globals, the wind among them; the next tier opened sets it back.
 		RenderingServer.global_shader_parameter_set("field_tuft_wind", Vector3.ZERO)
@@ -297,7 +310,7 @@ func _band() -> void:
 				s0 = r
 				break
 		if chosen.is_empty():
-			_check("band_field_%s" % tier, false, "no field near the car covers %.0f to %.0f m from its edge" % [start - BAND_STRIP_M, end + BAND_STRIP_M])
+			_check("band_field_%s" % tier, false, "no field near the car covers %.0f to %.0f m from its edge" % [start - BAND_STRIP_M, end + _band_far_gap(end) + BAND_STRIP_M])
 			continue
 		var s1 := await _walk(chosen, 1, root_dir.path_join("%s_hard_switch" % tier), s0)
 		var s2 := await _walk(chosen, 2, root_dir.path_join("%s_screen_dither" % tier), s0)
@@ -308,7 +321,10 @@ func _band() -> void:
 			print("RG_F5 band tier=%s mode=%s plane=%.1f temporal=%.3f (band r %.3f, strips r %.3f) swap=%.3f pop=%.4f" % [tier, pair[0],
 					sc.get("plane_m", 0.0), sc["temporal"], sc.get("band_r", 0.0), sc.get("strips_r", 0.0), sc["swap"], sc["pop"]])
 		_check("band_temporal_%s" % tier, float(s0["temporal"]) <= BAND_TEMPORAL_MAX, "%.3f (bound %.2f)" % [s0["temporal"], BAND_TEMPORAL_MAX])
-		_check("no_lid_pop_%s" % tier, float(s0["pop"]) < 0.04, "worst frame-to-frame step of the centre box's mean %.4f" % float(s0["pop"]))
+		if _tier_has_lid(tier):
+			_check("no_lid_pop_%s" % tier, float(s0["pop"]) < 0.04, "worst frame-to-frame step of the centre box's mean %.4f" % float(s0["pop"]))
+		else:
+			print("RG_F5 no_lid_pop_%s not applicable (no lid in this tier), reported only: the centre box's worst step is %.4f" % [tier, float(s0["pop"])])
 		_check("band_control_hard_switch_%s" % tier, float(s1["temporal"]) > BAND_TEMPORAL_MAX, "temporal %.3f must exceed %.2f" % [s1["temporal"], BAND_TEMPORAL_MAX])
 		_check("band_control_screen_dither_%s" % tier, float(s2["temporal"]) > BAND_TEMPORAL_MAX, "temporal %.3f must exceed %.2f" % [s2["temporal"], BAND_TEMPORAL_MAX])
 

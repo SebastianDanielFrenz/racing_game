@@ -142,6 +142,9 @@ TEST_CASE("field crops: the crops block of field_render.json loads with the farm
     REQUIRE(c.tier("medium"));
     CHECK(c.tier("medium")->tuft_full_m == 8.0);
     CHECK(c.tier("medium")->tuft_reach_m == 30.0);
+    CHECK(c.tier("billboard")->tuft_full_m == 3.0); // medium's thin tufts, a third of its reach, no lid
+    CHECK(c.tier("billboard")->tuft_reach_m == 10.0);
+    CHECK_FALSE(c.tier("billboard")->lid);
     CHECK(c.tier("high")->tuft_full_m == 16.0);
     CHECK(c.tier("high")->tuft_reach_m == 40.0);
     CHECK(c.tier("low") == nullptr);
@@ -165,6 +168,14 @@ TEST_CASE("field crops: the band of each tier", "[fields][field_crops]") {
     CHECK(start == 40.0 - c.tier("high")->band_m);
     CHECK(start >= c.tier("high")->tuft_full_m);
     rg::crop_band(*c.tier("billboard"), start, end);
+    CHECK(end == 10.0);
+    CHECK(start == 10.0 - c.tier("billboard")->band_m);
+    CHECK(start >= c.tier("billboard")->tuft_full_m);
+    // A tier without tufts (the original billboard tier): billboards from billboard_from_m, no band.
+    rg::FieldCropTier bare;
+    bare.billboards = true;
+    bare.billboard_from_m = 10.0;
+    rg::crop_band(bare, start, end);
     CHECK(start == 10.0);
     CHECK(end == 10.0);
     // Tufts without billboards hand over to nothing: no band.
@@ -226,8 +237,15 @@ TEST_CASE("field crops: every cell shows exactly one of tufts, small clump and b
         double e, n, h;
     };
     const Cam cams[] = {{462848.0 + 7.3, 5558272.0 + 3.1, 1.2}, {462848.0 - 5.0, 5558272.0 + 11.9, 2.0}, {100.7, -33.3, 6.0}, {-8.0, -8.0, 30.0}};
-    for (const char* id : {"medium", "high", "billboard"}) {
-        const rg::FieldCropTier& t = *c.tier(id);
+    rg::FieldCropTier bare = *c.tier("billboard"); // the tier without tufts keeps its path covered
+    bare.tuft_full_m = 0.0;
+    bare.tuft_reach_m = 0.0;
+    bare.band_m = 0.0;
+    bare.billboard_from_m = 10.0;
+    const std::pair<const char*, const rg::FieldCropTier*> tiers[] = {{"medium", c.tier("medium")}, {"high", c.tier("high")},
+                                                                      {"billboard", c.tier("billboard")}, {"bare", &bare}};
+    for (const auto& [id, tier] : tiers) {
+        const rg::FieldCropTier& t = *tier;
         double start = 0, end = 0;
         rg::crop_band(t, start, end);
         for (const Cam& cam : cams) {
@@ -468,7 +486,8 @@ TEST_CASE("field crops: the loader rejects a malformed crops block", "[fields][f
     reject("\"reach_m\": 250.0", "\"reach_m\": 350.0", "reach_m");               // past the lid
     reject("\"mid_band_m\": 20.0", "\"mid_band_m\": 100.0", "mid");              // the mid band runs into the fade
     reject("\"band_m\": 20.0", "\"band_m\": 25.0", "band");                      // medium: the band starts at 5 m, before full density ends at 8 m
-    reject("\"band_m\": 0.0, \"billboard_from_m\": 10.0", "\"band_m\": 0.0, \"billboard_from_m\": 0.0", "billboard_from_m");
+    reject("\"tuft_full_m\": 3.0, \"tuft_reach_m\": 10.0", "\"tuft_full_m\": 0.0, \"tuft_reach_m\": 0.0", "billboard_from_m"); // no tufts and no start
+    reject("\"band_m\": 7.0", "\"band_m\": 9.0", "band");                    // billboard: the band starts at 1 m, before full density ends at 3 m
     reject("{\"id\": \"high\"", "{\"id\": \"medium\"", "twice");
     reject("\"canopy_tile_m\": 8.0", "\"canopy_tile_m\": [8.0, 1.0]", "canopy_tile_m");
     reject("\"lid_rise\": [0.25, 1.0],", "", "lid_rise");

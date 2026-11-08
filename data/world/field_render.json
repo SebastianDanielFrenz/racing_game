@@ -28,7 +28,7 @@
   "lid_range_m": 300.0,
   "billboard": {"cell_m": [2.0, 4.0], "mid_m": 120.0, "mid_band_m": 20.0, "reach_m": 250.0, "fade_m": 40.0},
   "tiers": [
-   {"id": "billboard", "tuft_full_m": 0.0, "tuft_reach_m": 0.0, "tuft_width_m": 0.14, "lid": false, "billboards": true, "band_m": 0.0, "billboard_from_m": 10.0},
+   {"id": "billboard", "tuft_full_m": 3.0, "tuft_reach_m": 10.0, "tuft_width_m": 0.14, "lid": false, "billboards": true, "band_m": 7.0, "billboard_from_m": 0.0},
    {"id": "medium", "tuft_full_m": 8.0, "tuft_reach_m": 30.0, "tuft_width_m": 0.14, "lid": true, "billboards": true, "band_m": 20.0, "billboard_from_m": 0.0},
    {"id": "high", "tuft_full_m": 16.0, "tuft_reach_m": 40.0, "tuft_width_m": 0.14, "lid": true, "billboards": true, "band_m": 24.0, "billboard_from_m": 0.0}
   ],

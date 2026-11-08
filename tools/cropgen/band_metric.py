@@ -33,6 +33,9 @@ Over three-bin means, r = t / base per bin, and against the strips' bins (strip_
   temporal  the band's peak r over the strips' mean r: the frame-to-frame change inside the band against the same change outside
             it, each against what the motion alone makes there
   swap      the band's peak s over the strips' mean t (reported: how much of the change one place owes to swaps)
+far_gap_m (walk.json, default 0): the far strip starts this far beyond the band. A band close to the camera needs it: a clump
+standing in the band is tall against the eye (1 m over a 1.6 m eye covers the ground out to 2.7 times its distance), so the
+ground bins just beyond the band show the band's own swaps; the harness sets it for a band that ends within 20 m.
 Bins with fewer than MIN_PIXELS pixels are left out. The plane is the base walk's, so the bins match. Numpy and the standard
 library only.
 """
@@ -189,10 +192,11 @@ def analyse(meta_path, z=None, base_path=None):
     base = motion_change(base_path or meta_path, z)
 
     start, end, strip = meta["band"][0], meta["band"][1], meta["strip_m"]
+    gap = meta.get("far_gap_m", 0.0)
     used = count >= MIN_PIXELS
     centres = np.arange(nb) + 0.5
     in_band = used & (centres >= start) & (centres <= end)
-    in_strip = used & (((centres >= start - strip) & (centres < start)) | ((centres > end) & (centres <= end + strip)))
+    in_strip = used & (((centres >= start - strip) & (centres < start)) | ((centres > end + gap) & (centres <= end + gap + strip)))
 
     def peak(v):
         band_idx = np.nonzero(in_band)[0]

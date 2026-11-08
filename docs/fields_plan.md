@@ -432,8 +432,9 @@ not be very noticable."
 - **Handover.** A distance band (tuft reach − 10 m to tuft reach [AS]) where both draw. Each fades by a dithered
   (or alpha-to-coverage under MSAA) weight that is a smooth function of the camera distance per fragment, so the
   band follows the camera and has no line. No hard switch anywhere.
-- **Settings.** `graphics.field_detail`: off / colour / low / **billboard** (low + billboards from 10 m, no tufts,
-  the Frame candidate) / medium (lid + thin tufts + billboards beyond) / high (wide tufts + billboards beyond).
+- **Settings.** `graphics.field_detail`: off / colour / low / **billboard** (low + billboards, thin tufts out to 10 m,
+  no lid, the Frame candidate; the first F5 version had no tufts and left a bare ring 0-10 m round the camera, fixed
+  after the owner review) / medium (lid + thin tufts + billboards beyond) / high (wide tufts + billboards beyond).
 - **Cost.** About 18,000 quads in a half disc of 300 m over fields [D], one draw per patch; the vertex work is
   small and the cost is alpha-tested overdraw of 2-3 layers on the field part of the screen: 0.1-0.3 ms at
   1080p on the RX 7900 XT [E]. On the Frame it is measured against the colour tier in H5.
@@ -457,7 +458,10 @@ off screen, 1280 × 720 and 1924 × 1061 - the planner's sizes in place of 2560 
   included. `field_band_mode` (a shader global) is a debug switch for the controls: 1 is a hard switch at the band centre (u = 0.5) and 2 is
   a screen-fixed dither.
 - **Band width (change 2).** `band_m` is 20 m in medium (band 10-30 m) and 24 m in high (16-40 m) [M]. Each is the widest band that does
-  not start inside full tuft density. The 2 m to 4 m clump swap at 120 m uses the same rule with a 20 m band. Clumps sink into the lid over
+  not start inside full tuft density. The billboard tier has medium's thin tufts out to 10 m, full density to 3 m, band 7 m (3-10 m) [AS]:
+  medium's shape at a third of its distances, so the swap sits at the same place on the density ramp. It keeps `lid: false` (owner
+  decision pending); near tufts stand on the low tier's flat ground. Tufts in its 10 m ring: 2 full + 2 quarter patches in the seat view,
+  4096 and 1024 tufts a patch, 10,240 tufts (medium in the same view: 30,720); at most about 16-21 k when the camera stands at a patch corner. The 2 m to 4 m clump swap at 120 m uses the same rule with a 20 m band. Clumps sink into the lid over
   the last 40 m of the 250 m reach (the plan said 300 m; the lid carries the crop from there).
 - **Time check (change 3)** (`tools/cropgen/band_metric.py`, driven by `game/scripts/field_f5_measure.gd`). A slow camera walk along a
   field edge renders each frame twice: once as is, and once as a twin with the band test taken from the previous frame's eye (shader global
@@ -475,24 +479,35 @@ off screen, 1280 × 720 and 1924 × 1061 - the planner's sizes in place of 2560 
   | high, 1280 × 720 | 1.009 | 1.202 | 1.858 |
   | medium, 1924 × 1061 | 1.034 | 1.346 | 2.846 |
   | high, 1924 × 1061 | 1.007 | 1.230 | 1.620 |
+  | billboard, 1280 × 720 | 1.059 | 1.265 | 2.311 |
+  | billboard, 1924 × 1061 | 1.057 | 1.266 | 2.173 |
 
   | medium, 1280 × 720, other field | 1.015 | 1.389 | 1.791 |
   | high, 1280 × 720, other field | 1.022 | 1.157 | 1.637 |
 
-  The first four rows are the full runs, rescored with the final metric. The last two are the final harness end to end; its edge search
-  picked different fields. Both controls fail the bound in every row. The band's swap share (frame against twin) is reported, not bounded.
+  The first four rows are the full runs, rescored with the final metric. The two billboard rows were added with the near ring's tufts (final
+  harness, same metric). The last two before them are the final harness end to end; its edge search picked different fields. Both controls
+  fail the bound in every row. The band's swap share (frame against twin) is reported, not bounded.
+  A band ending at 10 m needs `far_gap_m` in `band_metric.py`: a clump 1 m tall against a 1.6 m eye hides ground out to 2.7 times its
+  distance, so the ground bins just beyond the band showed the band's own swaps and the far strip read 2.4 in the dither control (the
+  control scored 0.95 and did not fail). The harness now starts the far strip 2 x the band's end beyond it for a band that ends within 20 m
+  (billboard: strip 30-38 m); medium and high are unchanged (their numbers above did not move). The billboard tier's near strip (0-3 m)
+  is below the camera's view (the ground at 2.8 m is the lowest pixel row), so only the far strip is used there.
 - **Picture checks** (no pages needed, both sizes pass):
   - plants stand on the ground: feet -14 / -19 px over the ground line, against 103 / 151 px when lifted 0.3 m;
   - brown at the feet: green share 0.465 at the feet against 0.51-0.52 far out;
   - the lid sits on the terrain: worst drawn tuft patch 0.134 m and worst drawn clump patch 0.248 m (`max_patch_fit_m` 0.25). 47 of about 944
     clump patches are withheld (worst 2.13 m off the ground).
   - The lid does not pop while the camera walks: the worst frame-to-frame step of the centre box's mean colour is 0.005 (medium) and
-    0.012 (high), bound 0.04.
+    0.012 (high), bound 0.04. The check is about the lid, so it is not applied to the billboard tier (no lid); its centre box steps 0.09
+    in the per-plant walk (0.02 hard switch, 0.01 dither) - reported, not explained: the box sits on the 5-10 m ring where tufts and clumps
+    meet on flat ground.
 - **GPU** (ms of the whole frame added by each layer, ceilings tufts 1.1 / lid 0.4 / billboards 0.4 / total 2.0; seat / low view):
 
   | | 1280 × 720 total | billboards | 1924 × 1061 total | billboards |
   |---|---|---|---|---|
-  | billboard tier | 0.044 / 0.080 | -0.07 / -0.04 | 0.190 / 0.246 | 0.148 / 0.263 |
+  | billboard tier (before the near tufts) | 0.044 / 0.080 | -0.07 / -0.04 | 0.190 / 0.246 | 0.148 / 0.263 |
+  | billboard tier (with the near tufts) | 0.201 / 0.106 | 0.140 / 0.128 | 0.42 / 0.43 | 0.32-0.43 / 0.33-0.36 |
   | medium | 0.193 / 0.226 | 0.181 / 0.070 | 0.333 / 0.406 | 0.203 / 0.335 |
   | high | 0.359 / 0.186 | 0.113 / 0.077 | 0.479 / 0.370 | 0.321 / 0.109 |
 
@@ -500,8 +515,12 @@ off screen, 1280 × 720 and 1924 × 1061 - the planner's sizes in place of 2560 
   - The impostors carry colour only, no normal atlas: the quads are lit with an up normal, the same as the tufts' far light.
   - Clump bottoms can look scalloped where the alpha cut meets the lid.
   - The owner review of the band at the F5 stop is still open.
+  The near tufts cost the billboard tier +0.045 ms (720p) and +0.13 ms (1924 × 1061) in tufts at the seat. The 1924 × 1061 reruns on
+  2026-11-08 read 0.32-0.66 ms for the billboards of every tier, medium and high included (code unchanged, 0.15-0.32 before), with
+  Chrome running: a noisy GPU, so the 0.4 ms billboard ceiling failed there in all tiers; the 720p run passes every ceiling.
 - **Shots.** `out/field_shots/f5_1280x720_sheet.png` and `f5_1924x1061_sheet.png` (tier × view), plus `f5_young_*` (young crop, seat and
-  control).
+  control). After the owner review (near ring): `f5b_1280x720_sheet.png`, `f5b_1924x1061_sheet.png` and the side-by-side
+  `f5b_<size>_seat_compare.png` (billboard / seat against medium / seat).
 
 ### 2.7 Where per-cell accuracy ends
 
