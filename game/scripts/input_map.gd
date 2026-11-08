@@ -1,6 +1,7 @@
 extends Node
 const DriverState := preload("res://scripts/driver_state.gd") # preloaded once: this is called several times per frame
 const LightExposure := preload("res://scripts/light_exposure.gd")
+const MouseGuard := preload("res://scripts/mouse_guard.gd")
 # game/scripts/input_map.gd — the input layer (a plain GDScript node, not a
 # C++ class like physics_sim's PsInputMap - see this repo's CLAUDE.md). It
 # only READS devices; WHAT an input means is the player's configuration, owned
@@ -125,7 +126,7 @@ func release_mouse() -> void:
 	_motion = Vector2.ZERO
 
 func capture_mouse() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	MouseGuard.set_mode(Input.MOUSE_MODE_CAPTURED)
 	_mouse_captured = true
 	_motion = Vector2.ZERO
 	_mouse_delta = Vector2.ZERO

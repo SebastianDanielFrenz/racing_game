@@ -1,4 +1,5 @@
 extends Camera3D
+const MouseGuard := preload("res://scripts/mouse_guard.gd")
 # game/scripts/fly_cam.gd — R2.1 terrain-preview-only free camera. Used
 # ONLY by main.gd's --terrain-preview branch (no RgSimulation/vehicle exists
 # in that mode at all) - deliberately independent of input_map.gd/
@@ -46,7 +47,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		MouseGuard.set_mode(Input.MOUSE_MODE_CAPTURED)
 		_mouse_captured = true
 		return
 

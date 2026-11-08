@@ -1,4 +1,5 @@
 extends SceneTree
+const MouseGuard := preload("res://scripts/mouse_guard.gd")
 # Hyper cockpit clicking (cockpit_mouse.gd + RgCockpit, rg::CockpitHit). Headless:
 #   Godot --headless --path game --script res://scripts/cockpit_mouse_test.gd
 # Windowed (screenshots into out/hyper_cockpit_clicks/): ... -- --capture
@@ -202,8 +203,8 @@ func run() -> void:
 	apply_now()
 
 	# 6. No clicks while the cursor is captured, a menu is open, or the camera is away from the driver.
-	if DisplayServer.get_name() != "headless": # a headless display server ignores the capture request
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if DisplayServer.get_name() != "headless" and not MouseGuard.harness(): # a headless display server ignores the capture request; a harness run never captures
+		MouseGuard.set_mode(Input.MOUSE_MODE_CAPTURED)
 		frames(1)
 		check(not mouse.hit.is_enabled(), "captured cursor: mouse look owns the mouse")
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

@@ -2,6 +2,7 @@
 # Run after building rg_godot (tools/run.ps1 or tools/smoke_test.ps1).
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
+$env:RG_HARNESS = '1' # harness run: the game never captures or warps the real OS cursor (mouse_guard.gd)
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $gameDir = Join-Path $repoRoot 'game'
 $logPath = Join-Path $repoRoot 'out/presentation_test.log'

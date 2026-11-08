@@ -21,6 +21,7 @@ func check(value: bool, label: String) -> void:
 	if not value:
 		failures+=1
 		push_error(label)
+const MouseGuard := preload("res://scripts/mouse_guard.gd")
 func _initialize() -> void: call_deferred("run")
 func run() -> void:
 	for name in ["cockpit_rig","input_map","main","camera_director","vehicle_visual","drive_tour"]:
@@ -33,7 +34,7 @@ func run() -> void:
 	adapter.controls=controls
 	root.add_child(adapter)
 	adapter.set_cockpit_mode(true)
-	check(adapter.is_mouse_captured() and (DisplayServer.get_name()=="headless" or Input.mouse_mode==Input.MOUSE_MODE_CAPTURED),"cockpit enters captured and hidden")
+	check(adapter.is_mouse_captured() and (DisplayServer.get_name()=="headless" or MouseGuard.harness() or Input.mouse_mode==Input.MOUSE_MODE_CAPTURED),"cockpit enters captured and hidden")
 	var click := InputEventMouseButton.new()
 	click.button_index=MOUSE_BUTTON_MIDDLE
 	click.pressed=true

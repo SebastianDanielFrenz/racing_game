@@ -24,6 +24,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $OutDir) { $OutDir = Join-Path $repoRoot 'out\car_browser_screens' }
 . (Join-Path $PSScriptRoot 'common.ps1')
+$env:RG_HARNESS = '1' # harness run: the game never captures or warps the real OS cursor (mouse_guard.gd)
 
 $godotExe = Find-GodotExe
 $gameDir = Join-Path $repoRoot 'game'
