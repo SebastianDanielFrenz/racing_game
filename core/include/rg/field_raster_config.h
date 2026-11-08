@@ -21,6 +21,12 @@ struct FieldIdLevel {
     std::int32_t reach_m = 0;  // the shader reads this level up to this distance from the camera (0 = the rest)
 };
 
+// The map's field layer (fields plan F6, rg/field_map.h): "map" in the same file.
+struct FieldMapConfig {
+    std::int32_t texels = 256;      // per side of a level-2 tile (1024 m), a power of two: 256 = 4 m texels
+    std::int32_t cache_tiles = 64;  // built map tiles a FieldMapView keeps; beyond this the farthest from the view go first
+};
+
 struct FieldRasterConfig {
     // ---- the id raster
     std::int32_t id_texels = 256;
@@ -36,6 +42,8 @@ struct FieldRasterConfig {
     // ---- what the ground shader does with it
     std::array<double, 2> fade_m{2500.0, 3000.0}; // the low tier fades to the terrain's vertex colours between these distances
     double soil_range_m = 250.0;                  // near a field the soil texture modulates the field colour up to here
+    // ---- the map's field layer
+    FieldMapConfig map{};
 
     // Metres of one page of a level; mm in the integer form the raster uses.
     [[nodiscard]] std::int64_t page_mm(int level) const noexcept {

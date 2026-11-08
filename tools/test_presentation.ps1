@@ -16,6 +16,15 @@ if ($testExit -ne 0 -or
     -not (Select-String -Path $minimapLog -Pattern 'RG_MINIMAP_TEST PASS')) {
     throw 'Minimap drone test failed; see out/minimap_drone_test.log'
 }
+$fieldLog = Join-Path $repoRoot 'out/minimap_field_test.log'
+& $godotExe --headless --path $gameDir --quit-after 1000 --script res://scripts/minimap_field_test.gd *> $fieldLog
+$testExit = $LASTEXITCODE
+Get-Content $fieldLog
+if ($testExit -ne 0 -or
+    (Select-String -Path $fieldLog -Pattern 'SCRIPT ERROR|^ERROR') -or
+    -not (Select-String -Path $fieldLog -Pattern 'RG_MINIMAP_FIELD PASS')) {
+    throw 'Minimap field test failed; see out/minimap_field_test.log'
+}
 & $godotExe --headless --path $gameDir --quit-after 1000 --script res://scripts/test_presentation.gd *> $logPath
 $testExit = $LASTEXITCODE
 Get-Content $logPath

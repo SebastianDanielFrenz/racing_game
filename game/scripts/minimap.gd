@@ -18,6 +18,8 @@ var radius_m := 800.0:
 		_redraw_layers()
 
 var _lines: Array = []
+var _field_tiles: Dictionary = {} # tile key -> {tex: ImageTexture, content_key, x, y, size_m}; fields plan F6
+var _field_layer: _FieldLayer
 var _route := PackedVector2Array()
 var _centre := Vector2.ZERO # what the map turns around: the car, or the drone
 var _yaw_rad := 0.0
@@ -31,6 +33,7 @@ var _mesh: ArrayMesh
 
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const EDGE_MARGIN_PX := 10.0 # a car outside the view stops this far inside the minimap's edge
+const FIELD_ALPHA := 0.8 # the field layer's opacity over the map surface, under the roads
 const PINNED_ALPHA := 0.65 # ... and fades, so that it does not read as a position on the map
 
 # The road and route lines in session coordinates; its transform maps them heading-up onto the minimap.
@@ -40,6 +43,17 @@ class _MapLayer extends Node2D:
 		var probe_t0 := Time.get_ticks_usec()
 		map._draw_lines(self)
 		preload("res://scripts/frame_probe.gd").add("minimap_draw", Time.get_ticks_usec() - probe_t0)
+
+# The fields: one texture per 1024 m tile (rg::FieldMapView), below the lines. A child of the line layer, behind its
+# parent, so it follows the same transform. A tile's row 0 is its north edge and the layer's y axis points north,
+# so each is drawn flipped.
+class _FieldLayer extends Node2D:
+	var map: Control
+	func _draw() -> void:
+		for tile: Dictionary in map._field_tiles.values():
+			var size_m: float = tile.size_m
+			draw_set_transform(Vector2(tile.x, tile.y + size_m), 0.0, Vector2(1.0, -1.0))
+			draw_texture_rect(tile.tex, Rect2(0.0, 0.0, size_m, size_m), false, Color(1, 1, 1, map.FIELD_ALPHA))
 
 # The car, drawn over the lines. At the centre pointing up, except while flying.
 class _CarMarker extends Node2D:
@@ -61,6 +75,11 @@ func _ready() -> void:
 	_layer = _MapLayer.new()
 	_layer.map = self
 	add_child(_layer)
+	_field_layer = _FieldLayer.new()
+	_field_layer.map = self
+	_field_layer.show_behind_parent = true
+	_field_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_layer.add_child(_field_layer)
 	_marker = _CarMarker.new()
 	add_child(_marker)
 	_drone_marker = _DroneMarker.new()
@@ -72,6 +91,30 @@ func _ready() -> void:
 
 func set_map(map: Dictionary) -> void:
 	_lines = map.get("lines", [])
+	_redraw_layers()
+
+# RgNavigation.get_field_map(): {tiles: [{key, x, y, size_m, texels, content_key, rgba?}]}. A tile's pixels come only
+# when its content changed, so the texture is kept per key; a tile missing from the list is dropped.
+func set_field_map(field_map: Dictionary) -> void:
+	var keep := {}
+	for tile: Dictionary in field_map.get("tiles", []):
+		var key: int = tile.key
+		keep[key] = true
+		var have: Dictionary = _field_tiles.get(key, {})
+		if tile.has("rgba"):
+			var image := Image.create_from_data(tile.texels, tile.texels, false, Image.FORMAT_RGBA8, tile.rgba)
+			image.generate_mipmaps()
+			have = {"tex": ImageTexture.create_from_image(image)}
+		if have.is_empty():
+			continue # a tile without pixels we never got: the next frame brings them
+		have["content_key"] = tile.content_key
+		have["x"] = tile.x
+		have["y"] = tile.y
+		have["size_m"] = tile.size_m
+		_field_tiles[key] = have
+	for key: int in _field_tiles.keys():
+		if not keep.has(key):
+			_field_tiles.erase(key)
 	_redraw_layers()
 
 func set_route(polyline: PackedVector2Array) -> void:
@@ -103,6 +146,8 @@ func _redraw_layers() -> void:
 	if _layer == null:
 		return
 	_layer.queue_redraw()
+	if _field_layer != null:
+		_field_layer.queue_redraw()
 	_place_layer()
 
 # Session metres -> minimap pixels.

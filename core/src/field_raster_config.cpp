@@ -144,10 +144,17 @@ std::optional<FieldRasterConfig> load_field_raster_config(const std::string& pat
         out.soil_range_m = s.number("soil_range_m", 0.0, 100000.0);
         s.finish();
     }
+    if (const json* m = r.field("map")) {
+        Reader s(*m, "field_render.map", err);
+        out.map.texels = s.integer("tile_texels", 16, 4096);
+        if (s.ok() && (out.map.texels & (out.map.texels - 1)) != 0) s.fail("tile_texels: must be a power of two");
+        out.map.cache_tiles = s.integer("cache_tiles", 1, 4096);
+        s.finish();
+    }
     if (const json* src = r.field("sources")) {
         if (!src->is_object()) r.fail("sources: an object expected");
         else {
-            for (const char* need : {"ids", "table", "view"})
+            for (const char* need : {"ids", "table", "view", "map"})
                 if (r.ok() && (!src->contains(need) || !(*src)[need].is_string() || (*src)[need].get<std::string>().size() < 4))
                     r.fail(std::string("sources: no source for \"") + need + "\"");
         }

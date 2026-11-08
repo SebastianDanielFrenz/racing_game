@@ -94,7 +94,7 @@ Detail is chosen by metres per pixel, not by view radius, so the minimap and the
 | Land colour | `g2m.terrain.class` land class, `g2m.src.landcover` where the release has no class layer | Always | The pyramid level with about one node per pixel (level 0 at 1 m/px up to level 6 at 64 m/px; coarser stays at 6, scaled) |
 | Hillshade | `g2m.elev.base`, same level | Always, multiplied into the land colour at `hillshade_strength` 0.35 [AS] | Same |
 | Water | Land class water | Always, its own role | Same |
-| Fields | `g2m.fields.geom` | Below 8 m/px [AS] | One level |
+| Fields | `g2m.fields.geom` | Below 8 m/px [AS] | One level; the minimap already draws `rg::FieldMapView` tiles (`docs/fields_plan.md` 2.7a), the full map reads the same tiles |
 | Roads | `MapTile` detail / mid / far | Always | Detail below 2 m/px, mid below 16 m/px, far above [AS]; a data table, as `MapConfig` is |
 | Rail | `g2m.rail.geom` | Below 16 m/px [AS] | One level |
 | Buildings | OSM footprints | Below 2 m/px [AS] | Detail only |

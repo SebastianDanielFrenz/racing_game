@@ -114,6 +114,8 @@ func _process(delta: float) -> void:
 	_nav.request_map(focus.x, focus.y, _minimap.radius_m)
 	if _nav.poll_map():
 		_minimap.set_map(_nav.get_map())
+	if _nav.poll_field_map():
+		_minimap.set_field_map(_nav.get_field_map())
 	if _nav.poll_route():
 		var route: Dictionary = _nav.get_route()
 		_minimap.set_route(route.get("polyline", PackedVector2Array()))

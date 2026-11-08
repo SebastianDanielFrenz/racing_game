@@ -1,6 +1,6 @@
 # Fields in both games: polygons, rendering and the look seam (plan, 2026-11-04)
 
-Status: approved 2026-11-04; F1-F3 and F3b built (sections 1.3, 3.3, 2.3 and 2.5 "As built"). The owner answered the six questions
+Status: approved 2026-11-04; F1-F3 and F3b built (sections 1.3, 3.3, 2.3 and 2.5 "As built"); F5 is on claude/fields-f5 (2.6); F6 is built in 2.7a. The owner answered the six questions
 on 2026-11-04 (section 5); the weather trend (2.5), the billboard tier (2.6) and the multi-crop rule (3.1, 3.4) come
 from those answers.
 
@@ -450,6 +450,36 @@ Owner, 2026-11-04: "multiple crop types, crop states, ... do not have to align p
 - **Approximate:** the far id level (16 m texels, 1.8-8 km), the colour tier's vertex colours and the full map and
   minimap. They draw a field from its one row: the farm writes a `has_detail` field's row as the dominant crop and
   its mean state. The 1.8 km level boundary is the farm's existing near-far fade, not a new line.
+
+### 2.7a Map layer (F6, as built 2026-11-08)
+
+The minimap (and later the full map, `docs/full_map.md` section 4) draws fields from the same data as the colour tier:
+a field's table-row T0 colour in the `FieldColourSnapshot` the streamer publishes. No second source, no second table.
+
+- **Tiles.** `rg/field_map.h`: one RGBA tile per level-2 tile (1024 m), 256 texels a side = 4 m a texel [AS]
+  (`data/world/field_render.json` "map": `tile_texels`, `cache_tiles`). A texel takes the field `FieldIndex::field_at`
+  gives for the texel centre (`g2m::field_polygon_contains`, boundary inside, lowest id wins), so the map and the
+  ground agree. A field without a colour leaves its texels transparent, as the colour tier keeps the terrain there; a
+  higher id under it does not show through. Rows run north first. The row bytes are sqrt of linear light, so a map byte
+  is `srgb((b/255)^2)`.
+- **Worker.** `FieldMapView` (request/poll like `rg::MapView`): builds only tiles where `FieldIndex::complete_at` holds
+  (a tile never shows a half-streamed field), rebuilds a tile only when its `content_key` (FNV-1a over the key, texel
+  count and every (field id, colour) touching it) changed. A board version with the same content gives a new frame and
+  no rebuild.
+- **Godot.** `RgNavigation.poll_field_map()/get_field_map()` hands each tile's pixels over once per content key; the
+  minimap keeps an `ImageTexture` per key (mipmapped, linear) and draws them in a `_FieldLayer` behind the road layer
+  (same transform, redrawn only on change). Fields at 0.8 opacity over the map surface.
+- **Cost.** A tile build is ~0.5-2 ms with a handful of fields (test timing); the real-world 7 x 7 tile view (3 km radius)
+  built in one frame batch with 1782 fields resident. Per-frame cost is the recorded canvas replay, as the road layer.
+- **Check.** `game/scripts/field_f6_measure.gd` (headless, real world): 49 tiles, 30.6 % of the texels coloured, stitched
+  to `out/field_shots/f6_map.png`. Fields' outlines, north up, no tile seams.
+- **Tests.** `tests/unit/test_field_map.cpp` (every texel equals `field_at` at its centre, 256 and 64 texels, overlap,
+  uncoloured lowest id, content key, tile selection, the worker's complete-tile rule and rebuild rule; sabotages M1-M5
+  listed in its header) and `game/scripts/minimap_field_test.gd` (tile bookkeeping; S1-S3), registered in
+  `tools/test_presentation.ps1`.
+- **Not done:** the full map's land/hillshade pyramid (stage 2 of `docs/full_map.md` section 11) does not exist yet; the
+  field layer there reads these same tiles below 8 m/px and needs a coarser level (16 m, 64 m texels) built from the
+  same function with a larger texel size, no new data.
 
 ## 3. The seam: field look sources
 
