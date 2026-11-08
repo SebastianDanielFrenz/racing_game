@@ -513,7 +513,7 @@ off screen, 1280 × 720 and 1924 × 1061 - the planner's sizes in place of 2560 
 
 - **Deviations.**
   - The impostors carry colour only, no normal atlas: the quads are lit with an up normal, the same as the tufts' far light.
-  - Clump bottoms can look scalloped where the alpha cut meets the lid.
+  - Clump bottoms looked scalloped where the alpha cut meets the lid or ground. Since the follow-up (4a) the alpha cut falls to 0.3 x its value over the lowest 18 % of a clump quad (`FOOT_FILL`, `FOOT_CUT` in crop_billboard.gdshader, AS), so the ragged blade bottoms fill in: the far clump rows at a field edge now end in a flat foot. Shots `out/field_shots/f5c_foot_compare.png` (before above, after below) and `f5c_after/`.
   - The owner review of the band at the F5 stop is still open.
   The near tufts cost the billboard tier +0.045 ms (720p) and +0.13 ms (1924 × 1061) in tufts at the seat. The 1924 × 1061 reruns on
   2026-11-08 read 0.32-0.66 ms for the billboards of every tier, medium and high included (code unchanged, 0.15-0.32 before), with
