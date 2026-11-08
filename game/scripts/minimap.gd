@@ -53,7 +53,7 @@ class _FieldLayer extends Node2D:
 		for tile: Dictionary in map._field_tiles.values():
 			var size_m: float = tile.size_m
 			draw_set_transform(Vector2(tile.x, tile.y + size_m), 0.0, Vector2(1.0, -1.0))
-			draw_texture_rect(tile.tex, Rect2(0.0, 0.0, size_m, size_m), false, Color(1, 1, 1, map.FIELD_ALPHA))
+			draw_texture_rect(tile.tex, Rect2(0.0, 0.0, size_m, size_m), false)
 
 # The car, drawn over the lines. At the centre pointing up, except while flying.
 class _CarMarker extends Node2D:
@@ -78,6 +78,7 @@ func _ready() -> void:
 	_field_layer = _FieldLayer.new()
 	_field_layer.map = self
 	_field_layer.show_behind_parent = true
+	_field_layer.modulate.a = FIELD_ALPHA
 	_field_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_layer.add_child(_field_layer)
 	_marker = _CarMarker.new()

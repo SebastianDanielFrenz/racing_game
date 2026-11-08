@@ -62,7 +62,6 @@ func _run() -> void:
 	var cols := int((max_x - min_x) / 1024.0) + 1
 	var rows := int((max_y - min_y) / 1024.0) + 1
 	var sheet := Image.create(cols * per, rows * per, false, Image.FORMAT_RGBA8)
-	sheet.fill(Color(0.12, 0.13, 0.15, 1.0))
 	for t: Dictionary in tiles.values():
 		var image: Image = t.tex.get_image()
 		if image.has_mipmaps():
