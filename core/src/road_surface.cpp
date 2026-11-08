@@ -27,7 +27,58 @@ constexpr double kTieInMaxRampM = 3.0;
 constexpr double kTieInFullGapM = 0.5;
 constexpr double kTieInGapBandM = 0.5;
 }
-RoadSurfacePatch::RoadSurfacePatch(const g2m::RoadGeomTile& geometry,double verge_drop,const RoadSeparation& separation,bool carve_unpaved) : verge_drop_m_(verge_drop),separation_(separation) {
+std::vector<LevelledWay> level_declined_unpaved(const g2m::RoadGeomTile& geometry,const g2m::RoadDemSampler& dem) {
+    std::vector<LevelledWay> out;
+    const auto& graph=geometry.source.graph;const auto zone=geometry.source.key.zone;
+    std::vector<std::array<double,3>> pts;std::vector<double> raw,smooth_z;
+    for(const auto& entry:geometry.entries) {
+        if(entry.profile) continue;
+        const auto way=std::lower_bound(graph.ways.begin(),graph.ways.end(),entry.way_id,[](const auto& w,auto id){return w.osm_id<id;});
+        if(way==graph.ways.end()||way->osm_id!=entry.way_id) continue;
+        if(entry.stretch.end_ref<=entry.stretch.start_ref||entry.stretch.end_ref>=way->node_ids.size()) continue;
+        const auto attrs=g2m::resolve_road_attributes(*way);
+        if(!attrs||attrs->bridge||attrs->tunnel||attrs->land_class!=g2m::LandClass::UnpavedRoad) continue;
+        pts.clear();bool complete=true;
+        for(auto r=entry.stretch.start_ref;r<=entry.stretch.end_ref&&complete;++r) {
+            const auto id=way->node_ids[r];
+            const auto it=std::lower_bound(graph.nodes.begin(),graph.nodes.end(),id,[](const auto& n,auto v){return n.osm_id<v;});
+            if(it==graph.nodes.end()||it->osm_id!=id){complete=false;break;}
+            const double x=it->position.x/1000.0,y=it->position.y/1000.0;
+            if(pts.empty()||std::hypot(x-pts.back()[0],y-pts.back()[1])>1e-6) {
+                if(!pts.empty()) {   // subdivide to <= kLevelStepM
+                    const auto prev=pts.back();const double len=std::hypot(x-prev[0],y-prev[1]);
+                    const int n=std::max(1,static_cast<int>(std::ceil(len/kLevelStepM)));
+                    for(int k=1;k<n;++k)pts.push_back({prev[0]+(x-prev[0])*k/n,prev[1]+(y-prev[1])*k/n,0});
+                }
+                pts.push_back({x,y,0});
+            }
+        }
+        if(!complete||pts.size()<2) continue;
+        raw.assign(pts.size(),0);std::vector<double> station(pts.size(),0);
+        for(std::size_t i=0;i<pts.size();++i) {
+            if(i)station[i]=station[i-1]+std::hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);
+            const auto h=dem.sample(zone,{std::llround(pts[i][0]*1000),std::llround(pts[i][1]*1000)});
+            if(!h.ok()){complete=false;break;}
+            raw[i]=h.value()/256.0;
+        }
+        if(!complete) continue;
+        smooth_z.assign(pts.size(),0);
+        for(std::size_t i=0;i<pts.size();++i) {   // triangular window, truncated (renormalised) at the ends
+            double sum=0,weight=0;
+            for(std::size_t j=i;j<pts.size()&&station[j]-station[i]<kLevelSmoothM;++j){const double w=1-(station[j]-station[i])/kLevelSmoothM;sum+=w*raw[j];weight+=w;}
+            for(std::size_t j=i;j-->0&&station[i]-station[j]<kLevelSmoothM;){const double w=1-(station[i]-station[j])/kLevelSmoothM;sum+=w*raw[j];weight+=w;}
+            smooth_z[i]=sum/weight;
+        }
+        LevelledWay lw;lw.way=entry.way_id;lw.start_ref=entry.stretch.start_ref;
+        lw.half_width=attrs->width_mm/2000.0;lw.shoulder=attrs->shoulder_mm/1000.0;lw.blend=attrs->blend_mm/1000.0;lw.crown=attrs->crown_per_mille/1000.0;
+        for(const auto& [key,value]:way->tags) if(key=="layer") {int parsed=0;const auto result=std::from_chars(value.data(),value.data()+value.size(),parsed);if(result.ec==std::errc{}&&result.ptr==value.data()+value.size())lw.layer=parsed;}
+        lw.points.reserve(pts.size());
+        for(std::size_t i=0;i<pts.size();++i)lw.points.push_back({pts[i][0],pts[i][1],smooth_z[i]});
+        out.push_back(std::move(lw));
+    }
+    return out;
+}
+RoadSurfacePatch::RoadSurfacePatch(const g2m::RoadGeomTile& geometry,double verge_drop,const RoadSeparation& separation,bool carve_unpaved,const std::vector<LevelledWay>* levelled) : verge_drop_m_(verge_drop),separation_(separation) {
     decks=build_road_decks(geometry,separation);
     for(const auto& deck:decks) {
         if(deck->tunnel_floor)continue;
@@ -111,6 +162,20 @@ RoadSurfacePatch::RoadSurfacePatch(const g2m::RoadGeomTile& geometry,double verg
                 for(int x=bin(std::min(s.x0,s.x1)-radius);x<=bin(std::max(s.x0,s.x1)+radius);++x)
                     bins_[{x,y}].push_back(index);
             a=std::move(b); za=std::move(zb);
+        }
+    }
+    if(carve_unpaved&&levelled) for(const auto& w:*levelled) {
+        if(w.points.size()<2) continue;
+        ++levelled_ways;
+        for(std::size_t i=1;i<w.points.size();++i) {
+            const auto& a=w.points[i-1];const auto& b=w.points[i];
+            Segment s{a[0],a[1],a[2],b[0],b[1],b[2],w.half_width,w.shoulder,w.blend,w.crown,w.way,w.start_ref,w.layer,false,
+                DeckPlane{false,0,0,0,0},DeckPlane{false,0,0,0,0},std::nullopt,0};
+            const double radius=s.half_width+s.shoulder+s.blend;
+            const auto index=segments_.size(); segments_.push_back(s);
+            for(int y=bin(std::min(s.y0,s.y1)-radius);y<=bin(std::max(s.y0,s.y1)+radius);++y)
+                for(int x=bin(std::min(s.x0,s.x1)-radius);x<=bin(std::max(s.x0,s.x1)+radius);++x)
+                    bins_[{x,y}].push_back(index);
         }
     }
 }
