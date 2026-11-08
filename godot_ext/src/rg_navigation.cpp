@@ -3,10 +3,15 @@
 
 #include "rg_simulation.h"
 
+#include "rg/field_raster_config.h"
 #include "rg/world_terrain.h"
 
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
+
+#include <cstring>
+#include <filesystem>
 
 namespace rg_godot {
 
@@ -40,6 +45,8 @@ bool RgNavigation::initialize_shared(RgSimulation* sim, const godot::String& con
     const g2m::geo::SessionFrame& frame = terrain->frame();
     const double e0 = static_cast<double>(frame.e0_m());
     const double n0 = static_cast<double>(frame.n0_m());
+    e0_ = e0;
+    n0_ = n0;
     // The planner's region build asks at the lowest priority; the minimap at render priority.
     rg::RoadGraphTileSource region_source = [terrain](const g2m::TileKey& key) {
         return terrain->road_graph_tile(key, g2m::world::Priority::Warm);
@@ -50,12 +57,25 @@ bool RgNavigation::initialize_shared(RgSimulation* sim, const godot::String& con
         config_);
     map_view_ = std::make_unique<rg::MapView>(map_source, frame.zone(), e0, n0, rg::map_config_for(lod_choice_),
                                               config_.map_cache_max_tiles);
+    // The map's field layer: the colour board exists whenever the world serves fields (it holds an empty snapshot
+    // until the streamer publishes). Its sizes come from field_render.json beside the planner config; defaults without.
+    if (const auto board = terrain->field_colour_board()) {
+        rg::FieldMapConfig map_config;
+        std::string field_err;
+        const std::filesystem::path field_render =
+            std::filesystem::path(config_path.utf8().get_data()).parent_path() / "field_render.json";
+        if (const auto render = rg::load_field_raster_config(field_render.string(), &field_err)) map_config = render->map;
+        field_map_view_ = std::make_unique<rg::FieldMapView>(board, frame.zone(), e0, n0, map_config);
+    }
     last_error_ = godot::String();
     return true;
 }
 
 void RgNavigation::release() {
     map_view_.reset(); // joins its worker (it holds the WorldTerrain)
+    field_map_view_.reset();
+    field_map_ = godot::Dictionary();
+    field_map_sent_.clear();
     planner_.reset();
     map_ = godot::Dictionary();
     route_ = rg::PlannedRoute{};
@@ -92,6 +112,41 @@ void RgNavigation::set_view_lod(const godot::Dictionary& choice) {
 
 void RgNavigation::request_map(double center_x, double center_y, double radius_m) {
     if (map_view_) map_view_->request(center_x, center_y, radius_m);
+    if (field_map_view_) field_map_view_->request(center_x, center_y, radius_m);
+}
+
+bool RgNavigation::poll_field_map() {
+    rg::FieldMapFrame f;
+    if (!field_map_view_ || !field_map_view_->poll(f)) return false;
+    godot::Dictionary d;
+    d["revision"] = static_cast<std::int64_t>(f.revision);
+    d["board_version"] = static_cast<std::int64_t>(f.board_version);
+    d["incomplete_tiles"] = static_cast<std::int64_t>(f.incomplete_tiles);
+    godot::Array tiles;
+    std::map<std::uint64_t, std::uint64_t> still_sent;
+    for (const rg::FieldMapTile& t : f.tiles) {
+        const std::uint64_t packed = t.key.packed();
+        godot::Dictionary tile;
+        tile["key"] = static_cast<std::int64_t>(packed);
+        tile["x"] = static_cast<double>(t.key.x) * 1024.0 - e0_;
+        tile["y"] = static_cast<double>(t.key.y) * 1024.0 - n0_;
+        tile["size_m"] = 1024.0;
+        tile["texels"] = t.texels;
+        tile["content_key"] = static_cast<std::int64_t>(t.content_key);
+        const auto sent = field_map_sent_.find(packed);
+        if (sent == field_map_sent_.end() || sent->second != t.content_key) {
+            godot::PackedByteArray bytes;
+            bytes.resize(static_cast<std::int64_t>(t.rgba->size()));
+            std::memcpy(bytes.ptrw(), t.rgba->data(), t.rgba->size());
+            tile["rgba"] = bytes;
+        }
+        still_sent[packed] = t.content_key;
+        tiles.append(tile);
+    }
+    field_map_sent_ = std::move(still_sent); // a tile that left the view is sent again when it returns
+    d["tiles"] = tiles;
+    field_map_ = d;
+    return true;
 }
 
 bool RgNavigation::poll_map() {
@@ -208,6 +263,8 @@ void RgNavigation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("request_map", "center_x", "center_y", "radius_m"), &RgNavigation::request_map);
     godot::ClassDB::bind_method(D_METHOD("poll_map"), &RgNavigation::poll_map);
     godot::ClassDB::bind_method(D_METHOD("get_map"), &RgNavigation::get_map);
+    godot::ClassDB::bind_method(D_METHOD("poll_field_map"), &RgNavigation::poll_field_map);
+    godot::ClassDB::bind_method(D_METHOD("get_field_map"), &RgNavigation::get_field_map);
     godot::ClassDB::bind_method(D_METHOD("plan_route", "sx", "sy", "hx", "hy", "dx", "dy"), &RgNavigation::plan_route);
     godot::ClassDB::bind_method(D_METHOD("clear_route"), &RgNavigation::clear_route);
     godot::ClassDB::bind_method(D_METHOD("poll_route"), &RgNavigation::poll_route);

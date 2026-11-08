@@ -239,6 +239,8 @@ TEST_CASE("field raster config: field_render.json loads with the farm's raster n
     CHECK(c.fade_m[0] == 2500.0);
     CHECK(c.fade_m[1] == 3000.0);
     CHECK(c.soil_range_m == 250.0);
+    CHECK(c.map.texels == 256);
+    CHECK(c.map.cache_tiles == 64);
     CHECK(c.page_mm(0) == 1024000);
     CHECK(c.page_mm(1) == 4096000);
     CHECK(c.id_layers_total() == 72);
@@ -286,6 +288,9 @@ TEST_CASE("field raster config: rejections", "[fields][field_raster]") {
     reject("[2500.0, 3000.0]", "[3000.0, 2500.0]", "start < end");
     reject("\"soil_range_m\": 250.0", "\"soil_range_m\": \"far\"", "a number expected");
     reject("\"layers_per_frame\": 2", "\"layers_per_frame\": 0", "out of range");
+    reject("\"tile_texels\": 256", "\"tile_texels\": 200", "tile_texels: must be a power of two");
+    reject("\"cache_tiles\": 64", "\"cache_tiles\": 0", "out of range");
+    reject("\"map\": \"AS: one map tile", "\"maps\": \"AS: one map tile", "no source for \"map\"");
     reject("\"view\": \"AS: fade_m", "\"views\": \"AS: fade_m", "no source for \"view\"");
     reject("{\"id\": \"far\", \"texel_mm\": 16000, \"toroid\": 6, \"reach_m\": 0}",
            "{\"id\": \"far\", \"texel_mm\": 16000, \"toroid\": 6, \"reach_m\": 0}, {\"id\": \"x\", \"texel_mm\": 16000, \"toroid\": 6, \"reach_m\": 0}",

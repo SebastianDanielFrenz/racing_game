@@ -5,6 +5,7 @@
 // one world (initialize_shared ... release).
 #pragma once
 
+#include "rg/field_map.h"
 #include "rg/lod_settings.h"
 #include "rg/map_view.h"
 #include "rg/route_planner.h"
@@ -14,6 +15,8 @@
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/string.hpp>
 
+#include <cstdint>
+#include <map>
 #include <memory>
 
 namespace rg_godot {
@@ -45,6 +48,15 @@ public:
     bool poll_map();
     [[nodiscard]] godot::Dictionary get_map() const { return map_; }
 
+    // The map's field layer (fields plan F6, rg/field_map.h): the same request as the road geometry; poll_field_map() is
+    // true when a new frame arrived, get_field_map() then returns {revision, board_version, incomplete_tiles,
+    // tiles: [{key, x, y (session metres of the tile's south-west corner), size_m, texels, content_key, rgba}]}. rgba
+    // (PackedByteArray, texels * texels * 4, north row first, sRGB) is present only when the tile's content_key
+    // differs from the one last handed out for that key, so a texture cache keyed by `key` is all the script needs.
+    // Empty without fields (no board, or the layer off).
+    bool poll_field_map();
+    [[nodiscard]] godot::Dictionary get_field_map() const { return field_map_; }
+
     // Route: from (sx, sy) driving along (hx, hy) to (dx, dy), session metres. Returns the request serial.
     std::int64_t plan_route(double sx, double sy, double hx, double hy, double dx, double dy);
     void clear_route();
@@ -66,6 +78,10 @@ private:
     std::unique_ptr<rg::RoutePlanner> planner_;
     std::unique_ptr<rg::MapView> map_view_;
     godot::Dictionary map_;
+    std::unique_ptr<rg::FieldMapView> field_map_view_;
+    godot::Dictionary field_map_;
+    double e0_ = 0.0, n0_ = 0.0; // the session frame's origin (grid metres), for the field map tiles
+    std::map<std::uint64_t, std::uint64_t> field_map_sent_; // TileKey::packed -> content_key handed out
     rg::PlannedRoute route_;
     bool has_route_ = false;
     godot::Dictionary route_dict_;

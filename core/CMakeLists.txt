@@ -113,6 +113,7 @@ add_library(rg_core STATIC
     src/field_weather_trend.cpp
     src/field_table_feed.cpp
     src/field_colours.cpp
+    src/field_map.cpp
     src/field_streamer.cpp
     src/field_geometry.cpp
     src/field_raster_config.cpp
