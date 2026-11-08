@@ -181,6 +181,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$env:RG_HARNESS = '1' # harness run: the game never captures or warps the real OS cursor (mouse_guard.gd)
 if ($TerrainStream) {
     $TerrainPreview = $true
     if (-not $PSBoundParameters.ContainsKey('QuitAfterFrames')) { $QuitAfterFrames = 200000 }
