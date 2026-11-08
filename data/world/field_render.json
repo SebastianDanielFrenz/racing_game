@@ -23,10 +23,38 @@
   "tile_texels": 256,
   "cache_tiles": 64
  },
+ "crops": {
+  "patch_mm": 16000,
+  "tufts_full": 4096,
+  "tufts_quarter": 1024,
+  "patches_per_frame": 8,
+  "max_patch_fit_m": 0.25,
+  "lid_range_m": 300.0,
+  "billboard": {"cell_m": [2.0, 4.0], "mid_m": 120.0, "mid_band_m": 20.0, "reach_m": 250.0, "fade_m": 40.0},
+  "tiers": [
+   {"id": "billboard", "tuft_full_m": 3.0, "tuft_reach_m": 10.0, "tuft_width_m": 0.14, "lid": false, "billboards": true, "band_m": 7.0, "billboard_from_m": 0.0},
+   {"id": "medium", "tuft_full_m": 8.0, "tuft_reach_m": 30.0, "tuft_width_m": 0.14, "lid": true, "billboards": true, "band_m": 20.0, "billboard_from_m": 0.0},
+   {"id": "high", "tuft_full_m": 16.0, "tuft_reach_m": 40.0, "tuft_width_m": 0.14, "lid": true, "billboards": true, "band_m": 24.0, "billboard_from_m": 0.0}
+  ],
+  "look": {
+   "tuft_look": [0.55, 1.05, 0.12, 0.8],
+   "tuft_wind": [0.06, 1.7, 0.9],
+   "tuft_young": [0.4, 0.25, 4.0, 0.14],
+   "lid": [0.15, 0.12, 0.8, 0.6],
+   "lid_rise": [0.25, 1.0],
+   "lid_depth": [0.15, 0.5, 0.35, 0.45],
+   "lid_macro": [0.13, 0.5],
+   "canopy_tile_m": 8.0,
+   "view_cover": [0.005, 0.2, 0.6],
+   "weed_tile": [1.5, 0.4, 1.1, 7.0],
+   "billboard_look": [0.5, 1.0, 1.0, 1.0]
+  }
+ },
  "sources": {
   "ids": "D: the farm's field_region.json ids block (farm docs/farm/rendering.md section 6, stage 4), kept as the farm has it except the near reach, so racing_game's pages match the farm's bytes: two levels of 6 x 6 pages of 256 x 256 texels, 4 m texels in 1024 m pages (read to 1500 m) and 16 m texels in 4096 m pages. A 6 x 6 toroid keeps two whole pages in every direction from the camera's page, 2048 m near. reach_m 1500 [AS] (the farm has 1800): the margin left after a page change is 2048 - 1500 = 548 m, 6.6 s at 300 km/h (83 m/s), against 248 m (3 s) at 1800; rg::field_drive_late_pages checks it against the streamer's plan order. sd_range_texels 2: the stored signed distance is only read within one texel of the texel centre, so two texels of range give 0.06 m (near) and 0.25 m (far) steps. thin_bias_permille 0 (off, the farm owner's decision): a field thinner than one texel owns a texel only if a texel centre falls inside it. layers_per_frame and plan_hz bound the main-thread upload work (AS).",
   "table": "AS: the farm's value. A day's recolour changes one or two table layers, each at most 0.19 ms to upload (farm FR section 12 stage 4, [M]).",
   "view": "AS: fade_m is cut from the farm's 6000-8000 m to 2500-3000 m because racing_game streams fields only to FieldStreamerConfig::reach_m = 3000 m (docs/fields_plan.md 2.4), so the id raster has nothing to show beyond it; the F3 colour tier (vertex colours) shows from there. soil_range_m: the farm's value, the soil texture only modulates a field's colour this close (farm FR section 7).",
-  "map": "AS: one map tile per level-2 tile (1024 m), 256 texels a side = 4 m a texel, the near id raster's texel and half the 8 m/px below which docs/full_map.md section 4 draws fields; a tile is 256 KiB of RGBA. cache_tiles 64 holds a 8 x 8 km square (16 MiB), more than the minimap's 800 m view and the 3000 m the streamer serves fields to."
+  "map": "AS: one map tile per level-2 tile (1024 m), 256 texels a side = 4 m a texel, the near id raster's texel and half the 8 m/px below which docs/full_map.md section 4 draws fields; a tile is 256 KiB of RGBA. cache_tiles 64 holds a 8 x 8 km square (16 MiB), more than the minimap's 800 m view and the 3000 m the streamer serves fields to.",
+  "crops": "D: the farm's field_render.json crop block and detail tiers (farm docs/farm/rendering.md section 8, measured on the desktop bench: medium tufts full to 8 m, quarter to 30 m; high 16/40 m; 0.14 m ribbons; 16 m patches of 4096 tufts, the quarter set 1024) and its ground keys of the lid and tufts (look: tuft_look, tuft_wind, tuft_young, lid, lid_rise, lid_depth, lid_macro, canopy_tile_m, view_cover, weed_tile - each AS in the farm, tuned against its seat shots 2026-11-01). New in F5 (docs/fields_plan.md 2.6), AS unless marked: billboard cells 2 m to 120 m and 4 m to 250 m (the plan's 300 m cut to 250 so the lid, range 300 m, outlasts them), the 2-to-4 m swap over 20 m, the clumps sinking into the lid over the last 40 m; band_m, the width of the tuft-to-billboard band ending at the tuft reach, 20 m medium and 24 m high [M]: the widest each tier allows without starting the band inside the full density (medium 10-30 m against full to 8 m, high 16-40 m against full to 16 m), and the band walk of tools/cropgen/band_metric.py reads them as quiet (frame-to-frame change against the motion alone 1.03 medium / 1.01 high, hard switch 1.33 / 1.20; docs/fields_plan.md 'As built in F5'); the billboard tier draws clumps from 10 m with no tufts. billboard_look: alpha cut, weight of the second-nearest view in the cross-fade, width and height scale of a clump against the cell it stands for."
  }
 }

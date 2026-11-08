@@ -29,6 +29,7 @@
 #include "rg_simulation.h"
 #include "rg_steering_assist.h"
 #include "rg_terrain_view.h"
+#include "rg_field_crop_view.h"
 #include "spatial_audio.h"
 
 #include <gdextension_interface.h>
@@ -67,6 +68,7 @@ void initialize_rg_godot_module(ModuleInitializationLevel p_level) {
     ClassDB::register_class<rg_godot::RgDriverActions>();
     ClassDB::register_class<rg_godot::RgCockpit>();
     ClassDB::register_class<rg_godot::RgTerrainView>();
+    ClassDB::register_class<rg_godot::RgFieldCropView>();
     ClassDB::register_class<rg_godot::RgNavigation>();
     ClassDB::register_class<rg_godot::RgRenderFocus>();
     ClassDB::register_class<rg_godot::RgRingStreamer>();

@@ -644,6 +644,36 @@ TEST_CASE("field raster: a strip thinner than a texel is kept by the thin-field 
     CHECK(on > 0.9);
 }
 
+// FieldGeometry::contains (F5: the crop view's in-field marks) against the raster's exact signed distance, an independent walk of the
+// same rings. Sabotage seen to fail (2026-11-04): only the outer ring walked (the hole ignored) -> the hole's middle reads as in.
+TEST_CASE("field geometry: contains agrees with the exact distance, holes included", "[fields][field_geometry][field_raster]") {
+    const PageRig rig(scene(1.0), 0, kE0 + 10, kN0 + 10);
+    std::vector<std::uint32_t> scratch;
+    const auto in = [&](double e, double n) {
+        return rig.geometry->contains(static_cast<std::int64_t>(std::llround((kE0 + e) * 1000.0)), static_cast<std::int64_t>(std::llround((kN0 + n) * 1000.0)), scratch);
+    };
+    // field 1003: 100..220 x 350..430, hole 140..180 x 375..405
+    CHECK(in(120, 390));
+    CHECK_FALSE(in(160, 390)); // the hole
+    CHECK(in(140, 390));       // on the hole's edge
+    CHECK_FALSE(in(90, 390));
+    Lcg rng;
+    int checked = 0, inside = 0;
+    for (int i = 0; i < 4000; ++i) {
+        const double e = rng.next() * 600.0, n = rng.next() * 600.0;
+        double best = -1e18;
+        for (std::uint32_t r = 0; r < rig.geometry->size(); ++r)
+            best = std::max(best, static_cast<double>(rig.raster.exact_distance(r, (kE0 + e) * 1000.0, (kN0 + n) * 1000.0).sd_mm));
+        if (std::fabs(best) < 1.0) continue; // on an outline to the millimetre: either answer is fine
+        ++checked;
+        if (best > 0.0) ++inside;
+        INFO("e " << e << " n " << n << " sd " << best);
+        CHECK(in(e, n) == (best > 0.0));
+    }
+    CHECK(checked > 3900);
+    CHECK(inside > 400);
+}
+
 // ---- determinism --------------------------------------------------------------------------------------------------
 
 TEST_CASE("field raster: same inputs, same bytes", "[fields][field_raster]") {

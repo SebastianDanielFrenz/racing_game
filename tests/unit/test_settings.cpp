@@ -96,13 +96,14 @@ TEST_CASE("settings: renderer choice", "[settings][renderer]") {
     CHECK(s.get_string("graphics.renderer") == "mobile");
 }
 
-// Fields plan F4: the low tier joins the colour tier. Recorded sabotage (2026-11-04): "low" dropped from the choices in
-// core/src/settings.cpp -> this case fails ("low" is rejected and the round trip comes back as the default).
-TEST_CASE("settings: field detail off / colour / low", "[settings][fields]") {
+// Fields plan F4/F5: the low tier joins the colour tier, then the billboard, medium and high tiers. Recorded sabotages (2026-11-04):
+// "low" dropped from the choices in core/src/settings.cpp -> this case fails ("low" is rejected and the round trip comes back as the
+// default); "high" dropped -> the choice list check and the high round trip fail.
+TEST_CASE("settings: field detail off / colour / low / billboard / medium / high", "[settings][fields]") {
     const rg::SettingDef* def = rg::find_setting("graphics.field_detail");
     REQUIRE(def != nullptr);
     CHECK(def->type == rg::SettingType::Choice);
-    CHECK(def->choices == std::vector<std::string>{"off", "colour", "low"});
+    CHECK(def->choices == std::vector<std::string>{"off", "colour", "low", "billboard", "medium", "high"});
     CHECK(std::get<std::string>(def->default_value) == "colour"); // the default stays the colour tier
     CHECK(def->applies_live);
     rg::Settings s;
@@ -112,7 +113,13 @@ TEST_CASE("settings: field detail off / colour / low", "[settings][fields]") {
     rg::Settings back;
     CHECK(back.load_text(s.to_json()).invalid_keys.empty());
     CHECK(back.get_string("graphics.field_detail") == "low");
-    CHECK_FALSE(s.set("graphics.field_detail", std::string("medium"), &err)); // F5's tiers are not offered yet
+    for (const char* tier : {"billboard", "medium", "high"}) {
+        CHECK(s.set("graphics.field_detail", std::string(tier), &err));
+        rg::Settings round;
+        CHECK(round.load_text(s.to_json()).invalid_keys.empty());
+        CHECK(round.get_string("graphics.field_detail") == tier);
+    }
+    CHECK_FALSE(s.set("graphics.field_detail", std::string("ultra"), &err));
     CHECK(s.set("graphics.field_detail", std::string("off"), &err));
     CHECK(s.get_string("graphics.field_detail") == "off");
     s.reset("graphics.field_detail");

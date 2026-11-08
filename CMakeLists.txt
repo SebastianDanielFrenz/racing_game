@@ -279,6 +279,19 @@ if(RG_BUILD_TESTS)
   include(CTest)
   enable_testing()
   add_subdirectory(tests/unit)
+
+  # tools/cropgen (fields plan F5a): the Python unit tests of the crop art and the impostor atlas, skipped silently without Python 3 + numpy.
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import numpy"
+                    RESULT_VARIABLE RG_CROPGEN_NUMPY OUTPUT_QUIET ERROR_QUIET)
+    if(RG_CROPGEN_NUMPY EQUAL 0)
+      add_test(NAME cropgen_unittest
+               COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s "${CMAKE_SOURCE_DIR}/tools/cropgen"
+               WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+      set_tests_properties(cropgen_unittest PROPERTIES LABELS "fields" TIMEOUT 300)
+    endif()
+  endif()
 endif()
 
 if(RG_BUILD_SERVER)

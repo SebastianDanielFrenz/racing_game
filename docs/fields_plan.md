@@ -1,6 +1,6 @@
 # Fields in both games: polygons, rendering and the look seam (plan, 2026-11-04)
 
-Status: approved 2026-11-04; F1-F3 and F3b built (sections 1.3, 3.3, 2.3 and 2.5 "As built"); F5 is on claude/fields-f5 (2.6); F6 is built in 2.7a. The owner answered the six questions
+Status: approved 2026-11-04; F1-F6 built (sections 1.3, 3.3, 2.3, 2.5, 2.6 and 2.7a "As built"). The owner answered the six questions
 on 2026-11-04 (section 5); the weather trend (2.5), the billboard tier (2.6) and the multi-crop rule (3.1, 3.4) come
 from those answers.
 
@@ -395,8 +395,9 @@ are still a good way of describing it"); F3b's shots add the same dates in a dry
   running maximum over all earlier days, so a field that ripened early in a dry July does not turn green again
   after a wet August.
 - **Degree-day shift is small.** About ±1 day. ps_environment's weather has no year-level temperature anomaly, so
-  the 90-day water index carries the shift (up to ±10 days). Seed 1: 2018 is dry (20 July: 90-day index -0.99,
-  shift +10.2 days, dryness 0.81); 2026, 2019 and 2023 are wet (shift about -9.6 days).
+  the 90-day water index carries the shift (up to ±10 days). The years are generated, not the real ones (real weather
+  comes later, PHYS-086). Seed 1 gives a dry year at game year 2018 (20 July: 90-day index -0.99, shift +10.2 days,
+  dryness 0.81) and wet years at 2026, 2019 and 2023 (shift about -9.6 days).
 - **Grass layer.** `rg_grass_dryness` = the day's dryness × `weather_trend.grass_dryness`. It is published with
   each `FieldColourSnapshot` and set as a shader global when a new board version arrives. `terrain.gdshader`
   multiplies the grass layer, and the grass part of the field mix's ground mean, by
@@ -409,7 +410,8 @@ are still a good way of describing it"); F3b's shots add the same dates in a dry
   - each further day: 0.03 ms.
 - **Year mapping.** Game year Y uses trend year max(1, Y - 1990). 29 February shares 28 February's weather.
 - **Shots** (`field_shots.gd`, high and low view):
-  - `out/field_shots/f3b_trend_2560x1440/`: 15 June and 20 July 2018 (dry) and 2026 (wet);
+  - `out/field_shots/f3b_trend_2560x1440/`: 15 June and 20 July in a dry year (`dry_year_*`, game year 2018) and a
+    wet year (`wet_year_*`, game year 2026);
   - `cmp_july_dry_wet_high_tint2.jpg`: July, dry above, wet below, with the final tint;
   - `tint2/`: the dry July retaken after the tint was raised from (1.25, 1.02, 0.62).
 
@@ -430,8 +432,9 @@ not be very noticable."
 - **Handover.** A distance band (tuft reach − 10 m to tuft reach [AS]) where both draw. Each fades by a dithered
   (or alpha-to-coverage under MSAA) weight that is a smooth function of the camera distance per fragment, so the
   band follows the camera and has no line. No hard switch anywhere.
-- **Settings.** `graphics.field_detail`: off / colour / low / **billboard** (low + billboards from 10 m, no tufts,
-  the Frame candidate) / medium (lid + thin tufts + billboards beyond) / high (wide tufts + billboards beyond).
+- **Settings.** `graphics.field_detail`: off / colour / low / **billboard** (low + billboards, thin tufts out to 10 m,
+  no lid, the Frame candidate; the first F5 version had no tufts and left a bare ring 0-10 m round the camera, fixed
+  after the owner review) / medium (lid + thin tufts + billboards beyond) / high (wide tufts + billboards beyond).
 - **Cost.** About 18,000 quads in a half disc of 300 m over fields [D], one draw per patch; the vertex work is
   small and the cost is alpha-tested overdraw of 2-3 layers on the field part of the screen: 0.1-0.3 ms at
   1080p on the RX 7900 XT [E]. On the Frame it is measured against the colour tier in H5.
@@ -439,6 +442,85 @@ not be very noticable."
   difference metric across the band (mean colour and crop coverage in strips on both sides of the band, with
   bounds recorded in the test); a recorded sabotage, a hard switch at the band centre, fails the metric. The owner
   reviews the band at the F5 stop.
+
+**As built in F5** (2026-11-04, branch `claude/fields-f5`; measured on the real world, Rhein-Main fields config, release build, RX 7900 XT,
+off screen, 1280 × 720 and 1924 × 1061 - the planner's sizes in place of 2560 × 1440):
+
+- **What draws.** `graphics.field_detail` gains `billboard`, `medium` and `high` (`crops.tiers` in `data/world/field_render.json`).
+  `rg/field_crops.h` holds the engine-neutral rules: the tiers, the per-plant swap, the billboard layout and the patch fit. `RgFieldCropView`
+  places static MultiMesh patches of 16 m: tufts (`crop_tuft.gdshader`), the lid (`crop_lid.gdshader`, out to 300 m) and the billboard clumps
+  (`crop_billboard.gdshader`, cells of 2 m and then 4 m). The art comes from `tools/cropgen`: `crop_art.py` makes the tuft layers
+  (`data/textures/crop_art/`, `rg/crop_art_layers.h`) and `impostor.py` makes the impostor atlas from the same art (8 azimuths × 2
+  elevations). `field_detail_hook.gdshaderinc` is an empty stub for the farm's detail layer.
+- **Per-plant band (planner's change 1).** A plant does not fade per pixel. Each one swaps whole at its own distance,
+  start + u · width, where u is a hash of its cell (`field_crop_swap`). The tuft test is `d < swap` and the billboard test is `d >= swap`, on
+  the same distance, so at one spot exactly one of the two shows. The distance is the camera's distance to the cell's centre, camera height
+  included. `field_band_mode` (a shader global) is a debug switch for the controls: 1 is a hard switch at the band centre (u = 0.5) and 2 is
+  a screen-fixed dither.
+- **Band width (change 2).** `band_m` is 20 m in medium (band 10-30 m) and 24 m in high (16-40 m) [M]. Each is the widest band that does
+  not start inside full tuft density. The billboard tier has medium's thin tufts out to 10 m, full density to 3 m, band 7 m (3-10 m) [AS]:
+  medium's shape at a third of its distances, so the swap sits at the same place on the density ramp. It keeps `lid: false` (owner
+  decision pending); near tufts stand on the low tier's flat ground. Tufts in its 10 m ring: 2 full + 2 quarter patches in the seat view,
+  4096 and 1024 tufts a patch, 10,240 tufts (medium in the same view: 30,720); at most about 16-21 k when the camera stands at a patch corner. The 2 m to 4 m clump swap at 120 m uses the same rule with a 20 m band. Clumps sink into the lid over
+  the last 40 m of the 250 m reach (the plan said 300 m; the lid carries the crop from there).
+- **Time check (change 3)** (`tools/cropgen/band_metric.py`, driven by `game/scripts/field_f5_measure.gd`). A slow camera walk along a
+  field edge renders each frame twice: once as is, and once as a twin with the band test taken from the previous frame's eye (shader global
+  `field_band_eye`, read only by the band test). Frame minus twin therefore isolates the band's swaps.
+  The temporal change is the previous frame warped forward onto a ground plane fitted on the near strip, compared with the current frame. It
+  is divided per distance bin by the motion-only change of the per-plant walk, then smoothed over 3 bins. The score is the band's worst bin
+  over the mean of the strips outside the band.
+  Normalising by the strips' raw change alone failed: the clean walk read 1.0-2.0 depending on which field the edge search picked. Pitfalls
+  on the way: patches placed between the two renders (the harness now flushes after every camera move), and `_set_detail` re-setting the
+  wind (the walk zeroes it afterwards).
+
+  | temporal (bound 1.10) | per plant | hard switch | screen dither |
+  |---|---|---|---|
+  | medium, 1280 × 720 | 1.029 | 1.328 | 2.375 |
+  | high, 1280 × 720 | 1.009 | 1.202 | 1.858 |
+  | medium, 1924 × 1061 | 1.034 | 1.346 | 2.846 |
+  | high, 1924 × 1061 | 1.007 | 1.230 | 1.620 |
+  | billboard, 1280 × 720 | 1.059 | 1.265 | 2.311 |
+  | billboard, 1924 × 1061 | 1.057 | 1.266 | 2.173 |
+
+  | medium, 1280 × 720, other field | 1.015 | 1.389 | 1.791 |
+  | high, 1280 × 720, other field | 1.022 | 1.157 | 1.637 |
+
+  The first four rows are the full runs, rescored with the final metric. The two billboard rows were added with the near ring's tufts (final
+  harness, same metric). The last two before them are the final harness end to end; its edge search picked different fields. Both controls
+  fail the bound in every row. The band's swap share (frame against twin) is reported, not bounded.
+  A band ending at 10 m needs `far_gap_m` in `band_metric.py`: a clump 1 m tall against a 1.6 m eye hides ground out to 2.7 times its
+  distance, so the ground bins just beyond the band showed the band's own swaps and the far strip read 2.4 in the dither control (the
+  control scored 0.95 and did not fail). The harness now starts the far strip 2 x the band's end beyond it for a band that ends within 20 m
+  (billboard: strip 30-38 m); medium and high are unchanged (their numbers above did not move). The billboard tier's near strip (0-3 m)
+  is below the camera's view (the ground at 2.8 m is the lowest pixel row), so only the far strip is used there.
+- **Picture checks** (no pages needed, both sizes pass):
+  - plants stand on the ground: feet -14 / -19 px over the ground line, against 103 / 151 px when lifted 0.3 m;
+  - brown at the feet: green share 0.465 at the feet against 0.51-0.52 far out;
+  - the lid sits on the terrain: worst drawn tuft patch 0.134 m and worst drawn clump patch 0.248 m (`max_patch_fit_m` 0.25). 47 of about 944
+    clump patches are withheld (worst 2.13 m off the ground).
+  - The lid does not pop while the camera walks: the worst frame-to-frame step of the centre box's mean colour is 0.005 (medium) and
+    0.012 (high), bound 0.04. The check is about the lid, so it is not applied to the billboard tier (no lid); its centre box steps 0.09
+    in the per-plant walk (0.02 hard switch, 0.01 dither) - reported, not explained: the box sits on the 5-10 m ring where tufts and clumps
+    meet on flat ground.
+- **GPU** (ms of the whole frame added by each layer, ceilings tufts 1.1 / lid 0.4 / billboards 0.4 / total 2.0; seat / low view):
+
+  | | 1280 × 720 total | billboards | 1924 × 1061 total | billboards |
+  |---|---|---|---|---|
+  | billboard tier (before the near tufts) | 0.044 / 0.080 | -0.07 / -0.04 | 0.190 / 0.246 | 0.148 / 0.263 |
+  | billboard tier (with the near tufts) | 0.201 / 0.106 | 0.140 / 0.128 | 0.42 / 0.43 | 0.32-0.43 / 0.33-0.36 |
+  | medium | 0.193 / 0.226 | 0.181 / 0.070 | 0.333 / 0.406 | 0.203 / 0.335 |
+  | high | 0.359 / 0.186 | 0.113 / 0.077 | 0.479 / 0.370 | 0.321 / 0.109 |
+
+- **Deviations.**
+  - The impostors carry colour only, no normal atlas: the quads are lit with an up normal, the same as the tufts' far light.
+  - Clump bottoms can look scalloped where the alpha cut meets the lid.
+  - The owner review of the band at the F5 stop is still open.
+  The near tufts cost the billboard tier +0.045 ms (720p) and +0.13 ms (1924 × 1061) in tufts at the seat. The 1924 × 1061 reruns on
+  2026-11-08 read 0.32-0.66 ms for the billboards of every tier, medium and high included (code unchanged, 0.15-0.32 before), with
+  Chrome running: a noisy GPU, so the 0.4 ms billboard ceiling failed there in all tiers; the 720p run passes every ceiling.
+- **Shots.** `out/field_shots/f5_1280x720_sheet.png` and `f5_1924x1061_sheet.png` (tier × view), plus `f5_young_*` (young crop, seat and
+  control). After the owner review (near ring): `f5b_1280x720_sheet.png`, `f5b_1924x1061_sheet.png` and the side-by-side
+  `f5b_<size>_seat_compare.png` (billboard / seat against medium / seat).
 
 ### 2.7 Where per-cell accuracy ends
 

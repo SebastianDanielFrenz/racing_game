@@ -1,6 +1,8 @@
 // rg/field_geometry.cpp - see rg/field_geometry.h.
 #include "rg/field_geometry.h"
 
+#include "g2m/core/geom/exact.h"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -157,6 +159,33 @@ void FieldGeometry::candidates(const std::array<std::int64_t, 4>& box, std::int6
     }
     std::sort(out.begin(), out.end());
     out.erase(std::unique(out.begin(), out.end()), out.end());
+}
+
+bool FieldGeometry::contains(std::int64_t east_mm, std::int64_t north_mm, std::vector<std::uint32_t>& scratch) const {
+    candidates({east_mm, north_mm, east_mm, north_mm}, 0, scratch);
+    const g2m::geom::PointMm p{east_mm, north_mm};
+    for (std::uint32_t row : scratch) {
+        const GeomField& f = fields_[row];
+        int winding = 0;
+        std::uint32_t first = f.first_point;
+        for (std::uint32_t r = 0; r < f.ring_count; ++r) {
+            const std::uint32_t n = ring_sizes_[f.first_ring + r];
+            for (std::uint32_t i = 0; i < n; ++i) {
+                const g2m::geom::PointMm a = points_[first + i], b = points_[first + (i + 1) % n];
+                const int o = g2m::geom::orient(a, b, p);
+                if (o == 0 && std::min(a.x, b.x) <= p.x && p.x <= std::max(a.x, b.x) && std::min(a.y, b.y) <= p.y && p.y <= std::max(a.y, b.y))
+                    return true; // on the outline
+                if (a.y <= p.y) {
+                    if (b.y > p.y && o > 0) ++winding;
+                } else if (b.y <= p.y && o < 0) {
+                    --winding;
+                }
+            }
+            first += n;
+        }
+        if (winding != 0) return true;
+    }
+    return false;
 }
 
 } // namespace rg

@@ -1,0 +1,92 @@
+{
+  "format": "rg.crop_art/1",
+  "note": "Parameters of the crop art (racing_game tools/cropgen/crop_art.py and impostor.py, ported from the farm's tools/farmgen/crop_art.py; docs/fields_plan.md 2.2). Ribbons are the painted face of an opaque blade, tip at the top of the image; canopy tiles are many tufts rasterised from above into a tile that wraps. RGB is linear detail around 0.5, multiplied by the crop's colour; a canopy tile's alpha is a height whose histogram is flat, so showing the texels above 1 - cover shows exactly that share of the ground.",
+  "ribbon": {
+    "width": 64,
+    "height": 256,
+    "seed": 11,
+    "layers": {
+      "wheat_0": {"zones": [{"to": 1.0, "kind": "leaf", "veins": 3, "midrib": 0.10, "foot": 0.70, "tip": 1.15}]},
+      "wheat_1": {"zones": [{"to": 1.0, "kind": "leaf", "veins": 5, "midrib": 0.16, "foot": 0.62, "tip": 1.10}]},
+      "wheat_2": {"zones": [{"to": 0.55, "kind": "stem", "nodes": 3, "foot": 0.55, "tip": 0.90}, {"to": 1.0, "kind": "leaf", "veins": 5, "midrib": 0.16, "foot": 0.90, "tip": 1.15}]},
+      "wheat_3": {"zones": [{"to": 0.76, "kind": "stem", "nodes": 4, "foot": 0.55, "tip": 0.95}, {"to": 1.0, "kind": "ear", "rows": 3, "cell": 0.025, "contrast": 0.32, "awn": 0.0, "shade": 1.2, "tint": [1.02, 1.04, 0.90]}]},
+      "wheat_4": {"zones": [{"to": 0.76, "kind": "stem", "nodes": 4, "foot": 0.60, "tip": 0.92}, {"to": 1.0, "kind": "ear", "rows": 3, "cell": 0.025, "contrast": 0.42, "awn": 0.0, "shade": 1.3, "tint": [1.06, 1.0, 0.86]}]},
+      "barley_0": {"zones": [{"to": 1.0, "kind": "leaf", "veins": 3, "midrib": 0.10, "foot": 0.72, "tip": 1.18}]},
+      "barley_1": {"zones": [{"to": 1.0, "kind": "leaf", "veins": 5, "midrib": 0.14, "foot": 0.64, "tip": 1.14}]},
+      "barley_2": {"zones": [{"to": 0.58, "kind": "stem", "nodes": 3, "foot": 0.56, "tip": 0.92}, {"to": 1.0, "kind": "leaf", "veins": 5, "midrib": 0.14, "foot": 0.92, "tip": 1.18}]},
+      "barley_3": {"zones": [{"to": 0.68, "kind": "stem", "nodes": 4, "foot": 0.58, "tip": 0.95}, {"to": 1.0, "kind": "ear", "rows": 2, "cell": 0.020, "contrast": 0.24, "awn": 0.55, "shade": 1.28, "tint": [1.0, 1.05, 0.92]}]},
+      "barley_4": {"zones": [{"to": 0.62, "kind": "stem", "nodes": 4, "foot": 0.60, "tip": 0.92}, {"to": 1.0, "kind": "ear", "rows": 2, "cell": 0.020, "contrast": 0.30, "awn": 0.75, "shade": 1.38, "tint": [1.04, 1.0, 0.86]}]},
+      "rapeseed_0": {"zones": [{"to": 1.0, "kind": "broad", "veins": 7, "midrib": 0.22, "foot": 0.72, "tip": 1.10}]},
+      "rapeseed_1": {"zones": [{"to": 1.0, "kind": "broad", "veins": 9, "midrib": 0.26, "foot": 0.66, "tip": 1.10}]},
+      "rapeseed_2": {"zones": [{"to": 0.60, "kind": "stem", "nodes": 2, "foot": 0.52, "tip": 0.85}, {"to": 1.0, "kind": "broad", "veins": 7, "midrib": 0.24, "foot": 0.85, "tip": 1.12}]},
+      "rapeseed_3": {"zones": [{"to": 0.66, "kind": "stem", "nodes": 2, "foot": 0.50, "tip": 0.72, "tint": [0.42, 0.84, 0.70]}, {"to": 1.0, "kind": "flower", "flecks": 90, "contrast": 0.30, "shade": 1.42, "tint": [1.0, 1.0, 1.0]}]},
+      "rapeseed_4": {"zones": [{"to": 0.50, "kind": "stem", "nodes": 2, "foot": 0.56, "tip": 0.86}, {"to": 1.0, "kind": "pods", "pods": 7, "contrast": 0.38, "shade": 1.10}]},
+      "maize_0": {"zones": [{"to": 1.0, "kind": "leaf", "veins": 5, "midrib": 0.22, "foot": 0.70, "tip": 1.14}]},
+      "maize_1": {"zones": [{"to": 1.0, "kind": "leaf", "veins": 7, "midrib": 0.30, "foot": 0.62, "tip": 1.12}]},
+      "maize_2": {"zones": [{"to": 0.30, "kind": "stem", "nodes": 2, "foot": 0.50, "tip": 0.78}, {"to": 1.0, "kind": "leaf", "veins": 9, "midrib": 0.32, "foot": 0.78, "tip": 1.14}]},
+      "maize_3": {"zones": [{"to": 0.26, "kind": "stem", "nodes": 2, "foot": 0.50, "tip": 0.78}, {"to": 0.86, "kind": "leaf", "veins": 9, "midrib": 0.32, "foot": 0.78, "tip": 1.10}, {"to": 1.0, "kind": "pods", "pods": 5, "contrast": 0.30, "shade": 1.55, "tint": [1.2, 1.05, 0.72]}]},
+      "maize_4": {"zones": [{"to": 0.30, "kind": "stem", "nodes": 2, "foot": 0.56, "tip": 0.82}, {"to": 1.0, "kind": "leaf", "veins": 11, "midrib": 0.20, "foot": 0.76, "tip": 1.16, "streak": 0.22}]},
+      "beet_0": {"zones": [{"to": 1.0, "kind": "broad", "veins": 7, "midrib": 0.20, "foot": 0.76, "tip": 1.12}]},
+      "beet_1": {"zones": [{"to": 1.0, "kind": "broad", "veins": 9, "midrib": 0.30, "foot": 0.66, "tip": 1.12}]},
+      "beet_2": {"zones": [{"to": 1.0, "kind": "broad", "veins": 9, "midrib": 0.34, "foot": 0.62, "tip": 1.12}]},
+      "beet_3": {"zones": [{"to": 1.0, "kind": "broad", "veins": 11, "midrib": 0.36, "foot": 0.58, "tip": 1.10}]},
+      "beet_4": {"zones": [{"to": 1.0, "kind": "broad", "veins": 11, "midrib": 0.30, "foot": 0.58, "tip": 1.14, "streak": 0.16}]},
+      "weed": {"zones": [{"to": 1.0, "kind": "broad", "veins": 5, "midrib": 0.18, "foot": 0.72, "tip": 1.16, "streak": 0.20}]},
+      "stubble": {"zones": [{"to": 0.92, "kind": "stem", "nodes": 1, "foot": 0.62, "tip": 1.10, "tint": [1.02, 1.0, 0.94]}, {"to": 1.0, "kind": "stem", "nodes": 0, "foot": 1.25, "tip": 0.70, "tint": [1.0, 1.0, 0.96]}]},
+      "straw": {"zones": [{"to": 1.0, "kind": "stem", "nodes": 0, "foot": 0.80, "tip": 1.10, "streak": 0.42}]}
+    }
+  },
+  "canopy": {
+    "even_cycles": 6,
+    "size": 512,
+    "supersample": 2,
+    "tile_m": 8.0,
+    "seed": 23,
+    "tiles": {
+      "cereal_green": {"plants_m2": 320, "leaves": [3, 5], "length_m": [0.10, 0.26], "width_m": [0.007, 0.012], "bend": 0.6, "plant_bias": 0.72, "shades": [0.70, 1.28]},
+      "wheat_ears": {"plants_m2": 300, "leaves": [2, 3], "length_m": [0.16, 0.30], "width_m": [0.007, 0.012], "bend": 0.5, "plant_bias": 0.5, "shades": [0.62, 1.0],
+                     "heads": {"per_plant": 2, "length_m": [0.06, 0.09], "width_m": [0.011, 0.015], "shade": 1.42, "lift": 0.35}},
+      "barley_ears": {"plants_m2": 300, "leaves": [2, 3], "length_m": [0.16, 0.30], "width_m": [0.007, 0.012], "bend": 0.6, "plant_bias": 0.5, "shades": [0.66, 1.0],
+                      "heads": {"per_plant": 2, "length_m": [0.10, 0.17], "width_m": [0.010, 0.014], "shade": 1.5, "lift": 0.35}},
+      "rape_leaf": {"plants_m2": 44, "leaves": [5, 8], "length_m": [0.12, 0.30], "width_m": [0.045, 0.085], "bend": 0.3, "plant_bias": 0.7, "shades": [0.68, 1.26]},
+      "rape_flower": {"plants_m2": 44, "leaves": [3, 5], "length_m": [0.12, 0.26], "width_m": [0.02, 0.04], "bend": 0.4, "plant_bias": 0.4, "shades": [0.34, 0.60],
+                      "heads": {"per_plant": 14, "length_m": [0.02, 0.05], "width_m": [0.012, 0.022], "shade": 1.34, "lift": 0.4}},
+      "maize_leaf": {"plants_m2": 9, "leaves": [9, 13], "length_m": [0.45, 0.85], "width_m": [0.05, 0.085], "bend": 0.7, "plant_bias": 0.5, "shades": [0.70, 1.28]},
+      "beet_leaf": {"plants_m2": 10, "leaves": [12, 18], "length_m": [0.18, 0.34], "width_m": [0.07, 0.11], "bend": 0.2, "plant_bias": 0.6, "shades": [0.72, 1.26]},
+      "weed_patch": {"plants_m2": 60, "leaves": [5, 8], "length_m": [0.06, 0.16], "width_m": [0.02, 0.04], "bend": 0.2, "plant_bias": 0.85, "shades": [0.72, 1.28], "clumps": {"count_m2": 0.5, "radius_m": 0.7}}
+    }
+  },
+  "tuft_mesh": {
+    "note": "One tuft, the blade mesh of the near tufts (the farm's godot_ext/src/farm/rg_crop_view.cpp ribbon_arrays), normalised: width 1 m at the base, height 1. Blade b has yaw 2 pi (b + yaw_twist * (b == 1)) / blades, across = (cos yaw, sin yaw) in x/z, leans along (-sin yaw, cos yaw) by (lean_base + lean_step * b) * f^2 of the crop height at height share f. Row r side s sits at across * (s ? +0.5 : -0.5) * taper[r] * width, y = f * (height + sink) - sink, UV = (s, 1 - f), tip at UV.y 0. The impostor baker (impostor.py) and the C++ tuft mesh read this one block.",
+    "blades": 3,
+    "taper": [1.0, 0.95, 0.8, 0.3],
+    "along": [0.0, 0.42, 0.78, 1.0],
+    "lean_base": 0.20,
+    "lean_step": 0.08,
+    "yaw_twist": 0.15
+  },
+  "impostor": {
+    "note": "The impostor atlas of the billboards (impostor.py): per (look, tuft stage) one picture of a 2 x 2 m cell's tufts at the quarter density, 16 tufts on a jittered 4 x 4 grid, orthographic, 8 azimuths across x 2 elevations down. Azimuth a is the angle of the camera's horizontal position from +z towards +x (a = 0 looks along -z, screen right = +x). The frame of one impostor is the same for its 16 views: centred on the cell centre, width from the widest silhouette, height from the lowest to the highest point of any view, each stretched over the tile (tile pixels need not be square; the quad is width_m x height_m). RGB = ribbon rgb * shade (the runtime does colour * rgb * 2 like the tufts), A = coverage.",
+    "tile": [64, 32],
+    "supersample": 4,
+    "elevations_deg": [5, 35],
+    "azimuths": 8,
+    "cell_m": 2.0,
+    "tufts_per_side": 4,
+    "seed": 31,
+    "tuft_width_m": 0.14,
+    "density_width": 2.0,
+    "shade_foot": 0.55,
+    "shade_tip": 1.05,
+    "sink_m": 0.12,
+    "height_vary": 0.24,
+    "jitter": [0.1, 0.9],
+    "dilate_texels": 4
+  },
+  "sources": {
+    "tuft_mesh": "AS: the farm's ribbon_arrays values (rg_crop_view.cpp): 3 blades, 4 rows, the blunt taper because above the lid the top third is what shows, lean 0.20 + 0.08 b. The C++ side reads this block, so this file is the one definition.",
+    "impostor": "AS: the numbers of the near tufts carried over so the swap from tufts to billboards is hard to notice: tuft_width_m 0.14 and density_width 2.0 are the farm's detail tier tuft_width_m and the quarter material's density_width (M: 0.14 m reads as a closed stand at quarter density), shade_foot/shade_tip/sink_m are the first three of the farm's ground.tuft_look [0.55, 1.05, 0.12, 0.8] (the shader's mix(foot, tip, f) and the blade starting under the ground), height_vary is its fourth, 0.8, times the shader's 0.3 (a tuft's height varies by 1 + 0.24 (u - 0.5)). Tile 64 x 32, 4x supersample, 8 azimuths, 5 and 35 degrees and the seed are choices of this atlas, judged by the band shots (fields plan F5e).",
+    "ribbon": "AS: painted from memory of the plants: leaf, stem with nodes, an ear of spikelets, barley's awns, rape's flowers and pods, maize's midrib and tassel, beet's broad veined leaf. Shades are chosen by eye so a stage reads from the seat, zones by the share of a plant's height, not measured.",
+    "canopy": "AS: plants per m2 as sown in practice (cereal about 320, rape 44, beet 10, maize 9), leaf sizes and head sizes recalled from the field, not measured. tile_m is D: data/world/field_render.json view.canopy_tile_m (the key is added to racing_game's field_render.json with the lid port; until then this file is the one definition). even_cycles: waves of 6 or fewer per tile are taken out, tuned against the view from above on 2026-11-01, where the tile's 8 m period read as dark blotches."
+  }
+}

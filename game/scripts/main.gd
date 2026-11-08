@@ -1,6 +1,8 @@
 extends Node3D
 const SurfaceMaterials := preload("res://scripts/surface_materials.gd")
 const FieldSoilTextures := preload("res://scripts/field/field_soil_textures.gd")
+const FieldCropTextures := preload("res://scripts/field/field_crop_textures.gd")
+const FieldCropMaterials := preload("res://scripts/field/field_crop_materials.gd")
 const DriverState := preload("res://scripts/driver_state.gd") # preloaded once: this is called several times per frame
 # game/scripts/main.gd — the one game scene (R2.2 R9), built procedurally in
 # _ready() rather than hand-authored as a .tscn (a script-built scene stays in
@@ -925,6 +927,7 @@ func _release_world_nodes() -> void:
 		_fpv_audio.queue_free()
 		_fpv_audio = null
 	# The view shares the old Session's WorldTerrain: release it first.
+	_close_field_crop()
 	_world_view.release()
 	_director.set_terrain_view(null)
 
@@ -1736,6 +1739,7 @@ func _process_body(delta: float) -> void:
 	_frame_diag(delta)
 	_sync_field_date()
 	_poll_field_soil()
+	_poll_field_crop()
 	if _terrain_view != null and not _terrain_preview_reported and bool(_terrain_view.is_fully_uploaded()):
 		_terrain_preview_reported = true
 		print("terrain preview loaded: chunks=%d vertices=%d upload_ms=%.2f" % [
@@ -2417,19 +2421,29 @@ func _apply_graphics_quality() -> void:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = clampf(scale, 0.5, 1.0)
 
-# Fields plan F3/F4 (docs/fields_plan.md 2.3): the field tiers on the real-world terrain, by the graphics.field_detail setting:
+# Fields plan F3/F4/F5 (docs/fields_plan.md 2.3, 2.6): the field tiers on the real-world terrain, by the graphics.field_detail setting:
 # off = the plain ground colour; colour = the field colours in the terrain vertices (RgTerrainView.enable_fields, F3); low = the same
-# plus exact edges from the id raster and a soil texture (RgTerrainView.enable_field_raster, F4). Only a release with the fields
-# layer has one (world_config "fields": true); any other world says so once and stays plain. The day follows the sky clock
-# (_sync_field_date). The soil colour array loads on a worker thread (field_soil_textures.gd) and is handed to the view when ready.
+# plus exact edges from the id raster and a soil texture (RgTerrainView.enable_field_raster, F4); billboard / medium / high = low plus
+# the crop on the field (RgFieldCropView, F5: lid, tufts, billboards - each of them runs the low tier first). Only a release with the
+# fields layer has one (world_config "fields": true); any other world says so once and stays plain. The day follows the sky clock
+# (_sync_field_date). The soil colour array and the crop art arrays load on worker threads (field_soil_textures.gd,
+# field_crop_textures.gd) and are handed over when ready; the crop view updates once per frame just before the frame is drawn
+# (RenderingServer.frame_pre_draw), after the camera director has moved the camera and the render origin.
 var _field_note_printed := false
 var _field_date_sent := ""
 var _field_soil_pending := false
+var _field_crop: RefCounted = null          # RgFieldCropView while a crop tier is open
+var _field_crop_materials := {}             # keeps the view's ShaderMaterials alive
+var _field_crop_textures_pending := false
+
+func get_field_crop_view() -> Object:
+	return _field_crop
 
 func _apply_field_detail() -> void:
 	if _world_view == null:
 		return
 	var detail := str(_shell.get_setting("graphics.field_detail"))
+	_close_field_crop()
 	if detail == "off":
 		_world_view.disable_fields() # also stops the raster tier
 		return
@@ -2440,7 +2454,7 @@ func _apply_field_detail() -> void:
 			_field_note_printed = true
 			print("RG_FIELDS off: %s" % _world_view.get_last_error())
 		return
-	if detail != "low":
+	if detail == "colour":
 		_world_view.disable_field_raster()
 		print("RG_FIELDS on: colour tier")
 		return
@@ -2451,6 +2465,9 @@ func _apply_field_detail() -> void:
 	FieldSoilTextures.begin()
 	_field_soil_pending = true
 	_poll_field_soil()
+	if detail != "low" and _open_field_crop(detail):
+		print("RG_FIELDS on: %s tier" % detail)
+		return
 	print("RG_FIELDS on: low tier")
 
 # The soil array reaches the view once the worker is done (a bare field shows plain colour until then).
@@ -2465,6 +2482,60 @@ func _poll_field_soil() -> void:
 		_world_view.set_field_soil_texture(FieldSoilTextures.albedo.get_rid())
 	else:
 		print("RG_FIELDS soil textures: %s" % FieldSoilTextures.error)
+
+# Opens the crop view for a tier (billboard, medium, high) and starts loading its art; false (printed) when it cannot open. The crop
+# stays off (shader global field_crop_on 0) until the art arrays are there.
+func _open_field_crop(tier: String) -> bool:
+	if not ClassDB.class_exists("RgFieldCropView"):
+		print("RG_FIELDS crop tier off: this build has no RgFieldCropView")
+		return false
+	var view: RefCounted = ClassDB.instantiate("RgFieldCropView")
+	_field_crop_materials = FieldCropMaterials.make()
+	var r: Dictionary = view.open(_world_view, tier, ProjectSettings.globalize_path("res://../data/textures/crop_art/impostors.json"), FieldCropMaterials.rids(_field_crop_materials))
+	if not bool(r.get("ok", false)):
+		print("RG_FIELDS crop tier off: %s" % r.get("error", "open failed"))
+		_field_crop_materials = {}
+		return false
+	_field_crop = view
+	FieldCropTextures.begin(view.get_art_files())
+	_field_crop_textures_pending = true
+	_poll_field_crop()
+	if not RenderingServer.frame_pre_draw.is_connected(_update_field_crop):
+		RenderingServer.frame_pre_draw.connect(_update_field_crop)
+	return true
+
+func _close_field_crop() -> void:
+	if RenderingServer.frame_pre_draw.is_connected(_update_field_crop):
+		RenderingServer.frame_pre_draw.disconnect(_update_field_crop)
+	if _field_crop != null:
+		_field_crop.close()
+		_field_crop = null
+	_field_crop_materials = {}
+	_field_crop_textures_pending = false
+
+# The crop art arrays reach the view once the worker is done.
+func _poll_field_crop() -> void:
+	if not _field_crop_textures_pending or _field_crop == null:
+		return
+	var state: int = FieldCropTextures.poll()
+	if state == 0:
+		return
+	_field_crop_textures_pending = false
+	if state > 0:
+		_field_crop.set_art_textures(FieldCropTextures.ribbons.get_rid(), FieldCropTextures.canopy.get_rid(), FieldCropTextures.impostors.get_rid())
+	else:
+		print("RG_FIELDS crop textures: %s" % FieldCropTextures.error)
+
+# Once per frame, just before the draw: the camera and the render origin are final for the frame. Session metres (east, north, up).
+func _update_field_crop() -> void:
+	if _field_crop == null or _world_view == null or _simulation == null:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var t0 := Time.get_ticks_usec()
+	_field_crop.update(_simulation.get_render_origin_session(), _world_view.godot_to_session(cam.global_position))
+	FrameProbe.add("field_crop", Time.get_ticks_usec() - t0)
 
 func _sync_field_date() -> void:
 	if _world_view == null or _sky == null or _sky.date_text == "" or _sky.date_text == _field_date_sent:

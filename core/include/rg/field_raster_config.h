@@ -6,6 +6,8 @@
 // read by the shader up to its reach_m; level 1 (far) takes the rest. The table geometry stays rg::FieldTableConfig.
 #pragma once
 
+#include "rg/field_crops.h"
+
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -44,6 +46,8 @@ struct FieldRasterConfig {
     double soil_range_m = 250.0;                  // near a field the soil texture modulates the field colour up to here
     // ---- the map's field layer
     FieldMapConfig map{};
+    // ---- the medium and high tiers: lid, tufts, billboards (F5)
+    FieldCropConfig crops;
 
     // Metres of one page of a level; mm in the integer form the raster uses.
     [[nodiscard]] std::int64_t page_mm(int level) const noexcept {

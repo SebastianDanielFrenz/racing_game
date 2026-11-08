@@ -407,6 +407,76 @@ void RgTerrainView::set_render_origin(godot::Vector3 session_origin) {
     for (std::size_t i = 0; i < instance_rids_.size(); ++i) {
         rs->instance_set_transform(instance_rids_[i], chunk_instance_transform(chunks_[i]));
     }
+    const ps::Vec3 render_origin{static_cast<ps::real>(render_origin_session_.x), static_cast<ps::real>(render_origin_session_.y),
+                                 static_cast<ps::real>(render_origin_session_.z)};
+    for (const auto& kv : lid_)
+        rs->instance_set_transform(kv.second.instance, iso_to_godot_transform(ps::Pose{ps::Vec3{kv.second.origin[0], kv.second.origin[1], kv.second.origin[2]}}, render_origin));
+}
+
+// The crop lid (see the header): the chunk's own mesh drawn again with the lid material. The chunk list is index-aligned with the RID
+// lists, so a chunk is "uploaded" exactly when its index is below mesh_rids_.size(); a lid whose chunk was replaced (another mesh RID)
+// is made again, one whose chunk left was freed with it (free_lid_of).
+void RgTerrainView::sync_lid(const godot::RID& material, double camera_x, double camera_y, double range_m,
+                             const std::function<bool(double, double, double, double)>& wanted) {
+    godot::RenderingServer* rs = godot::RenderingServer::get_singleton();
+    if (rs == nullptr || !is_inside_tree()) return;
+    const godot::RID scenario = get_world_3d()->get_scenario();
+    std::map<g2m::mesh::ChunkKey, LidInstance> kept;
+    const std::size_t n = std::min({chunks_.size(), instance_rids_.size(), mesh_rids_.size()});
+    const double size = static_cast<double>(g2m::mesh::kChunkQuads); // an L0 chunk: 64 quads of 1 m
+    for (std::size_t i = 0; i < n; ++i) {
+        const rg::RenderChunk& c = chunks_[i];
+        if (c.key.level != 0 || !mesh_rids_[i].is_valid() || c.mesh.indices.empty()) continue;
+        const double x0 = c.origin_session[0], y0 = c.origin_session[1];
+        const double dx = std::max({x0 - camera_x, 0.0, camera_x - x0 - size}), dy = std::max({y0 - camera_y, 0.0, camera_y - y0 - size});
+        if (dx * dx + dy * dy > range_m * range_m) continue;
+        if (!wanted(x0, y0, x0 + size, y0 + size)) continue;
+        auto it = lid_.find(c.key);
+        if (it != lid_.end() && it->second.mesh == mesh_rids_[i]) {
+            kept[c.key] = it->second;
+            lid_.erase(it);
+            continue;
+        }
+        if (it != lid_.end()) {
+            rs->free_rid(it->second.instance);
+            lid_.erase(it);
+        }
+        LidInstance l;
+        l.mesh = mesh_rids_[i];
+        for (int k = 0; k < 3; ++k) l.origin[k] = c.origin_session[k];
+        l.instance = rs->instance_create2(l.mesh, scenario);
+        rs->instance_geometry_set_material_override(l.instance, material);
+        rs->instance_geometry_set_cast_shadows_setting(l.instance, godot::RenderingServer::SHADOW_CASTING_SETTING_OFF);
+        rs->instance_set_extra_visibility_margin(l.instance, 4.0f); // the lid stands up to the crop's height over the chunk's bounds
+        rs->instance_set_transform(l.instance, chunk_instance_transform(c));
+        kept[c.key] = l;
+    }
+    for (const auto& kv : lid_) rs->free_rid(kv.second.instance);
+    lid_ = std::move(kept);
+}
+
+void RgTerrainView::clear_lid() {
+    godot::RenderingServer* rs = godot::RenderingServer::get_singleton();
+    if (rs != nullptr)
+        for (const auto& kv : lid_) rs->free_rid(kv.second.instance);
+    lid_.clear();
+}
+
+void RgTerrainView::free_lid_of(const g2m::mesh::ChunkKey& key) {
+    const auto it = lid_.find(key);
+    if (it == lid_.end()) return;
+    if (godot::RenderingServer* rs = godot::RenderingServer::get_singleton()) rs->free_rid(it->second.instance);
+    lid_.erase(it);
+}
+
+double RgTerrainView::session_e0_m() const { return terrain_ != nullptr ? static_cast<double>(terrain_->frame().e0_m()) : 0.0; }
+double RgTerrainView::session_n0_m() const { return terrain_ != nullptr ? static_cast<double>(terrain_->frame().n0_m()) : 0.0; }
+
+std::optional<double> RgTerrainView::ground_height_session(double session_x, double session_y) const {
+    if (terrain_ == nullptr) return std::nullopt;
+    const auto& wt = terrain_;
+    return g2m::world::sample_height_bilinear([&wt](const auto& key) { return wt->cached_height_tile(key); }, wt->frame().zone(), wt->frame().e0_m(),
+                                              wt->frame().n0_m(), session_x, session_y);
 }
 
 void RgTerrainView::set_material(const godot::RID& material_rid) {
@@ -854,6 +924,7 @@ void RgTerrainView::sync_road_decks() {
 }
 
 void RgTerrainView::free_all_uploaded() {
+    clear_lid(); // before the meshes it draws
     godot::RenderingServer* rs = godot::RenderingServer::get_singleton();
     if (rs != nullptr) {
         for (const godot::RID& rid : instance_rids_) {
@@ -881,6 +952,7 @@ std::uint8_t carve_of_tile(void* ctx, const g2m::TileKey& key) {
 // old RIDs are freed. mesh_rids_/instance_rids_/chunks_ stay index-aligned; next_upload_index_ and index_of_ are unchanged.
 void RgTerrainView::replace_chunk_at(std::size_t index, rg::RenderChunk&& fresh) {
     godot::RenderingServer* rs = godot::RenderingServer::get_singleton();
+    free_lid_of(chunks_[index].key); // its mesh goes; the next sync_lid draws the fresh one
     upload_one_chunk(fresh); // appends one RID pair at the back
     if (instance_rids_[index].is_valid()) rs->free_rid(instance_rids_[index]);
     if (mesh_rids_[index].is_valid()) rs->free_rid(mesh_rids_[index]);
@@ -955,6 +1027,7 @@ void RgTerrainView::remove_chunk_at(std::size_t index) {
     // Only called with the whole queue uploaded, so all three arrays have the
     // same length and swap-remove keeps them index-aligned.
     godot::RenderingServer* rs = godot::RenderingServer::get_singleton();
+    free_lid_of(chunks_[index].key);
     if (instance_rids_[index].is_valid()) rs->free_rid(instance_rids_[index]);
     if (mesh_rids_[index].is_valid()) rs->free_rid(mesh_rids_[index]);
     index_of_.erase(chunks_[index].key);
@@ -1174,6 +1247,7 @@ bool RgTerrainView::enable_fields(const String& crops_path, const String& looks_
     }
     const auto crops_p = std::make_shared<const rg::CropConfig>(std::move(*crops));
     const auto looks_p = std::make_shared<const rg::CropLooks>(std::move(*looks));
+    field_looks_ = looks_p;
     std::string trend_why;
     auto trend = make_field_trend(to_std_string(looks_path), *looks_p, terrain_->frame(), trend_why);
     if (trend == nullptr)
@@ -1214,6 +1288,7 @@ void RgTerrainView::disable_fields() {
 void RgTerrainView::stop_fields() {
     stop_field_raster(); // before the field streamer: it reads its table
     field_streamer_.reset(); // stops and joins the worker
+    field_looks_.reset();
     fields_on_ = false;
     field_hook_ = nullptr;
     field_sweeping_ = false;
