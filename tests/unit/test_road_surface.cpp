@@ -8,6 +8,9 @@
 #include <filesystem>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+#include <algorithm>
+#include <string>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -60,6 +63,163 @@ TEST_CASE("Terrain cannot protrude through a bridge collision slab", "[road_surf
 TEST_CASE("Grade-separated road profiles never fill the ground underneath", "[road_surface]") {
     const rg::RoadSurfacePatch bridge(geometry(true));auto t=terrain(0);
     CHECK(bridge.separated==1); CHECK(bridge.apply(*t)==0);
+}
+namespace {
+// An approach of `length` m ending at a bridge deck end at station `length`: the served profile there IS the deck end height.
+g2m::RoadGeomTile approach(g2m::LandClass land,double length=256) {
+    g2m::RoadGeomTile tile;
+    g2m::RoadProfile p;
+    p.attributes.width_mm=3000; p.attributes.shoulder_mm=500;
+    p.attributes.blend_mm=3000; p.attributes.crown_per_mille=0;
+    p.attributes.land_class=land;
+    p.reference.length_m=length;
+    g2m::RoadReferenceSegment s; s.curve={0,128.5,0,length,0,0};
+    p.reference.segments.push_back(s);
+    p.vertical.segments.push_back({0,length,100,100+.05*length,.05,.05});
+    tile.entries.push_back({1,{0,1},std::move(p),{},{},{}});
+    return tile;
+}
+// A DEM that is tilted 0.3 m per metre across the way and sags 3.8 m under the approach's last 40 m (the bare 1 m DEM beside a bridge).
+std::unique_ptr<g2m::HeightTile> tilted_sagging_terrain() {
+    auto t=std::make_unique<g2m::HeightTile>();t->key={{32},0,0,0};
+    for(int y=0;y<256;++y)for(int x=0;x<256;++x){
+        const double sag=x>=216&&x<256?3.8:0;
+        t->h[static_cast<std::size_t>(y)*256+x]=static_cast<std::int32_t>(std::llround((90+.3*(y-128)-sag)*256));
+    }
+    return t;
+}
+}
+TEST_CASE("Unpaved ways are levelled across their width and meet a bridge deck end without a step", "[road_surface][unpaved]") {
+    const rg::RoadSurfacePatch unpaved(approach(g2m::LandClass::UnpavedRoad));
+    auto carved=tilted_sagging_terrain();REQUIRE(unpaved.apply(*carved)>0);
+    // Deck end at station 256 has the profile height 112.8 m; the last cell centres lie at 255.5 (profile 112.775) and 250.5.
+    for(const int x:{255,250,230,220}) {
+        const double profile=100+.05*(x+.5);
+        for(int y=126;y<=130;++y) CHECK(std::abs(carved->h[y*256+x]/256.0-profile)<=.01);   // flat across the 3 m way plus its 0.5 m shoulder (core +-2 m, crown 0)
+    }
+    // Cross-section: no DEM cross tilt left inside the way.
+    for(int y=127;y<=129;++y) CHECK(carved->h[y*256+100]==carved->h[128*256+100]);
+    // Negative control and recorded sabotage: with the old paved-only skip the same input keeps the DEM sag (3.8 m) and tilt.
+    const rg::RoadSurfacePatch old_behaviour(approach(g2m::LandClass::UnpavedRoad),0,{},false);
+    auto raw=tilted_sagging_terrain();CHECK(old_behaviour.apply(*raw)==0);
+    CHECK(std::abs(raw->h[128*256+255]/256.0-(100+.05*255.5))>3);
+    CHECK(raw->h[129*256+100]-raw->h[127*256+100]>100);
+}
+TEST_CASE("Carving unpaved ways leaves paved roads bit-identical", "[road_surface][unpaved]") {
+    const rg::RoadSurfacePatch with(approach(g2m::LandClass::PavedRoad),0.06,{},true),without(approach(g2m::LandClass::PavedRoad),0.06,{},false);
+    auto a=tilted_sagging_terrain(),b=tilted_sagging_terrain();
+    CHECK(with.apply(*a)==without.apply(*b));CHECK(a->h==b->h);
+}
+namespace {
+// A declined (profile-less) 3-node track along northing 128.5 over a DEM tilted across it and rough along it.
+g2m::RoadGeomTile declined_track(const char* highway) {
+    g2m::RoadGeomTile tile;tile.source.key={{32},0,0,0};
+    auto& g=tile.source.graph;
+    g.nodes={{1,{20000,128500}},{2,{140000,128500}},{3,{250000,128500}}};
+    g2m::RoadGraphWay w;w.osm_id=7;w.rank=1;w.node_ids={1,2,3};w.tags={{"highway",highway}};g.ways.push_back(w);
+    tile.entries.push_back({7,{0,2},std::nullopt,std::nullopt,std::nullopt,std::nullopt});
+    return tile;
+}
+std::unique_ptr<g2m::HeightTile> rough_tilted_terrain() {
+    auto t=std::make_unique<g2m::HeightTile>();t->key={{32},0,0,0};
+    for(int y=0;y<256;++y)for(int x=0;x<256;++x)
+        t->h[static_cast<std::size_t>(y)*256+x]=static_cast<std::int32_t>(std::llround((90+.3*(y-128)+.04*(x-20)+(x%2?.4:-.4))*256));
+    return t;
+}
+}
+TEST_CASE("An unpaved way with no served profile is levelled from its own polyline and the DEM", "[road_surface][unpaved]") {
+    const auto tile=declined_track("track");auto base=rough_tilted_terrain();
+    const g2m::HeightTile* dem_tiles[]={base.get()};auto dem=g2m::RoadDemSampler::make(dem_tiles);REQUIRE(dem.ok());
+    const auto levelled=rg::level_declined_unpaved(tile,dem.value());REQUIRE(levelled.size()==1);
+    const rg::RoadSurfacePatch patch(tile,0,{},true,&levelled);CHECK(patch.levelled_ways==1);
+    auto carved=rough_tilted_terrain();REQUIRE(patch.apply(*carved)>0);
+    // Level across: the 3 m way (core +-1.5 m) is within its crown (2 cm) per column, the DEM tilt (0.3 m/m) is gone.
+    for(int x=40;x<240;x+=7) for(int y=127;y<=129;++y) CHECK(std::abs(carved->h[y*256+x]-carved->h[128*256+x])<=6);   // the way's own crown only (<= 2 cm)
+    // Smooth along: the DEM's +-0.4 m column sawtooth (0.8 m between neighbours) is smoothed to centimetres per metre.
+    double worst=0;for(int x=40;x<239;++x) worst=std::max(worst,std::abs(carved->h[128*256+x+1]-carved->h[128*256+x])/256.0);
+    CHECK(worst<0.06);   // the DEM's own 0.04 m/m trend stays, so ~0.055 is the smooth line
+    // Paved class and the switch: no fallback for a paved way, nothing carved with carve_unpaved off.
+    CHECK(rg::level_declined_unpaved(declined_track("residential"),dem.value()).empty());
+    const rg::RoadSurfacePatch off(tile,0,{},false,&levelled);auto raw=rough_tilted_terrain();CHECK(off.apply(*raw)==0);
+    // Recorded sabotage: without the fallback (levelled == nullptr) the way keeps the DEM tilt across and the sawtooth along.
+    const rg::RoadSurfacePatch without(tile,0,{},true,nullptr);auto left=rough_tilted_terrain();CHECK(without.apply(*left)==0);
+    CHECK(left->h[129*256+100]-left->h[127*256+100]>100);
+}
+namespace {
+const g2m::RoadGraphWay* graph_way(const g2m::RoadGraph& g,std::int64_t id){for(const auto& w:g.ways)if(w.osm_id==id)return &w;return nullptr;}
+std::string declined_class(const g2m::RoadGraph& g,std::int64_t id){const auto* w=graph_way(g,id);if(!w)return "?";auto a=g2m::resolve_road_attributes(*w);if(!a)return "unresolved";
+    return std::string(a->land_class==g2m::LandClass::UnpavedRoad?"unpaved":"paved")+(a->bridge?"+bridge":"")+(a->tunnel?"+tunnel":"");}
+std::string declined_tags(const g2m::RoadGraph& g,std::int64_t id){std::string r;if(const auto* w=graph_way(g,id))for(const auto& [k,v]:w->tags)r+=k+"="+v+";";return r;}
+}
+// Measurement for the unpaved-ways change at the owner's mark (bridge way 27014103, approaches 27014116/178/210): the step
+// between the way's own served profile and the terrain a car drives on, cross slope on the approaches, and the cost of the patch.
+TEST_CASE("Unpaved carve at the owner's bridge mark", "[.][realdata][unpaved_carve]") {
+    if(!std::getenv("RG_G2M_HOME")) SKIP("Set RG_G2M_HOME for the local store");
+    std::string error;
+    auto config=rg::load_world_config(std::string(RG_SOURCE_DIR)+"/data/world/world_config.json",&error);REQUIRE(config);
+    auto open=[&](bool carve,bool roads){auto c=*config;c.road_carve_unpaved=carve;c.physics.road_surfaces.enabled=roads;c.terrain_smoothing.enabled=roads?c.terrain_smoothing.enabled:false;if(!roads)c.physics.road_surfaces.tiers.clear();
+        std::string err;auto t=rg::WorldTerrain::open(c,&err);INFO(err);REQUIRE(t);return t;};
+    auto carved=open(true,true),old=open(false,true),raw=open(false,false);
+    const double E0=475858.645,N0=5562332.275;
+    auto sample=[&](rg::WorldTerrain& t,double e,double n){
+        auto lookup=[&](const g2m::TileKey& key){return t.height_tile(key);};
+        auto h=g2m::world::sample_height_bilinear(lookup,{32},0,0,e,n);REQUIRE(h.has_value());return *h;};
+    auto geometry=carved->road_geometry_at(E0,N0);REQUIRE(geometry);
+    std::size_t unpaved_profiled=0,paved_profiled=0;
+    for(const auto& e:geometry->entries) if(e.profile) (e.profile->attributes.land_class==g2m::LandClass::UnpavedRoad?unpaved_profiled:paved_profiled)++;
+    std::printf("UNPAVED_CENSUS entries=%zu profiled_unpaved=%zu profiled_paved=%zu declined=%zu\n",geometry->entries.size(),unpaved_profiled,paved_profiled,geometry->entries.size()-unpaved_profiled-paved_profiled);
+    for(const auto& e:geometry->entries) {
+        if(!e.profile||(e.way_id!=27014116&&e.way_id!=27014178&&e.way_id!=27014210)) continue;
+        const auto& p=*e.profile;const double len=p.reference.length_m;
+        double best=1e18;double s_end=0;
+        for(const double s:{0.0,len}) {auto r=p.reference.at(s);REQUIRE(r.ok());const double d=std::hypot(r.value().x-E0,r.value().y-N0);if(d<best){best=d;s_end=s;}}
+        const double dir=s_end==0?1:-1;
+        const double deck_z=p.at(s_end).value().height_m;
+        for(const double inset:{0.5,1.5}) {
+            const double s=s_end+dir*inset;auto r=p.reference.at(s);REQUIRE(r.ok());const double z=p.at(s).value().height_m;
+            std::printf("BRIDGE_END way=%lld end_dist_to_mark=%.2f inset=%.1f deck_z=%.3f profile_z=%.3f raw-profile=%.3f old-profile=%.3f carved-profile=%.3f carved-deck=%.3f\n",
+                static_cast<long long>(e.way_id),best,inset,deck_z,z,sample(*raw,r.value().x,r.value().y)-z,sample(*old,r.value().x,r.value().y)-z,sample(*carved,r.value().x,r.value().y)-z,sample(*carved,r.value().x,r.value().y)-deck_z);
+        }
+        // Cross slope 15 m in from the end (or mid-way on a short approach), +-1 m across (the track is 3 m wide).
+        const double s=s_end+dir*std::min(15.0,len*.5);auto r=p.reference.at(s);REQUIRE(r.ok());
+        const double nx=-std::sin(r.value().heading),ny=std::cos(r.value().heading);
+        auto slope=[&](rg::WorldTerrain& t){return (sample(t,r.value().x+nx,r.value().y+ny)-sample(t,r.value().x-nx,r.value().y-ny))/2;};
+        std::printf("CROSS_SLOPE way=%lld raw=%.4f old=%.4f carved=%.4f\n",static_cast<long long>(e.way_id),slope(*raw),slope(*old),slope(*carved));
+    }
+    // Declined entries: why, and how the levelled fallback leaves them (cross slope +-1 m, worst 1 m step along the polyline).
+    const g2m::TileKey key{{32},0,static_cast<std::int32_t>(std::floor(E0/256)),static_cast<std::int32_t>(std::floor(N0/256))};
+    std::vector<const g2m::HeightTile*> dem_tiles;
+    for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){g2m::TileKey k=key;k.x+=dx;k.y+=dy;if(const auto* t=raw->height_tile(k))dem_tiles.push_back(t);}
+    auto dem=g2m::RoadDemSampler::make(dem_tiles);REQUIRE(dem.ok());
+    const auto levelled=rg::level_declined_unpaved(*geometry,dem.value());
+    for(const auto& e:geometry->entries) if(!e.profile) std::printf("DECLINED way=%lld refs=%u:%u reason=%s class=%s tags=%s\n",static_cast<long long>(e.way_id),e.stretch.start_ref,e.stretch.end_ref,e.decline?e.decline->message.c_str():"(none)",declined_class(geometry->source.graph,e.way_id).c_str(),declined_tags(geometry->source.graph,e.way_id).c_str());
+    for(const auto& w:levelled) {
+        double worst_step=0,worst_cross_raw=0,worst_cross_old=0,worst_cross=0;double pz=0;bool first=true;
+        for(std::size_t i=1;i<w.points.size();++i) {
+            const auto& a=w.points[i-1];const auto& b=w.points[i];const double len=std::hypot(b[0]-a[0],b[1]-a[1]);
+            const double nx=-(b[1]-a[1])/len,ny=(b[0]-a[0])/len;
+            for(double d=0;d<len;d+=1) {
+                const double x=a[0]+(b[0]-a[0])*d/len,y=a[1]+(b[1]-a[1])*d/len;
+                const double z=sample(*carved,x,y);if(!first)worst_step=std::max(worst_step,std::abs(z-pz));pz=z;first=false;
+                worst_cross=std::max(worst_cross,std::abs(sample(*carved,x+nx,y+ny)-sample(*carved,x-nx,y-ny))/2);
+                worst_cross_old=std::max(worst_cross_old,std::abs(sample(*old,x+nx,y+ny)-sample(*old,x-nx,y-ny))/2);
+            }
+        }
+        (void)worst_cross_raw;
+        std::printf("LEVELLED way=%lld points=%zu max_step_1m(carved)=%.3f max_cross_slope carved=%.4f old=%.4f\n",static_cast<long long>(w.way),w.points.size(),worst_step,worst_cross,worst_cross_old);
+    }
+    // Cost: patch construction and apply on the mark's level-0 tile, carve_unpaved off (paved only) vs on.
+    const g2m::HeightTile* base=raw->height_tile(key);REQUIRE(base);
+    for(const int mode:{0,1,2}) {   // 0 paved only, 1 + profiled unpaved (758a1d4), 2 + levelled fallback
+        const bool carve=mode>0;
+        using clock=std::chrono::steady_clock;const int reps=20;double build=0,apply=0;std::size_t segs=0;
+        for(int i=0;i<reps;++i) {
+            const auto a=clock::now();if(mode==2)(void)rg::level_declined_unpaved(*geometry,dem.value());rg::RoadSurfacePatch patch(*geometry,config->road_verge_drop_m,rg::RoadSeparation{},carve,mode==2?&levelled:nullptr);const auto b=clock::now();
+            g2m::HeightTile copy=*base;patch.apply(copy);const auto c=clock::now();
+            build+=std::chrono::duration<double,std::milli>(b-a).count();apply+=std::chrono::duration<double,std::milli>(c-b).count();segs=patch.accepted;
+        }
+        std::printf("PATCH_COST carve_unpaved=%d build_ms=%.3f apply_ms=%.3f accepted_entries=%zu\n",carve,build/reps,apply/reps,segs);
+    }
 }
 TEST_CASE("B8 real-data road-profile roughness comparison", "[.][realdata][road_surface]") {
     if(!std::getenv("RG_G2M_HOME")) { SKIP("Set RG_G2M_HOME for the local B8 store"); }

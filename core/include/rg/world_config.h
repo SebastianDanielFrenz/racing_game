@@ -134,6 +134,8 @@ struct WorldConfig {
     std::string rail_config_path; // rg.rail/1 file, resolved at load when rail_served: "rail_config" (relative to the config) or rail.json beside it
     TerrainSmoothing terrain_smoothing;
     double road_verge_drop_m=0.06;
+    // "road_carving" block: "unpaved" (default true) levels every unpaved way like a paved road (RoadSurfacePatch); false = paved only.
+    bool road_carve_unpaved=true;
     // "road_separation" block (rg::RoadSeparation): grade-separated crossings in the road patch and approach decks.
     double road_separation_clearance_m=2.5;
     double road_separation_margin_m=3.0;

@@ -140,6 +140,7 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
     wt->smoothing_ = config.terrain_smoothing;
     wt->verge_drop_m_ = config.road_verge_drop_m;
     wt->separation_ = RoadSeparation{config.road_separation_clearance_m, config.road_separation_margin_m, config.road_separation_approach_reach_m};
+    wt->carve_unpaved_ = config.road_carve_unpaved;
 
     // --- the geo2map terrain service: stores, release, in-process server and ONE worker pool ---
     // (terrain migration plan phase 2). The layer opt-ins and the attribution are what the game's own
@@ -384,6 +385,7 @@ Outcome<WorldTerrain::RoadSurface> WorldTerrain::produce_road_surface(ProductCon
     auto dependencies = g2m::road_dem_dependencies(geometry->source.graph, key.zone);
     std::vector<std::shared_ptr<const g2m::HeightTile>> dem_storage;
     std::vector<const g2m::HeightTile*> dem_tiles;
+    std::vector<LevelledWay> levelled;   // unpaved ways with no served profile, levelled from their own polyline
     if (builder.ok() && dependencies.ok()) {
         bool complete = true;
         for (const auto& dependency : *dependencies) {
@@ -409,6 +411,7 @@ Outcome<WorldTerrain::RoadSurface> WorldTerrain::produce_road_surface(ProductCon
                     entry.profile = std::move(*profile); entry.decline.reset();
                 }
             }
+            if (dem.ok() && carve_unpaved_) levelled = level_declined_unpaved(*geometry, *dem);
         }
     }
     complete_trace.reset();
@@ -416,7 +419,7 @@ Outcome<WorldTerrain::RoadSurface> WorldTerrain::produce_road_surface(ProductCon
     surface->geometry = std::make_shared<const g2m::RoadGeomTile>(*geometry);
     {
         stream_trace::Scope patch_trace(stream_trace::RoadPatch, key.level);
-        surface->patch = std::make_shared<RoadSurfacePatch>(*geometry, verge_drop_m_, separation_);
+        surface->patch = std::make_shared<RoadSurfacePatch>(*geometry, verge_drop_m_, separation_, carve_unpaved_, &levelled);
     }
     std::fprintf(stderr, "RG_ROAD_SURFACE key=%s accepted=%zu declined=%zu separated=%zu\n", g2m::to_string(key).c_str(), surface->patch->accepted, surface->patch->declined, surface->patch->separated);
     {
