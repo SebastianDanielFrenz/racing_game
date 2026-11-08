@@ -27,6 +27,8 @@ const float FIELD_IMPOSTOR_CELL_M = 2.0;          // impostors.json cell_m
 const float FIELD_IMPOSTOR_AZIMUTHS = 8.0;
 const float FIELD_IMPOSTOR_EL0 = 0.0872665;      // 5 degrees
 const float FIELD_IMPOSTOR_EL1 = 0.6108652;      // 35 degrees
+const float FOOT_FILL = 0.18;                   // share of the quad's height, from its bottom, where the alpha cut falls to FOOT_CUT x the cut
+const float FOOT_CUT = 0.3;
 
 varying vec3 v_col;
 varying flat float v_layer;
@@ -119,7 +121,10 @@ void fragment() {
 	vec4 a0e1 = texture(field_impostors, vec3(inner + vec2(v_tiles.x / FIELD_IMPOSTOR_AZIMUTHS, 0.5), v_layer));
 	vec4 a1e1 = texture(field_impostors, vec3(inner + vec2(v_tiles.y / FIELD_IMPOSTOR_AZIMUTHS, 0.5), v_layer));
 	vec4 px = mix(mix(a0e0, a1e0, v_tiles.z), mix(a0e1, a1e1, v_tiles.z), v_tiles.w);
-	if (px.a < field_billboard_look.x) { discard; }
+	// The foot of the clump (the quad's bottom FOOT_FILL of its height) is cut lower, so the ragged blade bottoms of the picture fill in and
+	// do not show as scallops where the clump meets the ground or the lid.
+	float cut = field_billboard_look.x * mix(FOOT_CUT, 1.0, smoothstep(0.0, FOOT_FILL, 1.0 - UV.y));
+	if (px.a < cut) { discard; }
 	ALBEDO = field_crop_out(v_col * px.rgb * 2.0);   // impostor RGB is straight (dilated past the blades), as the ribbons
 	ROUGHNESS = 0.8;
 	SPECULAR = 0.2;
