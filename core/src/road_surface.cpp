@@ -27,7 +27,7 @@ constexpr double kTieInMaxRampM = 3.0;
 constexpr double kTieInFullGapM = 0.5;
 constexpr double kTieInGapBandM = 0.5;
 }
-RoadSurfacePatch::RoadSurfacePatch(const g2m::RoadGeomTile& geometry,double verge_drop,const RoadSeparation& separation) : verge_drop_m_(verge_drop),separation_(separation) {
+RoadSurfacePatch::RoadSurfacePatch(const g2m::RoadGeomTile& geometry,double verge_drop,const RoadSeparation& separation,bool carve_unpaved) : verge_drop_m_(verge_drop),separation_(separation) {
     decks=build_road_decks(geometry,separation);
     for(const auto& deck:decks) {
         if(deck->tunnel_floor)continue;
@@ -57,7 +57,12 @@ RoadSurfacePatch::RoadSurfacePatch(const g2m::RoadGeomTile& geometry,double verg
             if(result.ec==std::errc{}&&result.ptr==value.data()+value.size()) layer=parsed;
         }
         if (p.attributes.bridge) { ++separated; continue; }
-        if (p.attributes.land_class != g2m::LandClass::PavedRoad && !p.attributes.tunnel) continue;
+        // Owner decision 2026-11-08: every unpaved way (track, path, gravel, footway) is carved like a paved road - flat
+        // across its width, following the served profile along it - so it meets a bridge deck without a step and the
+        // 1 m DEM does not tilt it. A way with no served profile (declined above) is left to the terrain, exactly as a
+        // declined paved road is: it has no reference line to level against.
+        const bool carved_class=p.attributes.land_class==g2m::LandClass::PavedRoad||(carve_unpaved&&p.attributes.land_class==g2m::LandClass::UnpavedRoad);
+        if (!carved_class && !p.attributes.tunnel) continue;
         const int count = std::max(1,static_cast<int>(std::ceil(p.reference.length_m)));
         auto a=p.reference.at(0); auto za=p.at(0);
         if (!a.ok() || !za.ok()) continue;

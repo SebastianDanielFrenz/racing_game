@@ -517,6 +517,12 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
         if(cfg.road_verge_drop_m<0||cfg.road_verge_drop_m>.15){fail(err,path,"road_visuals.verge_drop_m must be in [0,0.15]");return std::nullopt;}
     }
 
+    if(root.contains("road_carving")) {
+        const auto& carving=root.at("road_carving");
+        if(!require_object(carving,path,"road_carving",err))return std::nullopt;
+        if(carving.contains("unpaved")&&!get_bool(carving,"unpaved",path,"road_carving",&cfg.road_carve_unpaved,err))return std::nullopt;
+    }
+
     if(root.contains("road_separation")) {
         const auto& sep=root.at("road_separation");
         if(!require_object(sep,path,"road_separation",err))return std::nullopt;

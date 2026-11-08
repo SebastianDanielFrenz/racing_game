@@ -1455,6 +1455,8 @@ Vehicle definitions are retained per path in RgSimulation after successful load,
 
 ## Road reconstruction and terrain smoothing (2026-10-03)
 
+Unpaved ways (2026-11-08, owner): `RoadSurfacePatch` carves every profiled UnpavedRoad way like a paved road (flat across, served profile along; bridge-end approaches meet the deck). `world_config.json` `road_carving.unpaved` (default true; `WorldConfig::road_carve_unpaved`, ctor arg `carve_unpaved`) switches it off. A declined way (no served profile) is left to the terrain, paved or not. Tests: `[unpaved]` in test_road_surface.cpp; hidden `[realdata][unpaved_carve]` prints the owner's-mark step, cross slope and patch cost.
+
 `core/include/rg/road_surface.h`, `road_structures.h`, `terrain_smoothing.h`
 and matching .cpp files (the deck meshes are geo2map's since phase 3a, see below) implement game-side profile surfacing, separate bridge
 slabs/tunnel floors/OSM-derived highway roofs, and configurable Gaussian terrain
