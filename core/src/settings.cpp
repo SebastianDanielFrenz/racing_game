@@ -101,15 +101,7 @@ std::vector<SettingDef> build_schema() {
                             "high", {"off", "low", "high"}));
     // fields plan F3/F4/F5: the colour tier, the low tier and the billboard, medium and high tiers (docs/fields_plan.md 2.3, 2.6).
     s.push_back(make_choice("graphics", "field_detail", "Field colours",
-                            "Fields (farmland, meadows, orchards, vineyards) in the colour of their crop for the day of "
-                            "the year. off = the plain ground colour. colour = every field in its crop colour (cheapest, "
-                            "edges follow the 1 m terrain vertices). low = the same colours with exact field edges from "
-                            "an id raster, and a soil texture showing through bare ground within 250 m; costs a little "
-                            "GPU time and 20 MB of video memory. billboard = low plus flat pictures of the crop from "
-                            "10 m out to 250 m. medium = low plus a canopy over the field, thin 3D tufts out to 30 m and "
-                            "billboards beyond them. high = the same with denser, wider tufts out to 40 m. The three "
-                            "detail tiers cost GPU time and a further ~30 MB of video memory. Only in a world release "
-                            "with the fields layer.",
+                            "Crop colour and detail on fields. Higher costs GPU time.",
                             "colour", {"off", "colour", "low", "billboard", "medium", "high"}));
     // perf (2026-10-15): both default to the look before they existed.
     s.push_back(make_choice("graphics", "shadow_quality", "Sun shadows",
