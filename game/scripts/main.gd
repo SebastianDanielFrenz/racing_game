@@ -1371,6 +1371,9 @@ func _notification(what: int) -> void:
 		_flush_owner_marks()
 		if world_kind == "real_world" and world_state == "running":
 			_save_drive_location("", true)
+		if _drive_save_task >= 0: # every WorkerThreadPool task must be waited on, also when no final save ran
+			WorkerThreadPool.wait_for_task_completion(_drive_save_task)
+			_drive_save_task = -1
 		if _shell != null:
 			_shell.save_settings()
 		if _controls != null:
