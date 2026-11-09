@@ -132,6 +132,9 @@ const FRAME_SPIKE_S := 0.05
 const FrameProbe := preload("res://scripts/frame_probe.gd")
 var _fd_spike_s := FRAME_SPIKE_S # env RG_FRAME_SPIKE_MS overrides (set in _ready)
 var _fd_frames := PackedFloat32Array()
+var _fd_hist := PackedStringArray()
+var _fd_pipe_last := 0
+var _fd_buf_last := 0.0
 var _fd_probe_sum: Dictionary = {}
 var _fd_probe_max: Dictionary = {}
 var _fd_process_sum := 0.0
@@ -1282,8 +1285,10 @@ func _report() -> void:
 	if now - _last_report_ms < 1000:
 		return
 	_last_report_ms = now
-	print(status_line("RG_DRIVE t=%.1f" % (sim_t - ready_sim_time)))
-	_save_drive_location()
+	# One status_line per report (it was built twice, ~2-11 ms each on the report frame; stutter fix 2026-11-09).
+	var line := status_line("RG_DRIVE t=%.1f" % (sim_t - ready_sim_time))
+	print(line)
+	_save_drive_location(line.replace("RG_DRIVE t=", "last_drive t="), false)
 	_report_tick_spikes()
 	if _perf:
 		_report_streams()
@@ -1365,7 +1370,7 @@ func _notification(what: int) -> void:
 		_quitting = true
 		_flush_owner_marks()
 		if world_kind == "real_world" and world_state == "running":
-			_save_drive_location()
+			_save_drive_location("", true)
 		if _shell != null:
 			_shell.save_settings()
 		if _controls != null:
@@ -1374,22 +1379,56 @@ func _notification(what: int) -> void:
 
 var _saved_origin_path := ""
 var _saved_origin: Dictionary = {}
+# last_drive.json (stutter fix 2026-11-09): the write was ~3 ms (up to 11 ms) on the main thread on every report frame.
+# Now: only when the car moved (>= 0.5 m) or turned (>= 1 deg) since the last write, at most every 5 s, and the file is
+# written by a WorkerThreadPool task (the text is built here, the I/O is not). `force` (window close) writes at once.
+const DRIVE_SAVE_INTERVAL_MS := 5000
+const DRIVE_SAVE_MIN_MOVE_M := 0.5
+const DRIVE_SAVE_MIN_TURN_DEG := 1.0
+var _last_drive_save_ms := -DRIVE_SAVE_INTERVAL_MS
+var _last_saved_pos := Vector3(INF, INF, INF)
+var _last_saved_yaw := 0.0
+var _drive_save_task := -1
+var _drive_save_wait := 0 # reports skipped because nothing changed (diagnostics)
 
-func _save_drive_location() -> void:
+func _save_drive_location(status: String = "", force: bool = false) -> void:
+	var now := Time.get_ticks_msec()
+	if not force and now - _last_drive_save_ms < DRIVE_SAVE_INTERVAL_MS:
+		return
 	var p := chassis_session_position()
+	var pose: Dictionary = _simulation.get_chassis_session_pose()
+	var yaw := float(pose.get("yaw_deg", 0.0))
+	if not force and p.distance_to(_last_saved_pos) < DRIVE_SAVE_MIN_MOVE_M and absf(wrapf(yaw - _last_saved_yaw, -180.0, 180.0)) < DRIVE_SAVE_MIN_TURN_DEG:
+		_drive_save_wait += 1
+		return
+	if _drive_save_task >= 0:
+		if not force and not WorkerThreadPool.is_task_completed(_drive_save_task):
+			return # the previous write is still running: try again at the next report
+		WorkerThreadPool.wait_for_task_completion(_drive_save_task)
+		_drive_save_task = -1
+	_last_drive_save_ms = now
+	_last_saved_pos = p
+	_last_saved_yaw = yaw
 	var config_path := _world_config_path()
 	if config_path != _saved_origin_path: # read + parse the world config once, not on the main thread every second
 		_saved_origin_path = config_path
 		var config = JSON.parse_string(FileAccess.get_file_as_string(config_path))
 		_saved_origin = config.get("session_origin_utm", {}) if config is Dictionary else {}
 	var origin: Dictionary = _saved_origin
-	var pose: Dictionary = _simulation.get_chassis_session_pose()
-	var file := FileAccess.open(_user_dir().path_join("last_drive.json"), FileAccess.WRITE)
+	var text := JSON.stringify({"saved_at": Time.get_datetime_string_from_system(),
+		"session_m": [p.x, p.y, p.z], "yaw_deg": yaw, "world": world_kind,
+		"utm_zone": origin.get("zone"), "utm_m": [float(origin.get("e0", 0))+p.x, float(origin.get("n0", 0))+p.y, p.z],
+		"build": _simulation.get_build_info(), "status": status if status != "" else status_line("last_drive")}, "	")
+	var path := _user_dir().path_join("last_drive.json")
+	if force:
+		_write_text_file(path, text)
+	else:
+		_drive_save_task = WorkerThreadPool.add_task(_write_text_file.bind(path, text), false, "last_drive.json")
+
+static func _write_text_file(path: String, text: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify({"saved_at": Time.get_datetime_string_from_system(),
-			"session_m": [p.x, p.y, p.z], "yaw_deg": float(pose.get("yaw_deg", 0.0)), "world": world_kind,
-			"utm_zone": origin.get("zone"), "utm_m": [float(origin.get("e0", 0))+p.x, float(origin.get("n0", 0))+p.y, p.z],
-			"build": _simulation.get_build_info(), "status": status_line("last_drive")}, "	"))
+		file.store_string(text)
 
 func status_line(prefix: String) -> String:
 	var ss: Dictionary = _simulation.get_streaming_status()
@@ -1398,6 +1437,7 @@ func status_line(prefix: String) -> String:
 	if _simulation.get_vehicle_names().has(VEHICLE_NAME):
 		surface = _simulation.get_wheel_surface_name(VEHICLE_NAME, 0)
 	var ls: Dictionary = _simulation.get_loop_stats()
+	var traffic: Dictionary = _simulation.get_traffic_state() # once (it was called twice per line)
 	var p := chassis_session_position()
 	prefix += " session=(%.3f,%.3f,%.3f)" % [p.x, p.y, p.z]
 	return "%s ticks=%d speed_kmh=%.1f gear=%d rpm=%.0f frozen=%s missing=%d inflight=%d freezes=%d frozen_ticks=%d falls=%d misses=%d starved=%d relocations=%d relocate_failures=%d mode=%s surface=%s dropped_ticks=%d step_max_ms=%.1f prefetch_installed=%d prefetch_late_sync=%d prefetch_late_wait=%d prefetch_wait_max_ms=%.3f prefetch_stale=%d" % [
@@ -1410,7 +1450,7 @@ func status_line(prefix: String) -> String:
 		int(ls.get("dropped_ticks", 0)), float(ls.get("step_max_ms", 0.0)),
 		int(ss.get("prefetch_installed", 0)), int(ss.get("prefetch_late_sync", 0)),
 		int(ss.get("prefetch_late_wait", 0)), float(ss.get("prefetch_late_wait_ns_max", 0)) / 1000000.0,
-		int(ss.get("prefetch_stale_inputs", 0))] + " npc=%d traffic_loading=%s" % [_simulation.get_traffic_state().get("actors", []).size(), str(_simulation.get_traffic_state().get("loading", false))] + " lc=%d clutch=%.3f tc=%.3f slip=%.3f throttle=%.3f brake=%.3f" % [int(pt.get("launch_phase",0)), float(pt.get("clutch_engagement",0.0)), float(pt.get("traction_torque_fraction",1.0)), float(pt.get("traction_positive_slip",0.0)), _simulation.get_control("throttle"), _simulation.get_control("brake")]
+		int(ss.get("prefetch_stale_inputs", 0))] + " npc=%d traffic_loading=%s" % [traffic.get("actors", []).size(), str(traffic.get("loading", false))] + " lc=%d clutch=%.3f tc=%.3f slip=%.3f throttle=%.3f brake=%.3f" % [int(pt.get("launch_phase",0)), float(pt.get("clutch_engagement",0.0)), float(pt.get("traction_torque_fraction",1.0)), float(pt.get("traction_positive_slip",0.0)), _simulation.get_control("throttle"), _simulation.get_control("brake")]
 
 # rg_core decides the active rig and which input groups are live.
 func _apply_mode_state() -> Dictionary:
@@ -1620,7 +1660,25 @@ func _frame_diag(delta: float) -> void:
 		var v := float(probes[k]) / 1000.0
 		_fd_probe_sum[k] = float(_fd_probe_sum.get(k, 0.0)) + v
 		_fd_probe_max[k] = maxf(float(_fd_probe_max.get(k, 0.0)), v)
+	# History of the last frames next to a spike (stutter fix 2026-11-09): what the frames BEFORE it did (terrain upload,
+	# draw phase), because a stall in the draw phase is often the flush of work queued by earlier frames.
+	var cost_now: Dictionary = _world_view.get_frame_costs() if _world_view != null and _world_view.has_method("get_frame_costs") else {}
+	var buf_now: float = Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0
+	_fd_hist.append("%.1f/%.1f/%.1f/%+.0f" % [ms, float(cost_now.get("upload_ms", 0.0)), float(probes.get("ph_draw", 0)) / 1000.0, buf_now - _fd_buf_last])
+	if buf_now - _fd_buf_last >= 16.0:
+		print("RG_BUFFER_STEP delta_mb=%.0f total_mb=%.0f frame_ms=%.1f ph_draw=%.1f ph_post=%.1f upload_ms=%.2f" % [buf_now - _fd_buf_last, buf_now, ms, float(probes.get("ph_draw", 0)) / 1000.0, float(probes.get("ph_post", 0)) / 1000.0, float(cost_now.get("upload_ms", 0.0))])
+	_fd_buf_last = buf_now
+	if _fd_hist.size() > 8:
+		_fd_hist.remove_at(0)
+	var pipe_now := 0
+	for m in [Performance.PIPELINE_COMPILATIONS_CANVAS, Performance.PIPELINE_COMPILATIONS_MESH, Performance.PIPELINE_COMPILATIONS_SURFACE, Performance.PIPELINE_COMPILATIONS_DRAW, Performance.PIPELINE_COMPILATIONS_SPECIALIZATION]:
+		pipe_now += int(Performance.get_monitor(m))
+	var pipe_new := pipe_now - _fd_pipe_last
+	_fd_pipe_last = pipe_now
 	if delta > _fd_spike_s:
+		print("RG_FRAME_SPIKE_CTX wall=%.3f t_ms=%d pipelines_new=%d pipelines_total=%d vram_mb=%.0f buffer_mb=%.0f texture_mb=%.0f hist(ms/upload_ms/ph_draw/buffer_mb_delta)=[%s]" % [
+			Time.get_unix_time_from_system(), Time.get_ticks_msec(), pipe_new, pipe_now, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
+			Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0, Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0, " ".join(_fd_hist)])
 		var keys: Array = probes.keys()
 		keys.sort_custom(func(a, b) -> bool: return probes[a] > probes[b])
 		var parts := PackedStringArray()
