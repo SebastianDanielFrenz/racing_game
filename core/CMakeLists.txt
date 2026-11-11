@@ -51,6 +51,23 @@
 # all OFF.
 set(PS_ADAPTER_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../external/physics_sim/adapters/godot/src")
 
+# rg_crop_looks (STATIC): the one crop look table (rg::CropLooks, data/world/crop_looks.json) and the field crop tier rules (rg/field_crops.h), engine-neutral and
+# nlohmann-only (json_util.h is the only private header). A library of its own so the farming game links THIS target instead of compiling the two files a second time
+# into its own archive (two archives with identical objects only worked while both were built with the same flags). rg_core links it PUBLIC: nothing that
+# includes rg/crop_looks.h or rg/field_crops.h changes.
+add_library(rg_crop_looks STATIC
+    src/crop_looks.cpp
+    src/field_crops.cpp
+)
+target_include_directories(rg_crop_looks
+    PRIVATE src
+    PUBLIC include
+)
+target_link_libraries(rg_crop_looks
+    PUBLIC nlohmann_json::nlohmann_json
+    PRIVATE rg_options
+)
+
 add_library(rg_core STATIC
     src/driver_actions.cpp
     src/cockpit_hit.cpp
@@ -107,7 +124,6 @@ add_library(rg_core STATIC
     src/world_service_client.cpp
     src/weather_authority.cpp
     src/crops.cpp
-    src/crop_looks.cpp
     src/field_index.cpp
     src/field_looks.cpp
     src/field_weather_trend.cpp
@@ -120,7 +136,6 @@ add_library(rg_core STATIC
     src/field_raster.cpp
     src/field_raster_streamer.cpp
     src/field_raster_census.cpp
-    src/field_crops.cpp
     src/crop_art_layers.cpp
     src/control_binding.cpp
     src/control_schema.cpp
@@ -182,6 +197,7 @@ target_include_directories(rg_core
 # COMPILE_OPTIONS for that one file.
 target_link_libraries(rg_core
     PUBLIC
+        rg_crop_looks
         ps_core
         g2m_http
         g2m_server
