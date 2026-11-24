@@ -147,6 +147,7 @@ add_executable(rg_unit_tests
   test_surface_kinds.cpp
   test_turbo_map_extension.cpp
   test_abs_repro.cpp
+  test_handbrake_rear_grip.cpp
   test_abs_fitment.cpp
   test_hybrid_electronics.cpp
   test_hybrid_selector.cpp
