@@ -29,7 +29,9 @@ struct SoilBearingSet {
 struct SoilBearingTable {
     bool loaded = false;
     double firm_wetness = 0.6, wet_wetness = 1.5;
-    double compaction_stiffening = 0.0; // kc and kphi x (1 + this x class compaction): a packed road is stiffer than a tilled field (farm: 0.5)
+    // kc and kphi x (1 + stiffening x class compaction), one factor for the firm set and one for the wet set (mixed by wetness afterwards): a packed road is
+    // near rigid when dry but turns to mud when soaked, so the dry factor is large and the wet one small. The farm: 0.5 for both.
+    double compaction_stiffening = 0.0, compaction_stiffening_wet = 0.0;
     double slip_stiffness_k_m = 0.0; // > 0: the soil's own shear modulus gives the slip stiffness (FARM-42); 0: the tyre file's
     std::array<std::array<SoilBearingSet, 2>, 3> sets{}; // [SoilTexture][0 firm, 1 wet]
     [[nodiscard]] double mix_t(double wetness) const noexcept {

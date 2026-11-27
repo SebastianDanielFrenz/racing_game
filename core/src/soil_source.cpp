@@ -15,9 +15,10 @@ ps::machine::SoilBearing SoilBearingTable::at(ps::machine::SoilTexture texture, 
     const double t = mix_t(wetness);
     auto mix = [&](double a, double b) { return a + (b - a) * t; };
     out.valid = true;
-    const double stiff = 1.0 + compaction_stiffening * (compaction < 0.0 ? 0.0 : (compaction > 1.0 ? 1.0 : compaction));
-    out.kc = mix(pair[0].kc, pair[1].kc) * stiff;
-    out.kphi = mix(pair[0].kphi, pair[1].kphi) * stiff;
+    const double cc = compaction < 0.0 ? 0.0 : (compaction > 1.0 ? 1.0 : compaction);
+    const double stiff_firm = 1.0 + compaction_stiffening * cc, stiff_wet = 1.0 + compaction_stiffening_wet * cc;
+    out.kc = mix(pair[0].kc * stiff_firm, pair[1].kc * stiff_wet);
+    out.kphi = mix(pair[0].kphi * stiff_firm, pair[1].kphi * stiff_wet);
     out.n = mix(pair[0].n, pair[1].n);
     out.cohesion_pa = mix(pair[0].cohesion_pa, pair[1].cohesion_pa);
     out.phi_rad = mix(pair[0].phi_deg, pair[1].phi_deg) * 0.017453292519943295;
@@ -53,6 +54,7 @@ bool load_soil_bearing_config(const std::string& path, SoilBearingConfig& out, s
         return fail(error, "soil bearing: firm_wetness/wet_wetness missing or not increasing");
     num(*doc, "slip_stiffness_k_m", c.table.slip_stiffness_k_m);
     if (!num(*doc, "compaction_stiffening", c.table.compaction_stiffening) || c.table.compaction_stiffening < 0.0) return fail(error, "soil bearing: compaction_stiffening missing or negative");
+    if (!num(*doc, "compaction_stiffening_wet", c.table.compaction_stiffening_wet) || c.table.compaction_stiffening_wet < 0.0) return fail(error, "soil bearing: compaction_stiffening_wet missing or negative");
     const auto tx = doc->find("textures");
     if (tx == doc->end() || !tx->is_object()) return fail(error, "soil bearing: textures missing");
     const char* names[3] = {"fine", "medium", "coarse"}; // ps::machine::SoilTexture: Fine 0, Medium 1, Coarse 2
