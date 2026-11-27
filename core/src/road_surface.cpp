@@ -82,13 +82,16 @@ RoadSurfacePatch::RoadSurfacePatch(const g2m::RoadGeomTile& geometry,double verg
     decks=build_road_decks(geometry,separation);
     for(const auto& deck:decks) {
         if(deck->tunnel_floor)continue;
+        // R6: the deck's entry (same way and stretch) carries the section-9 lane record its cross-section was solved with.
+        const g2m::LaneSurfaceRecord* deck_lane=nullptr;
+        for(std::size_t ei=0;ei<geometry.entries.size();++ei)if(geometry.entries[ei].way_id==deck->way_id&&geometry.entries[ei].stretch.start_ref==deck->start_ref){deck_lane=g2m::lane_record_of(geometry,ei);break;}
         const auto& m=deck->mesh;const auto rows=m.positions.size()/30;
         for(std::size_t i=1;i<rows;++i) {
             const auto a=(i-1)*15+6,b=i*15+6;
             const double total=deck->end_station-deck->start_station;
             const double half_width=(std::hypot(m.positions[a-6]-m.positions[a+6],m.positions[a-5]-m.positions[a+7])+
                 std::hypot(m.positions[b-6]-m.positions[b+6],m.positions[b-5]-m.positions[b+7]))*.25;
-            const auto f=deck->cross_section?g2m::carve_footprint(*deck->cross_section,deck->start_station+total*(i-.5)/(rows-1)):g2m::CarveFootprint{};
+            const auto f=deck->cross_section?g2m::carve_footprint(*deck->cross_section,deck->start_station+total*(i-.5)/(rows-1),deck_lane):g2m::CarveFootprint{};
             DeckCut cut{m.origin[0]+m.positions[a],m.origin[1]+m.positions[a+1],m.positions[a+2],
                 m.origin[0]+m.positions[b],m.origin[1]+m.positions[b+1],m.positions[b+2],
                 half_width,deck->crown,total*(i-1)/(rows-1),total,f.crown,(f.roadbed_left+f.roadbed_right)*.5-f.crown_pivot,deck->cross_section.has_value()};
@@ -146,7 +149,7 @@ RoadSurfacePatch::RoadSurfacePatch(const g2m::RoadGeomTile& geometry,double verg
             std::optional<g2m::CarveFootprint> footprint;
             double offset=0,half=p.attributes.width_mm/2000.0,shoulder=p.attributes.shoulder_mm/1000.0;
             if(entry.cross_section) {
-                footprint=g2m::carve_footprint(*entry.cross_section,station-p.reference.length_m/count*.5);
+                footprint=g2m::carve_footprint(*entry.cross_section,station-p.reference.length_m/count*.5,g2m::lane_record_of(geometry,entry_index));
                 offset=(footprint->roadbed_left+footprint->roadbed_right)*.5;
                 half=(footprint->roadbed_left-footprint->roadbed_right)*.5;
                 shoulder=std::max(footprint->outer_left-footprint->roadbed_left,footprint->roadbed_right-footprint->outer_right);
