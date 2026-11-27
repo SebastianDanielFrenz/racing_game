@@ -4,6 +4,8 @@
 #include <cmath>
 #include <charconv>
 #include <limits>
+#include <cstdio>
+#include <cstdlib>
 namespace rg {
 namespace {
 constexpr double bin_size = 16;
@@ -80,6 +82,14 @@ std::vector<LevelledWay> level_declined_unpaved(const g2m::RoadGeomTile& geometr
 }
 RoadSurfacePatch::RoadSurfacePatch(const g2m::RoadGeomTile& geometry,double verge_drop,const RoadSeparation& separation,bool carve_unpaved,const std::vector<LevelledWay>* levelled) : verge_drop_m_(verge_drop),separation_(separation) {
     decks=build_road_decks(geometry,separation);
+    // Debug: RG_LANE_LOG=1 prints, once per patch, how many entries carry a section-9 lane record (kind 1).
+    static const bool lane_log=[]{const char* v=std::getenv("RG_LANE_LOG");return v&&*v&&*v!='0';}();
+    if(lane_log){
+        std::size_t with_lane=0,with_xs=0;
+        for(std::size_t i=0;i<geometry.entries.size();++i){if(g2m::lane_record_of(geometry,i))++with_lane;if(geometry.entries[i].cross_section)++with_xs;}
+        std::fprintf(stderr,"RG_LANE_LOG encoding=%u entries=%zu cross_sections=%zu lane_records=%zu gores=%zu components=%zu decks=%zu\n",
+            static_cast<unsigned>(geometry.encoding),geometry.entries.size(),with_xs,with_lane,geometry.lane_surfaces.gores.size(),geometry.lane_surfaces.components.size(),decks.size());
+    }
     for(const auto& deck:decks) {
         if(deck->tunnel_floor)continue;
         // R6: the deck's entry (same way and stretch) carries the section-9 lane record its cross-section was solved with.
