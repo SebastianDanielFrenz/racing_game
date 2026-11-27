@@ -477,3 +477,59 @@ TEST_CASE("A side road meeting a crowned carriageway ties into its crossfall ins
     // dip of a few millimetres against the lane edge (row 122), not a hump.
     CHECK(std::abs(h(100,121)-h(100,122))<.01);
 }
+
+// Lane-surface probe (headless, no Godot): carve footprint of the re-baked home tile around the A66 lane add with and
+// without the section-9 lane record. Needs RG_G2M_HOME (source store) and RG_LANE_DERIVED (derived store dir, e.g. the
+// scratch re-bake); run with `rg_unit_tests "[lane_probe]"`.
+TEST_CASE("Lane records change the carve footprint at the A66 lane add", "[.][realdata][lane_probe]") {
+    if(!std::getenv("RG_G2M_HOME")||!std::getenv("RG_LANE_DERIVED")) SKIP("Set RG_G2M_HOME and RG_LANE_DERIVED");
+    std::string error;
+    auto config=rg::load_world_config(std::string(RG_SOURCE_DIR)+"/data/world/world_config.json",&error);REQUIRE(config);
+    auto c=*config;c.derived_store.dir=std::getenv("RG_LANE_DERIVED");
+    auto terrain=rg::WorldTerrain::open(c,&error);INFO(error);REQUIRE(terrain);
+    const double E=466815.024,N=5551674.976;
+    auto geometry=terrain->road_geometry_at(E,N);REQUIRE(geometry);
+    std::size_t with_lane=0;for(std::size_t i=0;i<geometry->entries.size();++i) if(g2m::lane_record_of(*geometry,i)) ++with_lane;
+    std::printf("LANE_PROBE tile encoding=%u entries=%zu lane_records=%zu\n",static_cast<unsigned>(geometry->encoding),geometry->entries.size(),with_lane);
+    struct Hit{std::size_t entry;double dist,s;};std::vector<Hit> hits;
+    for(std::size_t i=0;i<geometry->entries.size();++i){
+        const auto& e=geometry->entries[i];if(!e.profile||!e.cross_section) continue;
+        double best=1e18,bs=0;for(double s=0;s<=e.profile->reference.length_m;s+=1){auto r=e.profile->reference.at(s);if(!r.ok())continue;const double d=std::hypot(r.value().x-E,r.value().y-N);if(d<best){best=d;bs=s;}}
+        if(best<60) hits.push_back({i,best,bs});
+    }
+    std::sort(hits.begin(),hits.end(),[](const Hit& a,const Hit& b){return a.dist<b.dist;});
+    std::printf("LANE_PROBE entries within 60 m of the A66 point: %zu\n",hits.size());
+    std::size_t entries_shown=0,entries_differing=0;
+    for(const auto& h:hits){
+        if(entries_shown>=6) break;
+        const auto& e=geometry->entries[h.entry];const auto* lane=g2m::lane_record_of(*geometry,h.entry);
+        std::printf("LANE_PROBE entry=%zu way=%lld dist=%.1f s0=%.1f len=%.1f bands=%zu lane_record=%d\n",h.entry,static_cast<long long>(e.way_id),h.dist,h.s,e.profile->reference.length_m,e.cross_section->bands.size(),lane?1:0);
+        if(!lane) continue;
+        ++entries_shown;bool differs=false;
+        std::printf("LANE_PROBE   station  | kind-0 (nullptr): carriageway L/R  roadbed L/R  paved L/R  outer L/R | with lane record: carriageway L/R  roadbed L/R  paved L/R  outer L/R | d_roadbed L/R\n");
+        for(double ds=-80;ds<=80;ds+=20){
+            const double s=h.s+ds;if(s<0||s>e.profile->reference.length_m) continue;
+            const auto a=g2m::carve_footprint(*e.cross_section,s,nullptr),b=g2m::carve_footprint(*e.cross_section,s,lane);
+            const double dl=b.roadbed_left-a.roadbed_left,dr=b.roadbed_right-a.roadbed_right;
+            if(std::abs(dl)>1e-6||std::abs(dr)>1e-6||std::abs(a.outer_left-b.outer_left)>1e-6||std::abs(a.outer_right-b.outer_right)>1e-6||std::abs(a.carriageway_left-b.carriageway_left)>1e-6) differs=true;
+            std::printf("LANE_PROBE   %+7.1f | %7.2f %7.2f  %7.2f %7.2f  %7.2f %7.2f  %7.2f %7.2f | %7.2f %7.2f  %7.2f %7.2f  %7.2f %7.2f  %7.2f %7.2f | %+6.2f %+6.2f\n",ds,
+                a.carriageway_left,a.carriageway_right,a.roadbed_left,a.roadbed_right,a.paved_left,a.paved_right,a.outer_left,a.outer_right,
+                b.carriageway_left,b.carriageway_right,b.roadbed_left,b.roadbed_right,b.paved_left,b.paved_right,b.outer_left,b.outer_right,dl,dr);
+        }
+        // Lateral scan: R = inside the roadbed (the cells geo2map's carve raster stamps RoadBed, physics road class),
+        // v = inside the flat outer area but not the roadbed (shoulder/verge), . = beyond. t positive left.
+        for(double ds:{0.0,40.0}){
+            const double s=h.s+ds;if(s<0||s>e.profile->reference.length_m) continue;
+            const auto a=g2m::carve_footprint(*e.cross_section,s,nullptr),b=g2m::carve_footprint(*e.cross_section,s,lane);
+            std::string ra,rb;
+            for(int t=-12;t<=10;++t){
+                auto cls=[&](const g2m::CarveFootprint& f){return t>=f.roadbed_right&&t<=f.roadbed_left?'R':(t>=f.outer_right&&t<=f.outer_left?'v':'.');};
+                ra+=cls(a);rb+=cls(b);
+            }
+            std::printf("LANE_PROBE   scan s=%+.0f t=-12..+10 step 1  kind-0: %s  with lane: %s\n",ds,ra.c_str(),rb.c_str());
+        }
+        if(differs) ++entries_differing;
+    }
+    std::printf("LANE_PROBE entries with lane record shown=%zu differing=%zu\n",entries_shown,entries_differing);
+    CHECK(!hits.empty());
+}
