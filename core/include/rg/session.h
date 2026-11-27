@@ -49,6 +49,7 @@
 #include <thread>
 #include "rg/fixed_rate_loop.h"
 #include "rg/player_mode.h"
+#include "rg/soil_bearing.h"
 #include "rg/road_ahead.h"
 #include "rg/terrain_mode.h"
 #include "rg/trailer.h"
@@ -185,6 +186,8 @@ struct SessionConfig {
     std::shared_ptr<const TurboMapExtensionConfig> turbo_map_extension;
     std::string vehicle_json_path;  // e.g. .../data/vehicles/car_sedan.json
     std::string surface_table_path; // e.g. .../data/surfaces/surfaces.json
+    // FARM-7: soft ground (rg/soil_bearing.h, data/soil_bearing.json). Empty = off: no soil source is set, every hash is what it was.
+    std::string soil_bearing_path;
 
     // On foot (R9c): the walker's size/speeds (rg/walker.h). Only used once a
     // walker is spawned (request_walker_spawn).
@@ -848,6 +851,8 @@ private:
     void apply_live_controls();
     // After World::step: adopt channels the physics wrote (rg/channel_mirror.h); a no-op unless this tick pushed.
     void adopt_physics_channel_writes();
+    // FARM-7: once per tick before the step, the probe height and each soft class's water (the environment's soil_moisture).
+    void update_soil_source();
     // The five spawn rays at (x, y, yaw); false (+ the first missing ray's
     // XY) when one misses.
     bool ray_spawn_pose(double x, double y, double yaw_rad, double clearance_m, ps::Pose& out, double& miss_x,
@@ -941,6 +946,8 @@ private:
     DamageReport damage_report_;
     std::atomic<bool> damage_repair_pending_{false};
     std::shared_ptr<ps::io::SurfaceTable> surface_table_;
+    std::shared_ptr<RoadSoilSource> soil_source_;
+    std::vector<ps::SurfaceId> soil_soft_ids_;
     std::unique_ptr<ps::World> world_;
     // Towing: declared right after the World so it is destroyed first (its parking-leg force element is registered in it).
     std::unique_ptr<TrailerRig> trailer_rig_;

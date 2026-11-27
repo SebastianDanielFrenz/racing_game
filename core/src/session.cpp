@@ -393,6 +393,22 @@ void Session::build_world_contents(const SessionConfig& config) {
     apply_aero_map_selection(config.aero_map_selection_path,vehicle_desc_);
     vehicle_id_ = world_->create_vehicle(vehicle_desc_, chassis_body_);
     have_vehicle_ = true;
+    if (!config.soil_bearing_path.empty()) {
+        SoilBearingConfig soil;
+        std::string soil_error;
+        if (!load_soil_bearing_config(config.soil_bearing_path, soil, &soil_error)) throw std::invalid_argument("Session: " + soil_error);
+        std::vector<SoilSurfaceClass> by_surface(surface_table_->size());
+        soil_soft_ids_.clear();
+        for (const auto& [name, cls] : soil.surfaces) {
+            const ps::SurfaceId id = surface_table_->id_for(name);
+            if (id == ps::kInvalidSurfaceId) throw std::invalid_argument("Session: soil bearing surface '" + name + "' is not in the surface table");
+            by_surface[id] = cls;
+            soil_soft_ids_.push_back(id);
+        }
+        std::sort(soil_soft_ids_.begin(), soil_soft_ids_.end());
+        soil_source_ = std::make_shared<RoadSoilSource>(world_->backend(), soil.table, std::move(by_surface), std::vector<ps::BodyId>{chassis_body_});
+        world_->set_soil_source(soil_source_);
+    }
     walker_wheels_.clear();
     for (const auto& wheel : vehicle_desc_.wheels) {
         walker_wheels_.push_back(WheelFootprint{wheel.attachment_local.x, wheel.attachment_local.y, wheel.wheel_radius,
@@ -1021,6 +1037,7 @@ bool Session::step_once(bool from_loop) {
             world_->set_aero_fan_command(vehicle_id_,i,config_.environment.fan_command);
     }
     if (have_vehicle_) apply_damage_controls();
+    update_soil_source();
     if (trailer_rig_ && have_vehicle_) trailer_rig_->before_step(*world_, trailer_car());
     world_->step();
     if (trailer_rig_ && have_vehicle_) trailer_rig_->after_step(*world_, trailer_car(), 1.0 / config_.tick_rate_hz);
@@ -1259,6 +1276,16 @@ void Session::set_engine_audio_publisher(EngineAudioPublisher publisher) {
     std::lock_guard<std::mutex> lock(engine_audio_mutex_);
     engine_audio_publisher_ = std::move(publisher);
 }
+void Session::update_soil_source() {
+    if (!soil_source_ || !have_vehicle_) return;
+    soil_source_->set_reference_z(world_->get_pose(chassis_body_).position.z);
+    // The water of each soft class from the environment's surface condition (no weather: the source keeps field capacity, wetness 1).
+    const ps::environment::EnvironmentSnapshot* e = weather_installed_ ? world_->environment_snapshot() : nullptr;
+    if (e == nullptr || !e->has_surfaces) return;
+    for (const ps::SurfaceId id : soil_soft_ids_)
+        if (static_cast<std::int32_t>(id) < e->surface_count && e->surfaces[id].has_state) soil_source_->set_moisture(id, e->surfaces[id].soil_moisture);
+}
+
 void Session::post_step(bool from_loop) {
     if (from_loop) {
         auto& frame = snapshot_buffer_.write_slot();

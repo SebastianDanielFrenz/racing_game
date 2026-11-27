@@ -72,6 +72,7 @@ add_library(rg_core STATIC
     src/driver_actions.cpp
     src/cockpit_hit.cpp
     src/environment.cpp
+    src/soil_source.cpp
     src/npc_truck.cpp
     src/walker.cpp
     src/walker_anim.cpp
