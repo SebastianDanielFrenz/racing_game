@@ -27,3 +27,7 @@ lightly loaded tyre-drag numbers (0.68–0.80 dry) are explicitly unsuitable as
 full-car friction values. The game grip is an owner-requested handling choice above the measured sliding
 values, not a realism calibration.
 No wet-grass weather switching is added by this change. Restart to load it.
+
+## Soft ground (FARM-7)
+
+`SessionConfig::soil_bearing_path` (data/soil_bearing.json, rg/soil_bearing.h) turns on physics_sim's soft-soil wheel law on the soft surface classes (dirt, field, grass, compacted, gravel, sand): the wheel sinks (Bekker), the compaction resistance joins the rolling drag and the Mohr-Coulomb thrust caps the tyre. Wetness = the class's environment `soil_moisture` / its field capacity, so rain softens the ground; with no weather it stays at field capacity. Friction stays with ConditionGrip (lambda_mu x wet factor) - the two do not overlap. Empty path = off, every hash as before. Farm side: docs/farm/soft_soil.md in farming_sim_hud. Measured on car_sedan, dirt: mean sinkage 0.019 m dry, 0.037 m after rain; speed lost coasting 4 s from 15 m/s 1.6 (no source), 5.4 (dry), 7.5 m/s (wet).
