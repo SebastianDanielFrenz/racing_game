@@ -125,6 +125,7 @@ TEST_CASE("soil S5: the table is wetter-softer and every class is named in the s
     CHECK(firm.valid);
     CHECK(wet.kphi < firm.kphi);
     CHECK(wet.cohesion_pa < firm.cohesion_pa);
+    CHECK(c.table.at(ps::machine::SoilTexture::Medium, 0.5, 1.0).kphi > 5.0 * firm.kphi); // road-packed is much stiffer than loose
     // soil_bearing.h's law: the wetter parameters sink a loaded wheel deeper.
     const auto rf = ps::machine::wheel_soil_response(firm, 4000.0, 0.225, 0.32);
     const auto rw = ps::machine::wheel_soil_response(wet, 4000.0, 0.225, 0.32);
@@ -146,4 +147,30 @@ TEST_CASE("soil S6: the loader rejects a broken file", "[soil][io]") {
     text.replace(at, 8, "\"clayey\"");
     CHECK_FALSE(rg::load_soil_bearing_config(write_temp("soil_bad_texture.json", text), c, &err));
     CHECK(err.find("texture") != std::string::npos);
+}
+
+// Calibration table (step 6): sinkage and coasting loss on dry and wet dirt, grass and field. The soil drag crr is (loss - loss without a source) / (g x 4 s),
+// a mean over 15 -> ~10 m/s. Sources: Wong, Theory of Ground Vehicles 4th ed. Table 1.3 - hard-packed dirt/gravel road crr 0.03-0.05, firm sod 0.06-0.10,
+// loose sand 0.15-0.30 (the tyre's own surface crr rides on top of the soil part). Bands are wide on purpose: they catch a class drifting back to a ploughed field
+// or a packed road turning into a bog, not a fitted number.
+TEST_CASE("soil S7: unpaved roads are not ploughed fields, wet ground still bites", "[soil][calibration]") {
+    struct Row { const char* ground; double dry_sink = 0, wet_sink = 0, dry_extra = 0, wet_extra = 0; };
+    Row rows[3] = {Row{"dirt"}, Row{"grass"}, Row{"field"}};
+    for (Row& r : rows) {
+        r.dry_sink = settle_sinkage("clear", r.ground, true);
+        r.wet_sink = settle_sinkage("rain", r.ground, true);
+        r.dry_extra = coast_speed_loss("clear", r.ground, true) - coast_speed_loss("clear", r.ground, false);
+        r.wet_extra = coast_speed_loss("rain", r.ground, true) - coast_speed_loss("rain", r.ground, false);
+        std::printf("  soil S7: %-5s sinkage dry %5.1f mm wet %5.1f mm | soil drag crr dry %.3f wet %.3f\n", r.ground, r.dry_sink * 1000.0, r.wet_sink * 1000.0,
+                    r.dry_extra / (9.81 * 4.0), r.wet_extra / (9.81 * 4.0));
+    }
+    const double dirt_crr = rows[0].dry_extra / (9.81 * 4.0);
+    CHECK(rows[0].dry_sink < 0.006);          // a packed dirt road: a few millimetres
+    CHECK(dirt_crr > 0.01);
+    CHECK(dirt_crr < 0.06);                   // not a ploughed field
+    CHECK(rows[0].wet_sink > rows[0].dry_sink * 1.3); // rain still shows
+    CHECK(rows[1].dry_sink > rows[0].dry_sink);       // sod softer than a packed road
+    CHECK(rows[2].dry_sink > rows[1].dry_sink);       // a loose field softest
+    CHECK(rows[2].wet_extra > rows[2].dry_extra);     // wet field is heavier going
+    CHECK(rows[2].wet_extra / (9.81 * 4.0) > 0.08);   // and heavy in absolute terms
 }

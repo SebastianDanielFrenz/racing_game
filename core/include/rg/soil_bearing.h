@@ -29,18 +29,20 @@ struct SoilBearingSet {
 struct SoilBearingTable {
     bool loaded = false;
     double firm_wetness = 0.6, wet_wetness = 1.5;
+    double compaction_stiffening = 0.0; // kc and kphi x (1 + this x class compaction): a packed road is stiffer than a tilled field (farm: 0.5)
     double slip_stiffness_k_m = 0.0; // > 0: the soil's own shear modulus gives the slip stiffness (FARM-42); 0: the tyre file's
     std::array<std::array<SoilBearingSet, 2>, 3> sets{}; // [SoilTexture][0 firm, 1 wet]
     [[nodiscard]] double mix_t(double wetness) const noexcept {
         const double t = (wetness - firm_wetness) / (wet_wetness - firm_wetness);
         return t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
     }
-    [[nodiscard]] ps::machine::SoilBearing at(ps::machine::SoilTexture texture, double wetness) const noexcept;
+    [[nodiscard]] ps::machine::SoilBearing at(ps::machine::SoilTexture texture, double wetness, double compaction = 0.0) const noexcept;
 };
 
 struct SoilSurfaceClass {
     bool soft = false;
     ps::machine::SoilTexture texture = ps::machine::SoilTexture::Medium;
+    double compaction = 0.0; // 0 loose (tilled field, sand) .. 1 road-packed (traffic has compacted it)
     double theta_fc = 0.25; // field capacity of the class (surface_conditions/default.json): wetness = theta / theta_fc
 };
 

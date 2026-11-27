@@ -8,15 +8,16 @@ namespace rg {
 
 using detail::json;
 
-ps::machine::SoilBearing SoilBearingTable::at(ps::machine::SoilTexture texture, double wetness) const noexcept {
+ps::machine::SoilBearing SoilBearingTable::at(ps::machine::SoilTexture texture, double wetness, double compaction) const noexcept {
     ps::machine::SoilBearing out;
     if (!loaded) return out;
     const auto& pair = sets[static_cast<std::size_t>(texture)];
     const double t = mix_t(wetness);
     auto mix = [&](double a, double b) { return a + (b - a) * t; };
     out.valid = true;
-    out.kc = mix(pair[0].kc, pair[1].kc);
-    out.kphi = mix(pair[0].kphi, pair[1].kphi);
+    const double stiff = 1.0 + compaction_stiffening * (compaction < 0.0 ? 0.0 : (compaction > 1.0 ? 1.0 : compaction));
+    out.kc = mix(pair[0].kc, pair[1].kc) * stiff;
+    out.kphi = mix(pair[0].kphi, pair[1].kphi) * stiff;
     out.n = mix(pair[0].n, pair[1].n);
     out.cohesion_pa = mix(pair[0].cohesion_pa, pair[1].cohesion_pa);
     out.phi_rad = mix(pair[0].phi_deg, pair[1].phi_deg) * 0.017453292519943295;
@@ -51,6 +52,7 @@ bool load_soil_bearing_config(const std::string& path, SoilBearingConfig& out, s
     if (!num(*doc, "firm_wetness", c.table.firm_wetness) || !num(*doc, "wet_wetness", c.table.wet_wetness) || !(c.table.wet_wetness > c.table.firm_wetness))
         return fail(error, "soil bearing: firm_wetness/wet_wetness missing or not increasing");
     num(*doc, "slip_stiffness_k_m", c.table.slip_stiffness_k_m);
+    if (!num(*doc, "compaction_stiffening", c.table.compaction_stiffening) || c.table.compaction_stiffening < 0.0) return fail(error, "soil bearing: compaction_stiffening missing or negative");
     const auto tx = doc->find("textures");
     if (tx == doc->end() || !tx->is_object()) return fail(error, "soil bearing: textures missing");
     const char* names[3] = {"fine", "medium", "coarse"}; // ps::machine::SoilTexture: Fine 0, Medium 1, Coarse 2
@@ -70,6 +72,7 @@ bool load_soil_bearing_config(const std::string& path, SoilBearingConfig& out, s
         SoilSurfaceClass cls;
         cls.soft = true;
         cls.theta_fc = fc;
+        if (!num(*it, "compaction", cls.compaction) || cls.compaction < 0.0 || cls.compaction > 1.0) return fail(error, "soil bearing: surface '" + it.key() + "' needs compaction in [0, 1]");
         if (tex == "fine") cls.texture = ps::machine::SoilTexture::Fine;
         else if (tex == "medium") cls.texture = ps::machine::SoilTexture::Medium;
         else if (tex == "coarse") cls.texture = ps::machine::SoilTexture::Coarse;
@@ -93,7 +96,7 @@ void RoadSoilSource::set_moisture(ps::SurfaceId id, double theta) noexcept {
 
 ps::machine::SoilBearing RoadSoilSource::bearing_for(ps::SurfaceId id, double wetness) const noexcept {
     if (static_cast<std::size_t>(id) >= by_surface_.size() || !by_surface_[id].soft) return {};
-    return table_.at(by_surface_[id].texture, wetness);
+    return table_.at(by_surface_[id].texture, wetness, by_surface_[id].compaction);
 }
 
 ps::machine::SoilBearing RoadSoilSource::bearing(ps::real x, ps::real y) const noexcept {
@@ -105,7 +108,7 @@ ps::machine::SoilBearing RoadSoilSource::bearing(ps::real x, ps::real y) const n
     if (!hit.hit || hit.surface == ps::kInvalidSurfaceId || static_cast<std::size_t>(hit.surface) >= by_surface_.size()) return {};
     const SoilSurfaceClass& cls = by_surface_[hit.surface];
     if (!cls.soft) return {};
-    return table_.at(cls.texture, moisture_[hit.surface].load(std::memory_order_relaxed) / cls.theta_fc);
+    return table_.at(cls.texture, moisture_[hit.surface].load(std::memory_order_relaxed) / cls.theta_fc, cls.compaction);
 }
 
 } // namespace rg

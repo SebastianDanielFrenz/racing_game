@@ -1,6 +1,6 @@
 {
  "format": "rg.soil_bearing/1",
- "note": "Soft ground for the road game (FARM-7). The parameter sets are the farm's (data/farm/soil_bearing.json, docs/farm/soft_soil.md), all [AS]: Bekker kc/kphi/n and Mohr-Coulomb c/phi per texture group when firm and when wet. wetness = the surface class's soil_moisture / its theta_fc (1 = field capacity); the sets mix linearly from firm_wetness to wet_wetness. Only the surfaces listed below are soft; every other class (asphalt, kerbs, setts, road tiers, ice) is untouched. theta_fc copies data/surface_conditions/default.json. slip_stiffness_k_m 0: the tyre file's slip stiffness (the farm's 0.025 is a tractor-lug number).",
+ "note": "Soft ground for the road game (FARM-7). The parameter sets are the farm's (data/farm/soil_bearing.json, docs/farm/soft_soil.md), all [AS]: Bekker kc/kphi/n and Mohr-Coulomb c/phi per texture group when firm and when wet. wetness = the surface class's soil_moisture / its theta_fc (1 = field capacity); the sets mix linearly from firm_wetness to wet_wetness. Only the surfaces listed below are soft; every other class (asphalt, kerbs, setts, road tiers, ice) is untouched. theta_fc copies data/surface_conditions/default.json. slip_stiffness_k_m 0: the tyre file's slip stiffness (the farm's 0.025 is a tractor-lug number). CALIBRATION (FARM-7 step 6): every class carries a compaction 0 (loose) .. 1 (road-packed) that multiplies kc and kphi by 1 + compaction_stiffening x compaction ([AS] 12, chosen so the soil resistance alone of a 3.2 kN, 225 mm wheel at 0.32 m on dry packed medium soil is crr ~0.03, 2 mm sinkage). Targets are unpaved-road rolling resistance, Wong, Theory of Ground Vehicles 4th ed. Table 1.3 (hard-packed dirt/gravel road 0.03-0.05, firm sod 0.06-0.10, loose sand 0.15-0.30; the tyre's own surface crr 0.04 for dirt rides on top, so the soil part is kept to the low end), [C] for the table, [AS] for the stiffening and the per-class compaction. Field stays loose (the farm's tilled-soil numbers).",
  "firm_wetness": 0.6,
  "wet_wetness": 1.5,
  "slip_stiffness_k_m": 0.0,
@@ -57,27 +57,34 @@
  "surfaces": {
   "dirt": {
    "texture": "medium",
-   "theta_fc": 0.25
-  },
-  "field": {
-   "texture": "medium",
-   "theta_fc": 0.28
-  },
-  "grass": {
-   "texture": "medium",
-   "theta_fc": 0.25
+   "theta_fc": 0.25,
+   "compaction": 1.0
   },
   "compacted": {
    "texture": "medium",
-   "theta_fc": 0.27
+   "theta_fc": 0.27,
+   "compaction": 1.0
   },
   "gravel": {
-   "texture": "coarse",
-   "theta_fc": 0.09
+   "texture": "medium",
+   "theta_fc": 0.09,
+   "compaction": 1.0
+  },
+  "grass": {
+   "texture": "medium",
+   "theta_fc": 0.25,
+   "compaction": 0.5
+  },
+  "field": {
+   "texture": "medium",
+   "theta_fc": 0.28,
+   "compaction": 0.0
   },
   "sand": {
    "texture": "coarse",
-   "theta_fc": 0.091
+   "theta_fc": 0.091,
+   "compaction": 0.0
   }
- }
+ },
+ "compaction_stiffening": 12.0
 }
