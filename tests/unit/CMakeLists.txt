@@ -28,6 +28,7 @@ add_executable(rg_unit_tests
   test_terrain_colours.cpp
   test_served_terrain_class.cpp
   test_road_surface.cpp
+  test_soil_session.cpp
   test_road_tiers.cpp
   test_underpass_decks.cpp
   test_road_structures.cpp
