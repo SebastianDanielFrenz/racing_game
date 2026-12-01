@@ -543,6 +543,9 @@ private:
     // does not cancel (it waits for the start-up, as in R7).
     void reap_init_thread(bool wait);
     void cancel_init();
+    // World teardown only (destructor, teardown_current): stops the height loader's ticket waits so the
+    // loader threads join without waiting for in-flight derives. Never from stop() (start() resumes).
+    void cancel_terrain_waits();
 
     // Runs entirely on init_thread_: parses world_config_absolute_path,
     // opens the WorldTerrain, builds a terrain-mode SessionConfig via

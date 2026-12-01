@@ -106,6 +106,8 @@ public:
     // origin_session) - empty when the world has no rail layer; get_rail_info() = {enabled, view_distance_m}.
     godot::Dictionary get_rail_tile(int x,int y);
     godot::Dictionary get_rail_info() const;
+    // The world config's view_stream.drone_lead (true without a real-world terrain): the drone's render focus leads.
+    bool get_drone_lead() const;
 
     // R2.2 R7: reuses `sim`'s Session-owned WorldTerrain (render and physics
     // share the same decoded tiles since R4) instead of opening/decoding a
@@ -394,6 +396,9 @@ private:
     // initialize() still owns its copy outright (refcount 1) exactly as
     // before, just via a shared_ptr now.
     std::shared_ptr<rg::WorldTerrain> terrain_;
+    // true after initialize() (this view opened terrain_), false after initialize_shared() (the Session's terrain,
+    // whose ticket waits RgSimulation cancels). Teardown cancels the waits of an owned terrain only.
+    bool owns_terrain_ = false;
     std::unique_ptr<rg::SyntheticTerrain> synthetic_; // load_synthetic_preview only; outlives streamer_ (declared before it)
     // Declared AFTER terrain_ so it is destroyed (worker cancelled + joined)
     // BEFORE the WorldTerrain its TerrainViewSource points into.

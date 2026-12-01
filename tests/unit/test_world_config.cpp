@@ -562,6 +562,46 @@ TEST_CASE("load_world_config: unterminated placeholder is an error", "[world_con
     CHECK_FALSE(err.empty());
 }
 
+// --- "view_stream" (RACE-3 lever (a): render build threads and drone lead are config values) ---
+
+TEST_CASE("load_world_config: view_stream absent keeps 4 threads and the drone lead", "[world_config]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    json j = valid_world_config_json();
+    REQUIRE_FALSE(j.contains("view_stream"));
+    TempFile file = TempFile::from_json(j);
+    std::string err;
+    auto cfg = rg::load_world_config(file.path(), &err);
+    REQUIRE(cfg.has_value());
+    CHECK(cfg->view_stream.build_threads == 4u);
+    CHECK(cfg->view_stream.drone_lead);
+}
+
+TEST_CASE("load_world_config: view_stream values override the defaults", "[world_config]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    json j = valid_world_config_json();
+    j["view_stream"] = {{"build_threads", 2}, {"drone_lead", false}};
+    TempFile file = TempFile::from_json(j);
+    std::string err;
+    auto cfg = rg::load_world_config(file.path(), &err);
+    REQUIRE(cfg.has_value());
+    CHECK(err.empty());
+    CHECK(cfg->view_stream.build_threads == 2u);
+    CHECK_FALSE(cfg->view_stream.drone_lead);
+}
+
+TEST_CASE("load_world_config: view_stream rejects 0 threads, a wrong type and a non-object", "[world_config]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    for (const json& bad : {json{{"build_threads", 0}}, json{{"drone_lead", "yes"}}, json(4)}) {
+        json j = valid_world_config_json();
+        j["view_stream"] = bad;
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        CHECK_FALSE(cfg.has_value());
+        CHECK_FALSE(err.empty());
+    }
+}
+
 // --- "lod" (PLAN.md R2.1: max_distance_m is a config value, not a hard-coded
 // constant) ---
 

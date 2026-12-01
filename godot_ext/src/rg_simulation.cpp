@@ -136,6 +136,7 @@ RgSimulation::~RgSimulation() {
     cancel_init();
     reap_init_thread(/*wait=*/true);
     if (session_) session_->stop();
+    cancel_terrain_waits(); // before session_.reset() joins the loader threads
     save_damage(); // damage persists until repaired (owner rule)
     capture_trailer_record();
     session_.reset(); // Session's own destructor stops its loop
@@ -144,6 +145,14 @@ RgSimulation::~RgSimulation() {
 
 void RgSimulation::cancel_init() {
     if (init_progress_) init_progress_->cancel.store(true, std::memory_order_relaxed);
+}
+
+// Shutdown lever (streaming plan): the height loader's threads wait on derive tickets; without this the world's
+// teardown joined them only after every in-flight derive finished (ALT+F4 took ~15 s). Running pool jobs still
+// finish inside ~TerrainService, but the loaders no longer queue behind them.
+void RgSimulation::cancel_terrain_waits() {
+    if (!session_) return;
+    if (const std::shared_ptr<rg::WorldTerrain> terrain = session_->world_terrain()) terrain->cancel_waits();
 }
 
 void RgSimulation::teardown_current() {
@@ -159,6 +168,7 @@ void RgSimulation::teardown_current() {
     cancel_init();                   // R2.2 R9: cancel-then-join
     reap_init_thread(/*wait=*/true); // joins any in-flight worker first (see its own doc comment)
     if (session_) session_->stop();
+    cancel_terrain_waits(); // before session_.reset() joins the loader threads
     save_damage(); // a world reload / Change car of the same car reloads it from this file
     capture_trailer_record();
     session_.reset();

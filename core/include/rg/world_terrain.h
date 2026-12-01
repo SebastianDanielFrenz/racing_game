@@ -131,6 +131,10 @@ public:
     void set_physics_priority(g2m::world::Priority priority) noexcept {
         physics_priority_.store(static_cast<std::uint8_t>(priority), std::memory_order_relaxed);
     }
+    // World teardown (RgSimulation): every later or running non-pool wait on a ticket gives up within one 50 ms slice,
+    // so the loader threads can be joined without waiting for their in-flight derives. One-way; a WorldTerrain is
+    // opened per world and never reused after this. Any thread.
+    void cancel_waits() noexcept { waits_cancelled_.store(true, std::memory_order_relaxed); }
     [[nodiscard]] g2m::world::Priority physics_priority() const noexcept {
         return static_cast<g2m::world::Priority>(physics_priority_.load(std::memory_order_relaxed));
     }
@@ -156,6 +160,8 @@ public:
                                                        g2m::world::Priority priority = g2m::world::Priority::Render);
     // ---- Field polygons (fields plan F1; the release carries g2m.fields.geom only with world_config "fields": true) ----
     [[nodiscard]] bool has_fields_layer() const { return fields_served_; }
+    // The world config's "view_stream" block (render build threads, drone render lead).
+    [[nodiscard]] const WorldConfig::ViewStream& view_stream() const { return view_stream_; }
     // The decoded g2m.fields.geom tile (level 2), blocking, from a non-pool thread. An absent tile (outside coverage)
     // is an empty tile; null when the release has no fields layer or the fetch failed. Feed it to an rg::FieldIndex.
     std::shared_ptr<const g2m::FieldTile> field_tile(const g2m::TileKey& key,
@@ -386,6 +392,7 @@ private:
     bool has_road_layer_ = false; // set once, at open(), from the manifest
     bool rail_served_ = false;    // set once, at open(), from world_config "rail"
     bool fields_served_ = false;  // set once, at open(), from world_config "fields"
+    WorldConfig::ViewStream view_stream_; // set once, at open(), from world_config "view_stream"
     std::shared_ptr<FieldColourBoard> field_colours_; // with fields_served_
     mutable std::mutex rail_mutex_;
     std::shared_ptr<const RailConfig> rail_config_;
@@ -401,6 +408,7 @@ private:
     RoadSurfaceMap road_surfaces_; // from config.physics.road_surfaces (G2.5a-grip R-b)
     std::atomic<std::uint8_t> physics_priority_{static_cast<std::uint8_t>(g2m::world::Priority::Physics)};
     GatePriorityKeys gate_priority_;
+    std::atomic<bool> waits_cancelled_{false}; // cancel_waits()
     g2m::world::ProductKind height_kind_ = 0;  // rg.height.carved
     g2m::world::ProductKind surface_kind_ = 0; // rg.road.surface
 

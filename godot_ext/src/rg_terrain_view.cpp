@@ -55,17 +55,28 @@ std::string to_std_string(const String& s) { return std::string(s.utf8().get_dat
 
 // Streamer options. initial_build_threads: the cold initial build is IO/derive bound (every chunk blocks on
 // gather_window), so it is not capped at 8 like the geo2map default; RG_VIEW_INITIAL_THREADS overrides for A/B runs.
-rg::TerrainViewStreamer::Options view_streamer_options() {
+// build_threads: the world config's view_stream.build_threads (0 = the streamer's own default, the synthetic view).
+rg::TerrainViewStreamer::Options view_streamer_options(unsigned build_threads = 0) {
     rg::TerrainViewStreamer::Options o{};
+    if (build_threads > 0) o.build_threads = build_threads;
     const char* env = std::getenv("RG_VIEW_INITIAL_THREADS");
     const long v = env != nullptr ? std::strtol(env, nullptr, 10) : 0;
     if (v > 0) o.initial_build_threads = static_cast<unsigned>(v);
+    // Measurement override of view_stream.build_threads (forward render corridor A/B runs).
+    const char* bt = std::getenv("RG_VIEW_BUILD_THREADS");
+    const long b = bt != nullptr ? std::strtol(bt, nullptr, 10) : 0;
+    if (b > 0) o.build_threads = static_cast<unsigned>(b);
     return o;
 }
 
 } // namespace
 
+bool RgTerrainView::get_drone_lead() const {
+    return terrain_ ? terrain_->view_stream().drone_lead : rg::WorldConfig::ViewStream{}.drone_lead;
+}
+
 RgTerrainView::~RgTerrainView() {
+    if (owns_terrain_ && terrain_) terrain_->cancel_waits(); // the joins below must not sit out a tile derive
     stop_fields(); // its fetch holds terrain_
     join_preview();
     reset_packing(); // pack_job_ is declared before chunks_, which its worker reads
@@ -105,6 +116,7 @@ void RgTerrainView::join_preview() {
 }
 
 void RgTerrainView::teardown_terrain() {
+    if (owns_terrain_ && terrain_) terrain_->cancel_waits(); // the joins below must not sit out a tile derive
     stop_fields(); // before terrain_: its fetch and the board belong to the terrain
     join_preview();
     cancel_heal_rebuild();
@@ -112,6 +124,7 @@ void RgTerrainView::teardown_terrain() {
     streamer_.reset(); // before terrain_: its TerrainViewSource points into it
     reset_chunks();
     terrain_.reset();
+    owns_terrain_ = false;
     synthetic_.reset();
     spawn_x_session_ = 0.0;
     spawn_y_session_ = 0.0;
@@ -133,6 +146,7 @@ bool RgTerrainView::initialize(const String& world_config_absolute_path) {
         last_error_ = String(open_err.c_str());
         return false;
     }
+    owns_terrain_ = true;
 
     spawn_x_session_ = config->spawn.e - config->session_origin_utm.e0;
     spawn_y_session_ = config->spawn.n - config->session_origin_utm.n0;
@@ -182,7 +196,7 @@ bool RgTerrainView::load_preview(float spawn_x, float spawn_y) {
     // (TerrainViewStreamer::build_initial == build_static_view for the same
     // point, same chunk order), so update_focus() can stream from here on.
     streamer_ = std::make_unique<rg::TerrainViewStreamer>(terrain_->view_source(),
-                                                          view_streamer_options());
+                                                          view_streamer_options(terrain_->view_stream().build_threads));
     const auto start = std::chrono::steady_clock::now();
     streamer_->build_initial(static_cast<double>(spawn_x), static_cast<double>(spawn_y), chunks_);
     const auto end = std::chrono::steady_clock::now();
@@ -215,7 +229,8 @@ bool RgTerrainView::begin_preview(float spawn_x, float spawn_y) {
     rg::TerrainViewSource source = terrain_->view_source();
     rg::announce_view_build_total(source, static_cast<double>(spawn_x), static_cast<double>(spawn_y), *preview_progress_);
     rg::attach_view_build_progress(source, preview_progress_);
-    streamer_ = std::make_unique<rg::TerrainViewStreamer>(std::move(source), view_streamer_options());
+    streamer_ = std::make_unique<rg::TerrainViewStreamer>(std::move(source),
+                                                          view_streamer_options(terrain_->view_stream().build_threads));
     preview_started_ = std::chrono::steady_clock::now();
     preview_state_ = PreviewState::Building;
     rg::TerrainViewStreamer* streamer = streamer_.get();
@@ -1839,6 +1854,7 @@ void RgTerrainView::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("is_field_raster_settled"), &RgTerrainView::is_field_raster_settled);
     godot::ClassDB::bind_method(D_METHOD("get_field_edge_views", "count", "min_m", "max_m", "min_length_m"), &RgTerrainView::get_field_edge_views);
     godot::ClassDB::bind_method(D_METHOD("get_last_error"), &RgTerrainView::get_last_error);
+    godot::ClassDB::bind_method(D_METHOD("get_drone_lead"), &RgTerrainView::get_drone_lead);
     godot::ClassDB::bind_method(D_METHOD("get_chunk_count"), &RgTerrainView::get_chunk_count);
     godot::ClassDB::bind_method(D_METHOD("get_uploaded_chunk_count"), &RgTerrainView::get_uploaded_chunk_count);
     godot::ClassDB::bind_method(D_METHOD("is_fully_uploaded"), &RgTerrainView::is_fully_uploaded);
