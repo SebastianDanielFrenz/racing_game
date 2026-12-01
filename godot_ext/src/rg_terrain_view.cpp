@@ -66,6 +66,7 @@ rg::TerrainViewStreamer::Options view_streamer_options() {
 } // namespace
 
 RgTerrainView::~RgTerrainView() {
+    if (owns_terrain_ && terrain_) terrain_->cancel_waits(); // the joins below must not sit out a tile derive
     stop_fields(); // its fetch holds terrain_
     join_preview();
     reset_packing(); // pack_job_ is declared before chunks_, which its worker reads
@@ -105,6 +106,7 @@ void RgTerrainView::join_preview() {
 }
 
 void RgTerrainView::teardown_terrain() {
+    if (owns_terrain_ && terrain_) terrain_->cancel_waits(); // the joins below must not sit out a tile derive
     stop_fields(); // before terrain_: its fetch and the board belong to the terrain
     join_preview();
     cancel_heal_rebuild();
@@ -112,6 +114,7 @@ void RgTerrainView::teardown_terrain() {
     streamer_.reset(); // before terrain_: its TerrainViewSource points into it
     reset_chunks();
     terrain_.reset();
+    owns_terrain_ = false;
     synthetic_.reset();
     spawn_x_session_ = 0.0;
     spawn_y_session_ = 0.0;
@@ -133,6 +136,7 @@ bool RgTerrainView::initialize(const String& world_config_absolute_path) {
         last_error_ = String(open_err.c_str());
         return false;
     }
+    owns_terrain_ = true;
 
     spawn_x_session_ = config->spawn.e - config->session_origin_utm.e0;
     spawn_y_session_ = config->spawn.n - config->session_origin_utm.n0;

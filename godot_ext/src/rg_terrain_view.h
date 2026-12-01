@@ -394,6 +394,9 @@ private:
     // initialize() still owns its copy outright (refcount 1) exactly as
     // before, just via a shared_ptr now.
     std::shared_ptr<rg::WorldTerrain> terrain_;
+    // true after initialize() (this view opened terrain_), false after initialize_shared() (the Session's terrain,
+    // whose ticket waits RgSimulation cancels). Teardown cancels the waits of an owned terrain only.
+    bool owns_terrain_ = false;
     std::unique_ptr<rg::SyntheticTerrain> synthetic_; // load_synthetic_preview only; outlives streamer_ (declared before it)
     // Declared AFTER terrain_ so it is destroyed (worker cancelled + joined)
     // BEFORE the WorldTerrain its TerrainViewSource points into.

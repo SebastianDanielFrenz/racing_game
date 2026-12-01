@@ -8,6 +8,7 @@
 // invalid zone - is guarded by an explicit check in WorldTerrain::open()
 // before it is ever called, so this file never needs a try/catch.
 #include "rg/world_terrain.h"
+#include "rg/ticket_wait.h"
 #include "rg/world_service_client.h"
 #include "stream_trace.h"
 #include "rg/route_surface_mesh.h"
@@ -315,13 +316,10 @@ using g2m::world::Priority;
 using g2m::world::ProductContext;
 using g2m::world::TileState;
 
-// A non-pool caller waits on its ticket in short slices so a service shutdown cannot hang it.
+// A non-pool caller waits on its ticket in short slices so a service shutdown or cancel_waits() cannot hang it.
 template <class T>
 bool wait_for_ticket(g2m::world::Ticket<T>& ticket, const g2m::world::TerrainService& service, const std::atomic<bool>& cancelled) {
-    while (!ticket.wait_for(std::chrono::milliseconds(50))) {
-        if (service.stopping() || cancelled.load(std::memory_order_relaxed)) return false;
-    }
-    return true;
+    return rg::wait_ticket_or_stop(ticket, [&] { return service.stopping() || cancelled.load(std::memory_order_relaxed); });
 }
 
 } // namespace
