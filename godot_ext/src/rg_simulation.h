@@ -281,7 +281,8 @@ public:
     // move the car (session XY, yaw in degrees about +Z, 0 = east) - it
     // freezes through the terrain gate until the target is resident. Both
     // modes; no-op without a Session.
-    void relocate_vehicle(double session_x, double session_y, double yaw_deg);
+    // speed_mps: the speed the player leaves the target with (0 = at rest, ring-only gate; see Session::request_relocate).
+    void relocate_vehicle(double session_x, double session_y, double yaw_deg, double speed_mps = 0.0);
     void reset_vehicle_to_spawn();
     // rg::Session::request_flip_upright: put the car back on its wheels
     // WHERE IT IS, keeping its heading - unlike reset_vehicle_to_spawn, never

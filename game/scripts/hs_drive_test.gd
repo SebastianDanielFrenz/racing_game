@@ -127,7 +127,8 @@ func _run() -> void:
 	main.scripted_controls = {"throttle": 0.0, "brake": 1.0, "handbrake": 1.0, "steer": 0.0, "clutch": 0.0, "ignition": 1.0, "starter": 0.0, "assist.auto_shift": 1.0}
 	var before: int = sim.get_streaming_status().get("relocations", 0)
 	var target := _target(start_s)
-	sim.relocate_vehicle(target.x, target.y, target.z)
+	# A drone flight leaves the target at the fly speed: the relocation gate covers the corridor ahead (RACE-3).
+	sim.relocate_vehicle(target.x, target.y, target.z, target_speed if fly else 0.0)
 	var mark := Time.get_ticks_msec()
 	while int(sim.get_streaming_status().get("relocations", 0)) == before:
 		if Time.get_ticks_msec() - mark > 60000:

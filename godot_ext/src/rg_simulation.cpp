@@ -602,8 +602,8 @@ void RgSimulation::retry_failed_tiles() {
     if (session_) session_->retry_failed_tiles();
 }
 
-void RgSimulation::relocate_vehicle(double session_x, double session_y, double yaw_deg) {
-    if (session_) session_->request_relocate(session_x, session_y, yaw_deg * (3.14159265358979323846 / 180.0));
+void RgSimulation::relocate_vehicle(double session_x, double session_y, double yaw_deg, double speed_mps) {
+    if (session_) session_->request_relocate(session_x, session_y, yaw_deg * (3.14159265358979323846 / 180.0), speed_mps);
 }
 
 void RgSimulation::reset_vehicle_to_spawn() {
@@ -1544,8 +1544,8 @@ void RgSimulation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("get_terrain_surface_name"), &RgSimulation::get_terrain_surface_name);
     godot::ClassDB::bind_method(D_METHOD("get_render_origin_session"), &RgSimulation::get_render_origin_session);
     godot::ClassDB::bind_method(D_METHOD("retry_failed_tiles"), &RgSimulation::retry_failed_tiles);
-    godot::ClassDB::bind_method(D_METHOD("relocate_vehicle", "session_x", "session_y", "yaw_deg"),
-                                &RgSimulation::relocate_vehicle);
+    godot::ClassDB::bind_method(D_METHOD("relocate_vehicle", "session_x", "session_y", "yaw_deg", "speed_mps"),
+                                &RgSimulation::relocate_vehicle, DEFVAL(0.0));
     godot::ClassDB::bind_method(D_METHOD("reset_vehicle_to_spawn"), &RgSimulation::reset_vehicle_to_spawn);
     godot::ClassDB::bind_method(D_METHOD("flip_vehicle_upright"), &RgSimulation::flip_vehicle_upright);
     godot::ClassDB::bind_method(D_METHOD("get_step_count"), &RgSimulation::get_step_count);

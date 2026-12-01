@@ -658,6 +658,25 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
                 }
             }
         }
+        // Relocation gate (RACE-3): seconds of travel the gate covers ahead of a relocation that leaves at speed, and
+        // how long that speed hint steers the streaming afterwards.
+        for (const char* field : {"relocation_gate_s", "relocation_hint_hold_s"}) {
+            double* value = std::string(field) == "relocation_gate_s" ? &cfg.physics.relocation_gate_s
+                                                                      : &cfg.physics.relocation_hint_hold_s;
+            if (physics.contains(field)) {
+                if (!get_number(physics, field, path, "\"physics\"", value, err)) return std::nullopt;
+                if (!(*value >= 0.0) || *value > 120.0) {
+                    fail(err, path, std::string("\"physics.") + field + "\" must be in [0, 120] (got " +
+                                        std::to_string(*value) + ")");
+                    return std::nullopt;
+                }
+            }
+        }
+        if (physics.contains("rank_by_time_to_reach") &&
+            !get_bool(physics, "rank_by_time_to_reach", path, "\"physics\"", &cfg.physics.rank_by_time_to_reach,
+                      err)) {
+            return std::nullopt;
+        }
         if (physics.contains("spawn_clearance_m")) {
             if (!get_number(physics, "spawn_clearance_m", path, "\"physics\"", &cfg.physics.spawn_clearance_m,
                             err)) {

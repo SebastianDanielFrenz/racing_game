@@ -582,7 +582,10 @@ public:
     // Flat mode: the same placement, no gate or priming. The game's "reset
     // car" key (request_reset_to_spawn) and the smoke test's forced freeze
     // use it; nothing calls it on its own, so hashes are unaffected.
-    void request_relocate(double x, double y, double yaw_rad);
+    // speed_mps (>= 0, default 0): the speed the player leaves the target with (the drone or a moving camera passes
+    // its current speed). With a nonzero speed the gate also covers physics.relocation_gate_s of travel along yaw,
+    // and that velocity steers the streaming for physics.relocation_hint_hold_s afterwards (RACE-3).
+    void request_relocate(double x, double y, double yaw_rad, double speed_mps = 0.0);
     void request_reset_to_spawn();
     void configure_traffic(TrafficConfig);
     void set_visible_traffic(std::vector<std::uint64_t> ids);
@@ -1068,6 +1071,7 @@ private:
         double y = 0.0;
         double yaw_rad = 0.0;
         bool clear_traffic = true;
+        double speed_mps = 0.0; // the speed hint (request_relocate)
     };
     double spawn_x_ = 0.0, spawn_y_ = 0.0, spawn_yaw_rad_ = 0.0;
     std::mutex relocate_mutex_;         // guards relocate_request_
@@ -1075,6 +1079,8 @@ private:
     std::atomic<bool> relocate_pending_{false};
     std::atomic<bool> flip_upright_pending_{false}; // request_flip_upright (any thread)
     std::optional<RelocateTarget> relocation_; // stepping thread: accepted, waiting for its gate
+    // Stepping thread: the last relocation's speed hint (session-frame velocity) and the sim time it lapses at.
+    double hint_vx_ = 0.0, hint_vy_ = 0.0, hint_until_s_ = -1.0;
 
     // Its thread runs step_once over every member above; ~Session() stops it
     // before anything is destroyed.

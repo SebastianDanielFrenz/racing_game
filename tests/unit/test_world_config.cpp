@@ -602,6 +602,42 @@ TEST_CASE("load_world_config: view_stream rejects 0 threads, a wrong type and a 
     }
 }
 
+TEST_CASE("load_world_config: physics relocation gate keys default, override and reject", "[world_config]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    {
+        TempFile file = TempFile::from_json(valid_world_config_json());
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->physics.relocation_gate_s == 6.0);
+        CHECK(cfg->physics.relocation_hint_hold_s == 20.0);
+        CHECK(cfg->physics.rank_by_time_to_reach);
+    }
+    {
+        json j = valid_world_config_json();
+        j["physics"]["relocation_gate_s"] = 3.5;
+        j["physics"]["relocation_hint_hold_s"] = 0.0;
+        j["physics"]["rank_by_time_to_reach"] = false;
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->physics.relocation_gate_s == 3.5);
+        CHECK(cfg->physics.relocation_hint_hold_s == 0.0);
+        CHECK_FALSE(cfg->physics.rank_by_time_to_reach);
+    }
+    for (const auto& [key, value] : {std::pair<const char*, json>{"relocation_gate_s", -1.0},
+                                     std::pair<const char*, json>{"relocation_hint_hold_s", 500.0},
+                                     std::pair<const char*, json>{"rank_by_time_to_reach", "yes"}}) {
+        json j = valid_world_config_json();
+        j["physics"][key] = value;
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        CHECK_FALSE(rg::load_world_config(file.path(), &err).has_value());
+        CHECK_FALSE(err.empty());
+    }
+}
+
 // --- "lod" (PLAN.md R2.1: max_distance_m is a config value, not a hard-coded
 // constant) ---
 
