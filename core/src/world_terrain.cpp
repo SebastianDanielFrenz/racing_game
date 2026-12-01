@@ -429,7 +429,16 @@ Outcome<WorldTerrain::RoadSurface> WorldTerrain::produce_road_surface(ProductCon
         return Outcome<RoadSurface>::ready(it->second, 4096);
     };
 
-    const Outcome<g2m::RoadGeomTile> fetched = [&] { stream_trace::Scope trace(stream_trace::RoadGeom, key.level); return ctx.road_geom(key); }();
+    // Never derive roads.geom on the drive path: a derive costs seconds and held the gate; a tile the store does not
+    // hold drives on smoothed terrain instead (bake ahead with g2m_tiler).
+    const Outcome<g2m::RoadGeomTile> fetched = [&] {
+        stream_trace::Scope trace(stream_trace::RoadGeom, key.level);
+        return ctx.road_geom(key, g2m::world::DerivePolicy::Never);
+    }();
+    if (fetched.state == TileState::NotBaked) {
+        std::fprintf(stderr, "RG_ROAD_SURFACE unavailable key=%s reason=not_baked fallback=smoothed_terrain\n", g2m::to_string(key).c_str());
+        return publish_empty();
+    }
     if (fetched.state == TileState::Absent) {
         // Outside coverage, or "required dependency absent": complete-way profile fitting can reach outside
         // the local DEM. Missing optional road geometry must not discard valid terrain.
