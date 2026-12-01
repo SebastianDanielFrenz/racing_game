@@ -180,7 +180,7 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
             return fail("WorldTerrain::open: view_stream.road_lod.step_distance_m lists " +
                         std::to_string(config.view_stream.road_lod_step_distance_m.size()) + " steps, the table has " +
                         std::to_string(table->steps()));
-        wt->road_lod_ = std::make_shared<const g2m::world::RibbonLodTable>(std::move(*table));
+        wt->ribbon_lod_ = std::make_shared<const g2m::world::RibbonLodTable>(std::move(*table));
     }
     if (wt->fields_served_) wt->field_colours_ = std::make_shared<FieldColourBoard>();
     if (config.rail_served) {
@@ -630,7 +630,7 @@ std::shared_ptr<const g2m::world::RoadRibbonTile> WorldTerrain::road_visual_tile
             // Road clearing tiers: every ribbon vertex carries its road's tier (RoadRibbonVertex::road_tier), null = 255.
             g2m::world::RoadRibbonOptions ribbon_options;
             if (road_tiers_) ribbon_options.road_tiers = &road_tiers_->map;
-            if (lod_step > 0) g2m::world::apply_ribbon_lod(ribbon_options, *road_lod_, lod_step);
+            if (lod_step > 0) g2m::world::apply_ribbon_lod(ribbon_options, *ribbon_lod_, lod_step);
             mesh = g2m::world::build_road_ribbons(*geometry, key, ground, lift, separation_, ribbon_options);
             append_route_surface_mesh(mesh, *geometry, key, ground, lift, separation_);
         } else {
