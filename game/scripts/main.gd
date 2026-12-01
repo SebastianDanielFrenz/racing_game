@@ -116,6 +116,7 @@ var _sky_server_url := ""
 var _server_env_override := OS.get_environment("RG_SERVER_URL")
 var _sky: Node            # sky_controller.gd
 var _weather_widget: CanvasLayer # weather_widget.gd (top right)
+var _telemetry: CanvasLayer # telemetry_overlay.gd (RACE-13; off by default, drawn from RgSimulation.get_telemetry)
 var _weather_fx: Node3D          # weather_fx.gd (wet look, rain / snow)
 var _overlay: Node
 var _visuals: Node
@@ -532,6 +533,12 @@ func _add_sun_and_sky() -> void:
 	_weather_widget.sky_controller = _sky
 	_weather_widget.simulation = _simulation
 	add_child(_weather_widget)
+	_telemetry = CanvasLayer.new()
+	_telemetry.name = "Telemetry"
+	_telemetry.set_script(load("res://scripts/telemetry_overlay.gd"))
+	_telemetry.simulation = _simulation
+	_telemetry.vehicle_name = VEHICLE_NAME
+	add_child(_telemetry)
 	# Wet road look + rain / snow particles (weather_fx.gd, rg/wet_look.h).
 	if _simulation != null and _simulation.has_method("get_wet_look"):
 		_weather_fx = load("res://scripts/weather_fx.gd").new()
@@ -1876,6 +1883,7 @@ func _process_body(delta: float) -> void:
 			_simulation.cycle_drone_target()
 	if _input_map.consume_switch_world() > 0 and (in_drive or _screen == "loading"):
 		switch_world()
+	_telemetry_input(in_drive)
 	for _i in range(_input_map.consume_log_marker()):
 		if in_drive and world_state == "running": _log_owner_mark()
 	if _input_map.consume_reset_car() > 0 and in_drive and world_state == "running":
@@ -1999,6 +2007,8 @@ func _apply_vehicle(sel: Dictionary) -> void:
 			parts.append(hood)
 	_visuals.set_vehicle(VEHICLE_NAME, str(sel["model_path"]), str(sel["paint"]), str(sel["rim"]), parts, Array(sel.get("hidden_nodes", [])))
 	_hud.vehicle_name = VEHICLE_NAME
+	if _telemetry != null:
+		_telemetry.vehicle_name = VEHICLE_NAME
 	_gauge.set_vehicle_name(VEHICLE_NAME)
 	_seat_ui.vehicle_name = VEHICLE_NAME
 	if str(sel.get("warning", "")) != "":
@@ -2262,6 +2272,7 @@ func _build_shell(user_args: PackedStringArray) -> void:
 	for section in _shell.get_settings_schema():
 		for def in section["settings"]:
 			_apply_setting(str(def["key"]))
+	_apply_setting("graphics.telemetry_tab") # a hidden key: not in the screen's list
 
 # Free roam restores drive history; garage browsing keeps its separate selection.
 func _on_menu_item_chosen(id: String) -> void:
@@ -2324,11 +2335,30 @@ func _show_screen(screen_name: String) -> void:
 	if screen_name != "drive" and screen_name != "loading":
 		_input_map.release_mouse()
 
+# Telemetry overlay (RACE-13): the toggle and tab presses are consumed every frame (a press in a menu never arrives later);
+# the switch and the last tab live in the settings file (graphics.telemetry_overlay / graphics.telemetry_tab).
+func _telemetry_input(in_drive: bool) -> void:
+	var toggles: int = _input_map.consume_telemetry_toggle()
+	var steps: int = _input_map.consume_telemetry_tab_steps()
+	if _telemetry == null or not in_drive:
+		return
+	if toggles % 2 == 1:
+		_telemetry.enabled = not _telemetry.enabled
+		_shell.set_setting("graphics.telemetry_overlay", _telemetry.enabled)
+		_shell.save_settings()
+	if steps != 0 and _telemetry.enabled:
+		for _i in range(absi(steps)):
+			_telemetry.step_tab(1 if steps > 0 else -1)
+		_shell.set_setting("graphics.telemetry_tab", _telemetry.tab)
+		_shell.save_settings()
+
 func _set_world_ui_visible(visible_now: bool) -> void:
 	_hud.visible = visible_now
 	_gauge.visible = visible_now
 	if _weather_widget != null:
 		_weather_widget.visible = visible_now
+	if _telemetry != null:
+		_telemetry.screen_visible = visible_now
 
 # A direct start into the real world may name a spawn preset with --spawn=ID
 # (data/world/spawn_presets.json; tools/run.ps1 -VR passes --spawn=a5_north).
@@ -2657,6 +2687,12 @@ func _apply_setting(key: String) -> void:
 				_apply_field_detail()
 		"graphics.car_lod":
 			preload("res://scripts/car_lods.gd").tier = str(value) # used at the next car load (car_lods.gd)
+		"graphics.telemetry_overlay":
+			if _telemetry != null:
+				_telemetry.enabled = bool(value)
+		"graphics.telemetry_tab":
+			if _telemetry != null:
+				_telemetry.set_tab(int(value))
 		"graphics.rain_density":
 			if _weather_fx != null:
 				_weather_fx.density = float(value)

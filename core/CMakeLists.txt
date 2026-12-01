@@ -155,6 +155,7 @@ add_library(rg_core STATIC
     src/part_mass.cpp
     src/cabin_acoustics.cpp
     src/dashboard_info.cpp
+    src/telemetry_model.cpp
     src/strip_visual.cpp
     src/driveline_swap.cpp
     src/ev_motor.cpp
