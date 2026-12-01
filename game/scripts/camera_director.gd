@@ -66,6 +66,9 @@ func set_camera_context(context: String) -> void:
 
 func _ready() -> void:
 	set_process_priority(-1000)
+	var cap_env: String = OS.get_environment("RG_LEAD_CAP_M") # A/B: longest render lead (default 150 m)
+	if cap_env.is_valid_float():
+		_focus_tracker.set_cap_m(cap_env.to_float())
 	var views_error := RgCameraMath.load_camera_contexts(ProjectSettings.globalize_path("res://../data/controls/camera_views.json"))
 	if views_error != "":
 		push_warning("camera_views.json: " + views_error + " (built-in view lists in use)")
