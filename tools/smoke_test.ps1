@@ -298,6 +298,33 @@ if ($Drive -and $script:Failures.Count -eq 0) {
             $script:SmokeSetWorldConfig = $true
         }
         Write-Host "-Drive: world config $env:RG_WORLD_CONFIG"
+        # Store check before the launch (geo2map 3f00290 g2m_tiler check-store): every row the release's coverage lists
+        # must be baked, else tiles are derived under the car. Only for the home config; its release is the layer set the
+        # game asks for (roads on, geometry on, no opt-ins). The game's own start check (RG_STORE lines) is checked after
+        # the run and must name the same release id.
+        $script:SmokeCheckStoreRid = $null
+        if ($env:RG_WORLD_CONFIG -replace '\\', '/' -eq 'data/world/world_config.json') {
+            $tiler = Join-Path $repoRoot 'out\build\tiler\apps\g2m_tiler\g2m_tiler.exe'
+            if (-not (Test-Path $tiler)) {
+                Report-Fail "g2m_tiler not built at $tiler (cmake -S external/geo2map_engine -B out/build/tiler -G Ninja -DCMAKE_BUILD_TYPE=Release -DG2M_BUILD_APPS=ON -DG2M_BUILD_IMPORT=ON -DG2M_BUILD_TESTS=OFF, then build target g2m_tiler)"
+            } else {
+                $cfg = Get-Content (Join-Path $repoRoot $env:RG_WORLD_CONFIG) -Raw | ConvertFrom-Json
+                # The tiler prints its release line to stderr; under 'Stop' PowerShell 5.1 turns that into a terminating error.
+                $prevEap = $ErrorActionPreference
+                $ErrorActionPreference = 'Continue'
+                $checkOut = & $tiler check-store --store $g2mHome --scope $cfg.source_store.scope --derived (Join-Path $g2mHome 'baked') `
+                    --layers g2m.roads.geom,g2m.roads.graph,g2m.terrain.height --require-complete 2>&1 | ForEach-Object { "$_" }
+                $checkExit = $LASTEXITCODE
+                $ErrorActionPreference = $prevEap
+                $ridLine = $checkOut | Where-Object { $_ -match '^check-store rid ([0-9a-f]{64})' } | Select-Object -First 1
+                if ($ridLine) { $script:SmokeCheckStoreRid = ([regex]::Match($ridLine, '[0-9a-f]{64}')).Value }
+                if ($checkExit -eq 0 -and $script:SmokeCheckStoreRid) {
+                    Report-Ok "g2m_tiler check-store --require-complete: complete under $($script:SmokeCheckStoreRid.Substring(0, 8))"
+                } else {
+                    Report-Fail "g2m_tiler check-store --require-complete exit $checkExit (4 = rows missing; they would be derived under the car):`n$($checkOut -join "`n")"
+                }
+            }
+        }
     }
 }
 
@@ -453,6 +480,14 @@ if ($script:Failures.Count -eq 0 -and -not $script:DriveSkipped) {
             Report-Fail "the store start check warned (tiles would be derived under the car):`n$($storeWarn -join "`n")"
         } else {
             Report-Ok "store start check: $($storeLine.Line), no RG_STORE_WARN"
+        }
+        # The game must have opened the release check-store vouched for (a different layer set = a different release).
+        if ($script:SmokeCheckStoreRid) {
+            if ((($logContent | Out-String) -replace '\s', '') -match "RG_STORErelease_id=$($script:SmokeCheckStoreRid)") {
+                Report-Ok "the game opened release $($script:SmokeCheckStoreRid.Substring(0, 8)), the one check-store checked"
+            } else {
+                Report-Fail "the game did not open release $($script:SmokeCheckStoreRid) (the one check-store checked) - see its RG_STORE release_id line"
+            }
         }
         # G2.5a-grip R-c: the spawn point on data/routes/home_r1_drive.json is
         # a paved road (test_route_grip.cpp's realdata proof) - wheel 0's

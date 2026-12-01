@@ -423,6 +423,14 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
     if (!get_string(derived_store, "name", path, "\"derived_store\"", &cfg.derived_store.name, err)) {
         return std::nullopt;
     }
+    if (derived_store.contains("min_start_coverage")) {
+        if (!get_number(derived_store, "min_start_coverage", path, "\"derived_store\"", &cfg.derived_store.min_start_coverage, err))
+            return std::nullopt;
+        if (!(cfg.derived_store.min_start_coverage >= 0.0 && cfg.derived_store.min_start_coverage <= 1.0)) {
+            fail(err, path, "derived_store.min_start_coverage must be in [0, 1]");
+            return std::nullopt;
+        }
+    }
 
     // --- spawn ---
     if (!root.contains("spawn")) {

@@ -222,6 +222,34 @@ TEST_CASE("load_world_config: the real committed data/world/world_config.json pa
     // 16-20 km" is best met by 20000, and the measured warm build time at
     // that distance (~33 ms) is barely worse than at 6000 (~23 ms).
     CHECK(cfg->lod.max_distance_m == 20000.0);
+    CHECK(cfg->derived_store.min_start_coverage == 0.9);
+}
+
+TEST_CASE("load_world_config: derived_store.min_start_coverage is optional, read and range-checked", "[world_config]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    std::string err;
+    {
+        TempFile file = TempFile::from_json(valid_world_config_json());
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->derived_store.min_start_coverage == 0.9);  // default when the key is absent
+    }
+    {
+        json j = valid_world_config_json();
+        j["derived_store"]["min_start_coverage"] = 0.5;
+        TempFile file = TempFile::from_json(j);
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->derived_store.min_start_coverage == 0.5);
+    }
+    for (double bad : {-0.1, 1.5}) {
+        json j = valid_world_config_json();
+        j["derived_store"]["min_start_coverage"] = bad;
+        TempFile file = TempFile::from_json(j);
+        err.clear();
+        CHECK_FALSE(rg::load_world_config(file.path(), &err).has_value());
+        CHECK(err.find("min_start_coverage") != std::string::npos);
+    }
 }
 
 TEST_CASE("load_world_config: ${RG_G2M_HOME} is expanded in dir fields", "[world_config]") {

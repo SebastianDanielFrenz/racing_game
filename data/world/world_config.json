@@ -13,7 +13,8 @@
   },
   "derived_store": {
     "dir": "${RG_G2M_HOME}/baked",
-    "name": "tiles"
+    "name": "tiles",
+    "min_start_coverage": 0.9
   },
   "spawn": {
     "latitude": 50.12359409,

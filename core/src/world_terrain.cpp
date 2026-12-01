@@ -253,7 +253,7 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
                     std::map<std::pair<std::string, int>, std::set<g2m::TileKey>> baked;
                     for (const auto& e : *index)
                         if (std::find(required.begin(), required.end(), e.layer) != required.end()) baked[{e.layer, e.key.level}].insert(e.key);
-                    constexpr double kMinCoverage = 0.9;  // [AS] below this, too much of the area is derived under the car
+                    const double min_coverage = config.derived_store.min_start_coverage;  // world config, [AS] 0.9
                     for (const auto& [lk, keys] : baked) {
                         const int level = lk.second;
                         if (level < base_level) continue;  // finer than elev.base: no reference set
@@ -267,7 +267,7 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
                         const double coverage = expected.empty() ? 1.0 : static_cast<double>(hit) / static_cast<double>(expected.size());
                         std::fprintf(stderr, "RG_STORE coverage %s L%d %llu/%zu (%.1f %%)\n", lk.first.c_str(), level,
                                      static_cast<unsigned long long>(hit), expected.size(), 100.0 * coverage);
-                        if (coverage < kMinCoverage)
+                        if (coverage < min_coverage)
                             std::fprintf(stderr, "RG_STORE_WARN %s level %d is only %.1f %% baked under release %s (%llu of %zu tiles of the "
                                          "elev.base area): the rest is derived on demand under the car\n",
                                          lk.first.c_str(), level, 100.0 * coverage, rid_hex.c_str(), static_cast<unsigned long long>(hit),

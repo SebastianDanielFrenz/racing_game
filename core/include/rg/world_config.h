@@ -30,6 +30,9 @@ struct WorldConfig {
     struct DerivedStore {
         std::string dir; // ${VAR}-expanded; NOT resolved against the repo root
         std::string name;
+        // Start check: a required layer/level baked below this fraction of the elev.base area prints RG_STORE_WARN
+        // (the rest is derived under the car). Optional key "min_start_coverage", [AS] 0.9.
+        double min_start_coverage = 0.9;
     };
 
     struct Spawn {

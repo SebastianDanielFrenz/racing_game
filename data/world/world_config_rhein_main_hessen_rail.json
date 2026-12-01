@@ -13,7 +13,8 @@
   },
   "derived_store": {
     "dir": "${RG_G2M_CACHE}/rhein-main-hessen-r1/baked_rail",
-    "name": "tiles"
+    "name": "tiles",
+    "min_start_coverage": 0.9
   },
   "spawn": {
     "latitude": 50.12359409,
