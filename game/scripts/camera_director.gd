@@ -21,8 +21,10 @@ const SurfaceMaterials := preload("res://scripts/surface_materials.gd")
 #     RgTerrainView.update_focus(active camera position in session XY) -
 #     VELOCITY-LED while the active rig follows the player car (chase, bumper,
 #     cockpit, orbit): focus = p + v_hat * min(|v| * 1 s, 150 m), the chassis
-#     velocity in the session frame (rg/render_focus.h). Free cam, drone and
-#     on foot get no lead. road_stream.gd / building_stream.gd read the same
+#     velocity in the session frame (rg/render_focus.h). The drone (fpv) leads
+#     with its own velocity when the world config's view_stream.drone_lead is
+#     on (default; env RG_DRONE_LEAD=0/1 overrides). Free cam and on foot get
+#     no lead. road_stream.gd / building_stream.gd read the same
 #     focus through render_focus_session() / render_velocity_session().
 #  6. before the active rig updates: the driver's virtual body and the speed
 #     effects (RgCameraMotion, data/controls/camera_motion.json) - a rig with a
@@ -49,7 +51,7 @@ var _camera_session: Vector2 = Vector2.ZERO # the active camera, session XY
 var _velocity_session: Vector2 = Vector2.ZERO # the chassis velocity, session XY (0 when the rig does not lead)
 var _focus_valid: bool = false
 var lead_enabled: bool = true
-var _drone_lead: bool = OS.get_environment("RG_DRONE_LEAD") == "1" # A/B: the drone's render focus leads like the car's
+var _drone_lead: bool = true # the drone's render focus leads like the car's: world config view_stream.drone_lead, env RG_DRONE_LEAD=0/1 overrides
 var body_motion_strength: float = 1.0
 var _motion: RgCameraMotion = RgCameraMotion.new() # --no-render-lead switches the velocity lead off (A/B measurements)
 
@@ -134,6 +136,11 @@ func set_active(rig_name: String) -> void:
 func set_terrain_view(view: Node) -> void:
 	terrain_view = view
 	_pushed_render_origin = null
+	if view != null and view.has_method("get_drone_lead"):
+		_drone_lead = view.get_drone_lead()
+	var lead_env: String = OS.get_environment("RG_DRONE_LEAD")
+	if lead_env == "0" or lead_env == "1":
+		_drone_lead = lead_env == "1"
 
 func _shift_all(delta: Vector3) -> void:
 	if delta == Vector3.ZERO:

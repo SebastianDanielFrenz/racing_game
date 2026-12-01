@@ -53,6 +53,16 @@ struct WorldConfig {
         double max_distance_m = 6000.0;
     };
 
+    // Optional top-level "view_stream" object (forward render corridor, RACE-3 lever (a)): build_threads = threads the
+    // view streamer's background build fans out to (g2m ViewStreamer::Options::build_threads, >= 1); drone_lead = the
+    // drone camera's render focus leads by its velocity like the car cameras do. Measured on the Frankfurter Kreuz probe
+    // at 165 m/s: L0 ahead p5 184 m (2 threads, no lead) -> 312 m (4 threads + lead); 8 threads 320 m but a 0.4 s longer
+    // start gate. Env RG_VIEW_BUILD_THREADS / RG_DRONE_LEAD override both for measurements.
+    struct ViewStream {
+        std::uint32_t build_threads = 4;
+        bool drone_lead = true;
+    };
+
     // Optional top-level "physics" object (R2.2 plan section 3): the terrain
     // streaming gate's own tuning knobs - how far around the vehicle tiles
     // must be resident (radius_m), which data/surfaces/surfaces.json entry a
@@ -122,6 +132,7 @@ struct WorldConfig {
     DerivedStore derived_store;
     Spawn spawn;
     Lod lod;
+    ViewStream view_stream;
     // Optional top-level "render_classes": "osm" (default), "served", or "none". "osm" paints each terrain
     // chunk from the raw OSM road raster. "served" paints from g2m.terrain.class. "none" leaves terrain as natural
     // underlay; constructed road/path surfaces are rendered by the road stream. The class layer is still enabled

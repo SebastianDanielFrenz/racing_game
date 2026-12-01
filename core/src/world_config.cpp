@@ -479,6 +479,26 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
         }
     }
 
+    // --- view_stream (optional; absent -> WorldConfig::ViewStream's own defaults) ---
+    if (root.contains("view_stream")) {
+        const json& vs = root.at("view_stream");
+        if (!require_object(vs, path, "\"view_stream\"", err)) return std::nullopt;
+        if (vs.contains("build_threads")) {
+            if (!get_uint32(vs, "build_threads", path, "\"view_stream\"", &cfg.view_stream.build_threads, err)) {
+                return std::nullopt;
+            }
+            if (cfg.view_stream.build_threads < 1 || cfg.view_stream.build_threads > 64) {
+                fail(err, path, "\"view_stream.build_threads\" must be 1..64 (got " +
+                                    std::to_string(cfg.view_stream.build_threads) + ")");
+                return std::nullopt;
+            }
+        }
+        if (vs.contains("drone_lead") &&
+            !get_bool(vs, "drone_lead", path, "\"view_stream\"", &cfg.view_stream.drone_lead, err)) {
+            return std::nullopt;
+        }
+    }
+
     // --- render_classes (optional; "osm" default, "served" or "none") ---
     if (root.contains("render_classes")) {
         std::string mode;

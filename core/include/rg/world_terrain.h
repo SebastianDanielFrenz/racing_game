@@ -160,6 +160,8 @@ public:
                                                        g2m::world::Priority priority = g2m::world::Priority::Render);
     // ---- Field polygons (fields plan F1; the release carries g2m.fields.geom only with world_config "fields": true) ----
     [[nodiscard]] bool has_fields_layer() const { return fields_served_; }
+    // The world config's "view_stream" block (render build threads, drone render lead).
+    [[nodiscard]] const WorldConfig::ViewStream& view_stream() const { return view_stream_; }
     // The decoded g2m.fields.geom tile (level 2), blocking, from a non-pool thread. An absent tile (outside coverage)
     // is an empty tile; null when the release has no fields layer or the fetch failed. Feed it to an rg::FieldIndex.
     std::shared_ptr<const g2m::FieldTile> field_tile(const g2m::TileKey& key,
@@ -390,6 +392,7 @@ private:
     bool has_road_layer_ = false; // set once, at open(), from the manifest
     bool rail_served_ = false;    // set once, at open(), from world_config "rail"
     bool fields_served_ = false;  // set once, at open(), from world_config "fields"
+    WorldConfig::ViewStream view_stream_; // set once, at open(), from world_config "view_stream"
     std::shared_ptr<FieldColourBoard> field_colours_; // with fields_served_
     mutable std::mutex rail_mutex_;
     std::shared_ptr<const RailConfig> rail_config_;

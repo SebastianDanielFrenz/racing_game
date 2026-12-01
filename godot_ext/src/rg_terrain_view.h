@@ -106,6 +106,8 @@ public:
     // origin_session) - empty when the world has no rail layer; get_rail_info() = {enabled, view_distance_m}.
     godot::Dictionary get_rail_tile(int x,int y);
     godot::Dictionary get_rail_info() const;
+    // The world config's view_stream.drone_lead (true without a real-world terrain): the drone's render focus leads.
+    bool get_drone_lead() const;
 
     // R2.2 R7: reuses `sim`'s Session-owned WorldTerrain (render and physics
     // share the same decoded tiles since R4) instead of opening/decoding a

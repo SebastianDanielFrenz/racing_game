@@ -172,6 +172,7 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
     // Opt-in: g2m.fields.geom (fields plan F1). Needs only src.osm; the release id changes with it.
     service_cfg.layers.fields = config.fields_served;
     wt->fields_served_ = config.fields_served;
+    wt->view_stream_ = config.view_stream;
     if (wt->fields_served_) wt->field_colours_ = std::make_shared<FieldColourBoard>();
     if (config.rail_served) {
         std::string rail_err;
