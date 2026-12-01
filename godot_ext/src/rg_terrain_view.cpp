@@ -73,7 +73,7 @@ rg::TerrainViewStreamer::Options view_streamer_options(unsigned build_threads = 
 
 godot::Dictionary RgTerrainView::get_road_lod() const {
     // world_config "view_stream.road_lod": steps = coarse steps in use (0 = off), the per-step distances, hysteresis.
-    godot::Dictionary out;out["steps"]=0;out["step_distance_m"]=godot::PackedFloat64Array();out["hysteresis_m"]=0.0;
+    godot::Dictionary out;out["steps"]=0;out["step_distance_m"]=godot::PackedFloat64Array();out["hysteresis_m"]=0.0;out["road_threads"]=terrain_?static_cast<int64_t>(terrain_->view_stream().road_threads):1;
     if(!terrain_||terrain_->road_lod_steps()==0)return out;
     const auto& vs=terrain_->view_stream();godot::PackedFloat64Array distances;
     for(const double d:vs.road_lod_step_distance_m)distances.push_back(d);
@@ -307,8 +307,10 @@ bool RgTerrainView::load_synthetic_preview(double spawn_x, double spawn_y, doubl
 godot::Dictionary RgTerrainView::get_road_visual_tile(int x,int y,double lift,double line_width_m,int lod_step) {
     godot::Dictionary out;if(!terrain_)return out;
     lod_step=std::clamp(lod_step,0,terrain_->road_lod_steps());out["lod_step"]=lod_step;
-    const g2m::TileKey key{terrain_->frame().zone(),2,x,y};const auto shared=terrain_->road_visual_tile_shared(key,0.0,lod_step);
+    const g2m::TileKey key{terrain_->frame().zone(),2,x,y};rg::WorldTerrain::RoadTileTimes times;const auto shared=terrain_->road_visual_tile_shared(key,0.0,lod_step,&times);
+    out["t_fetch_us"]=static_cast<int64_t>(times.fetch_us);out["t_build_us"]=static_cast<int64_t>(times.build_us);out["t_convert_us"]=static_cast<int64_t>(0);
     if(!shared)return out;
+    const auto convert_started=std::chrono::steady_clock::now();
     // Render-only explicit paint; do not enlarge the physics/cache route mesh.
     g2m::world::RoadPaintOptions paint_options;paint_options.line_width_m=line_width_m;
     const auto paint=g2m::world::build_road_paint(*shared,paint_options);
@@ -324,6 +326,7 @@ godot::Dictionary RgTerrainView::get_road_visual_tile(int x,int y,double lift,do
     for(const auto& v:mesh.vertices){points.append({-v.y,v.z+static_cast<float>(lift),-v.x});normals.append({0,1,0});uv.append({v.u,v.v});uv2.append({v.width,v.fade});const int flags=static_cast<int>(v.flags)|(v.verge>.5f?256:0);colours.append({v.lanes/32,v.forward/32,static_cast<float>(flags&255)/255,static_cast<float>(flags>>8)/255});}
     for(auto i:mesh.indices)indices.append(i);
     out["vertices"]=points;out["normals"]=normals;out["uv"]=uv;out["uv2"]=uv2;out["colours"]=colours;out["indices"]=indices;out["tiers"]=tiers;
+    out["t_convert_us"]=static_cast<int64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-convert_started).count());
     out["origin_session"]=godot::Vector3(static_cast<double>(x)*1024-terrain_->frame().e0_m(),static_cast<double>(y)*1024-terrain_->frame().n0_m(),0);return out;
 }
 

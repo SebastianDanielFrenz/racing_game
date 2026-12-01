@@ -589,7 +589,7 @@ g2m::world::RoadRibbonTile WorldTerrain::road_visual_tile(const g2m::TileKey& ke
 }
 
 std::shared_ptr<const g2m::world::RoadRibbonTile> WorldTerrain::road_visual_tile_shared(
-    const g2m::TileKey& key, double lift, int lod_step) {
+    const g2m::TileKey& key, double lift, int lod_step, RoadTileTimes* times) {
     // The initial physics residency square spans nine L2 route tiles. Keep that working set resident;
     // 64 MiB evicted neighbouring meshes while the loader was still stamping their L0 children.
     constexpr std::size_t kRouteMeshCacheBudget = 256u * 1024u * 1024u;
@@ -618,7 +618,10 @@ std::shared_ptr<const g2m::world::RoadRibbonTile> WorldTerrain::road_visual_tile
     if (!producer) return future.get();
 
     try {
+        const auto fetch_started = std::chrono::steady_clock::now();
         const auto geometry = road_geometry_at(key.min_easting() + 512, key.min_northing() + 512);
+        if (times) times->fetch_us = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - fetch_started).count();
         const auto ground = [this, key](double e, double n) {
             return g2m::world::sample_height_bilinear(
                 [this](const auto& height_key) { return height_tile_shared(height_key).tile.get(); },
@@ -641,6 +644,7 @@ std::shared_ptr<const g2m::world::RoadRibbonTile> WorldTerrain::road_visual_tile
         resolve_surface_layers(mesh); // layers never overlap (surface_layers.h); after every layer is appended
         const auto build_elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - build_started).count();
+        if (times) times->build_us = build_elapsed;
         auto immutable = std::make_shared<const g2m::world::RoadRibbonTile>(std::move(mesh));
         producer->set_value(immutable);
 

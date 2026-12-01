@@ -494,6 +494,16 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
                 return std::nullopt;
             }
         }
+        if (vs.contains("road_threads")) {
+            if (!get_uint32(vs, "road_threads", path, "\"view_stream\"", &cfg.view_stream.road_threads, err)) {
+                return std::nullopt;
+            }
+            if (cfg.view_stream.road_threads < 1 || cfg.view_stream.road_threads > 8) {
+                fail(err, path, "\"view_stream.road_threads\" must be 1..8 (got " +
+                                    std::to_string(cfg.view_stream.road_threads) + ")");
+                return std::nullopt;
+            }
+        }
         if (vs.contains("drone_lead") &&
             !get_bool(vs, "drone_lead", path, "\"view_stream\"", &cfg.view_stream.drone_lead, err)) {
             return std::nullopt;

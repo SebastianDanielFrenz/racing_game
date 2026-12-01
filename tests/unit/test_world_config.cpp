@@ -679,6 +679,35 @@ TEST_CASE("load_world_config: view_stream.road_lod is off by default, parses and
     }
 }
 
+TEST_CASE("load_world_config: view_stream.road_threads defaults to 1, parses 1..8 and rejects the rest", "[world_config]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    {
+        TempFile file = TempFile::from_json(valid_world_config_json());
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->view_stream.road_threads == 1);
+    }
+    for (const int ok : {1, 3, 8}) {
+        json j = valid_world_config_json();
+        j["view_stream"]["road_threads"] = ok;
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->view_stream.road_threads == static_cast<std::uint32_t>(ok));
+    }
+    const json bad[] = {0, 9, -1, 2.5, "2", true};
+    for (const json& value : bad) {
+        json j = valid_world_config_json();
+        j["view_stream"]["road_threads"] = value;
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        CHECK_FALSE(rg::load_world_config(file.path(), &err).has_value());
+        CHECK_FALSE(err.empty());
+    }
+}
+
 // --- "lod" (PLAN.md R2.1: max_distance_m is a config value, not a hard-coded
 // constant) ---
 

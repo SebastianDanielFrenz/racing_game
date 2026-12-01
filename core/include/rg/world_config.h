@@ -62,6 +62,8 @@ struct WorldConfig {
     struct ViewStream {
         std::uint32_t build_threads = 4;
         bool drone_lead = true;
+        // Road ribbon worker threads in game/scripts/road_stream.gd (1..8, default 1 = one worker as before).
+        std::uint32_t road_threads = 1;
         // Optional "road_lod" block: the road ribbon LOD step per tile by distance (geo2map g2m.ribbon_lod/1 table).
         // file = repo-root-relative or absolute table path; empty = off (every tile at step 0, as before).
         // step_distance_m[i] = focus distance (m, to the tile centre) from which step i + 1 is used, strictly ascending,
