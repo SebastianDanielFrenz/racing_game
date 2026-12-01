@@ -131,6 +131,10 @@ public:
     void set_physics_priority(g2m::world::Priority priority) noexcept {
         physics_priority_.store(static_cast<std::uint8_t>(priority), std::memory_order_relaxed);
     }
+    // World teardown (RgSimulation): every later or running non-pool wait on a ticket gives up within one 50 ms slice,
+    // so the loader threads can be joined without waiting for their in-flight derives. One-way; a WorldTerrain is
+    // opened per world and never reused after this. Any thread.
+    void cancel_waits() noexcept { waits_cancelled_.store(true, std::memory_order_relaxed); }
     [[nodiscard]] g2m::world::Priority physics_priority() const noexcept {
         return static_cast<g2m::world::Priority>(physics_priority_.load(std::memory_order_relaxed));
     }
@@ -401,6 +405,7 @@ private:
     RoadSurfaceMap road_surfaces_; // from config.physics.road_surfaces (G2.5a-grip R-b)
     std::atomic<std::uint8_t> physics_priority_{static_cast<std::uint8_t>(g2m::world::Priority::Physics)};
     GatePriorityKeys gate_priority_;
+    std::atomic<bool> waits_cancelled_{false}; // cancel_waits()
     g2m::world::ProductKind height_kind_ = 0;  // rg.height.carved
     g2m::world::ProductKind surface_kind_ = 0; // rg.road.surface
 

@@ -317,9 +317,9 @@ using g2m::world::TileState;
 
 // A non-pool caller waits on its ticket in short slices so a service shutdown cannot hang it.
 template <class T>
-bool wait_for_ticket(g2m::world::Ticket<T>& ticket, const g2m::world::TerrainService& service) {
+bool wait_for_ticket(g2m::world::Ticket<T>& ticket, const g2m::world::TerrainService& service, const std::atomic<bool>& cancelled) {
     while (!ticket.wait_for(std::chrono::milliseconds(50))) {
-        if (service.stopping()) return false;
+        if (service.stopping() || cancelled.load(std::memory_order_relaxed)) return false;
     }
     return true;
 }
@@ -328,7 +328,7 @@ bool wait_for_ticket(g2m::world::Ticket<T>& ticket, const g2m::world::TerrainSer
 
 template <class T>
 bool WorldTerrain::wait_ticket(g2m::world::Ticket<T>& ticket) {
-    return wait_for_ticket(ticket, *service_);
+    return wait_for_ticket(ticket, *service_, waits_cancelled_);
 }
 
 Outcome<g2m::HeightTile> WorldTerrain::produce_height(ProductContext& ctx, const g2m::TileKey& key) {
