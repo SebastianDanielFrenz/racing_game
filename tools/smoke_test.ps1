@@ -291,6 +291,13 @@ if ($Drive -and $script:Failures.Count -eq 0) {
         $script:DriveSkipped = $true
     } else {
         Write-Host "`n-Drive: geo2map store $store"
+        # main.gd defaults to the corridor world (RG_G2M_CACHE), not the home store checked above: without this the smoke
+        # drove (and derived into) a different store than the one it reports. An explicit RG_WORLD_CONFIG still wins.
+        if (-not $env:RG_WORLD_CONFIG) {
+            $env:RG_WORLD_CONFIG = 'data/world/world_config.json'
+            $script:SmokeSetWorldConfig = $true
+        }
+        Write-Host "-Drive: world config $env:RG_WORLD_CONFIG"
     }
 }
 
@@ -434,6 +441,18 @@ if ($script:Failures.Count -eq 0 -and -not $script:DriveSkipped) {
             Report-Fail "a fall or a wheel-cast miss was reported:`n$($badLines -join "`n")"
         } else {
             Report-Ok "falls=0 misses=0 on all $($numberLines.Count) RG_DRIVE numbers lines"
+        }
+        # Start check (world_terrain.cpp): the live release must have every required layer baked over the whole area.
+        # Matches the rows line, not 'RG_STORE release_id=': that is Godot's first stderr line, which PowerShell 5.1's
+        # stderr redirect wraps into a NativeCommandError record and splits across lines.
+        $storeLine = $logContent | Select-String -Pattern 'RG_STORE rows under this release' | Select-Object -First 1
+        $storeWarn = @($logContent | Select-String -Pattern 'RG_STORE_WARN')
+        if (-not $storeLine) {
+            Report-Fail "no 'RG_STORE rows under this release' line - the store start check did not run"
+        } elseif ($storeWarn.Count -gt 0) {
+            Report-Fail "the store start check warned (tiles would be derived under the car):`n$($storeWarn -join "`n")"
+        } else {
+            Report-Ok "store start check: $($storeLine.Line), no RG_STORE_WARN"
         }
         # G2.5a-grip R-c: the spawn point on data/routes/home_r1_drive.json is
         # a paved road (test_route_grip.cpp's realdata proof) - wheel 0's
@@ -593,6 +612,7 @@ if ($script:Failures.Count -eq 0 -and -not $script:DriveSkipped) {
 }
 
 Write-Host "`n=== summary ===" -ForegroundColor Cyan
+if ($script:SmokeSetWorldConfig) { Remove-Item Env:RG_WORLD_CONFIG -ErrorAction SilentlyContinue }  # do not leak into the caller's shell
 if ($script:Failures.Count -eq 0 -and $script:DriveSkipped) {
     Write-Host "SKIP: -Drive headless run skipped (no geo2map store); build and ctest passed" -ForegroundColor Yellow
     exit 0

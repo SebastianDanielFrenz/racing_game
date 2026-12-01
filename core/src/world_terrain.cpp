@@ -20,6 +20,7 @@
 #include "g2m/world/chunk_road_classes.h"
 #include "g2m/world/height_sampler.h"
 #include "g2m/world/tile_fetch.h"
+#include "g2m/server/tile_store.h"
 
 #include <algorithm>
 #include <chrono>
@@ -28,8 +29,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <thread>
@@ -203,6 +206,77 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
     }
     wt->service_ = std::move(service_result.value());
     wt->manifest_rid_ = wt->service_->release_id();
+    // Start check (streaming plan, 2026-12-01): which release the game opened and what the derived store already holds
+    // under it. A required layer with no rows is derived under the car (roads.geom: seconds per tile), so say so loudly.
+    {
+        const std::string rid_hex = wt->service_->release_id_hex();
+        std::fprintf(stderr, "RG_STORE release_id=%s source=%s scope=%s derived=%s/%s.sqlite3\n", rid_hex.c_str(),
+                     config.source_store.dir.c_str(), config.source_store.scope.c_str(), config.derived_store.dir.c_str(),
+                     config.derived_store.name.empty() ? "tiles" : config.derived_store.name.c_str());
+        g2m::TileStoreConfig probe;
+        probe.dir = config.derived_store.dir;
+        if (!config.derived_store.name.empty()) probe.name = config.derived_store.name;
+        probe.read_only = true;  // a probe never creates or changes the store the service owns
+        auto store = g2m::TileStore::open(probe);
+        if (!store.ok()) {
+            std::fprintf(stderr, "RG_STORE_WARN derived store cannot be opened for the start check: %s\n", store.error().message.c_str());
+        } else {
+            auto index = store.value()->index(rid_hex);
+            if (!index) {
+                std::fprintf(stderr, "RG_STORE_WARN derived store index failed: %s\n", index.error().message.c_str());
+            } else {
+                std::map<std::string, std::uint64_t> counts;
+                for (const auto& e : *index) ++counts[e.layer];
+                std::string line;
+                for (const auto& [layer, n] : counts) line += " " + layer + "=" + std::to_string(n);
+                std::fprintf(stderr, "RG_STORE rows under this release:%s\n", counts.empty() ? " none" : line.c_str());
+                std::vector<std::string> required = {"g2m.terrain.height"};
+                if (service_cfg.layers.roads) required.push_back("g2m.roads.graph");
+                if (service_cfg.layers.geometry) required.push_back("g2m.roads.geom");
+                for (const std::string& layer : required) {
+                    if (counts.find(layer) == counts.end()) {
+                        std::fprintf(stderr, "RG_STORE_WARN no baked rows for %s under release %s: its tiles are derived on demand under the car "
+                                     "(bake the full layer set of this release with g2m_tiler; a bake under another layer set lands under another release id)\n",
+                                     layer.c_str(), rid_hex.c_str());
+                    }
+                }
+                // Partial coverage: a required layer that has SOME rows can still miss most of the area (the corridor store held
+                // 68 of about 2449 roads.geom tiles). The area is what g2m.elev.base covers at its finest level; per required layer
+                // and level, compare the baked keys with elev.base's distinct ancestors at that level.
+                std::set<g2m::TileKey> base;
+                int base_level = 1 << 30;
+                for (const auto& e : *index)
+                    if (e.layer == "g2m.elev.base") base_level = std::min(base_level, e.key.level);
+                for (const auto& e : *index)
+                    if (e.layer == "g2m.elev.base" && e.key.level == base_level) base.insert(e.key);
+                if (!base.empty()) {
+                    std::map<std::pair<std::string, int>, std::set<g2m::TileKey>> baked;
+                    for (const auto& e : *index)
+                        if (std::find(required.begin(), required.end(), e.layer) != required.end()) baked[{e.layer, e.key.level}].insert(e.key);
+                    constexpr double kMinCoverage = 0.9;  // [AS] below this, too much of the area is derived under the car
+                    for (const auto& [lk, keys] : baked) {
+                        const int level = lk.second;
+                        if (level < base_level) continue;  // finer than elev.base: no reference set
+                        std::set<g2m::TileKey> expected;
+                        for (g2m::TileKey k : base) {
+                            while (k.level < level) k = k.parent();
+                            expected.insert(k);
+                        }
+                        std::uint64_t hit = 0;
+                        for (const g2m::TileKey& k : expected) hit += keys.count(k);
+                        const double coverage = expected.empty() ? 1.0 : static_cast<double>(hit) / static_cast<double>(expected.size());
+                        std::fprintf(stderr, "RG_STORE coverage %s L%d %llu/%zu (%.1f %%)\n", lk.first.c_str(), level,
+                                     static_cast<unsigned long long>(hit), expected.size(), 100.0 * coverage);
+                        if (coverage < kMinCoverage)
+                            std::fprintf(stderr, "RG_STORE_WARN %s level %d is only %.1f %% baked under release %s (%llu of %zu tiles of the "
+                                         "elev.base area): the rest is derived on demand under the car\n",
+                                         lk.first.c_str(), level, 100.0 * coverage, rid_hex.c_str(), static_cast<unsigned long long>(hit),
+                                         expected.size());
+                    }
+                }
+            }
+        }
+    }
     // G2.5a-grip R-b plan section 7: read once, here, rather than re-querying
     // the server per call - has_road_layer() is a plain bool return.
     wt->has_road_layer_ = wt->service_->has_layer(g2m::kSrcOsmLayer);
