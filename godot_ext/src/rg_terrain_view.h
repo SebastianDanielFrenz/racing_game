@@ -99,7 +99,8 @@ public:
     // RgSimulation is running in terrain mode, so the decoded tiles are not
     // fetched/decoded twice.
     bool initialize(const godot::String& world_config_absolute_path);
-    godot::Dictionary get_road_visual_tile(int x,int y,double lift_m,double line_width_m);
+    godot::Dictionary get_road_visual_tile(int x,int y,double lift_m,double line_width_m,int lod_step);
+    godot::Dictionary get_road_lod() const;
     godot::Dictionary get_building_tile(int x,int y,double min_height,double fallback_height,double storey_height);
     godot::Dictionary get_building_mesh_tile(int x,int y,double min_height,double fallback_height,double storey_height,double skyline_height);
     // Railways (RACE-028): the mesh of one level-2 tile (vertices/normals in Godot axes, colours, clockwise indices,

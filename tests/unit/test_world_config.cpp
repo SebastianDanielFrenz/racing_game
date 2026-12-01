@@ -638,6 +638,47 @@ TEST_CASE("load_world_config: physics relocation gate keys default, override and
     }
 }
 
+TEST_CASE("load_world_config: view_stream.road_lod is off by default, parses and rejects", "[world_config]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    {
+        TempFile file = TempFile::from_json(valid_world_config_json());
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->view_stream.road_lod_file.empty());
+        CHECK(cfg->view_stream.road_lod_step_distance_m.empty());
+    }
+    {
+        json j = valid_world_config_json();
+        j["view_stream"]["road_lod"] = {{"file", "S:/abs/ribbon_lod.json"}, {"step_distance_m", {600.0, 1200.0}}, {"hysteresis_m", 100.0}};
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->view_stream.road_lod_file.find("ribbon_lod.json") != std::string::npos);
+        REQUIRE(cfg->view_stream.road_lod_step_distance_m.size() == 2);
+        CHECK(cfg->view_stream.road_lod_step_distance_m[1] == 1200.0);
+        CHECK(cfg->view_stream.road_lod_hysteresis_m == 100.0);
+    }
+    const json bad[] = {
+        {{"step_distance_m", {600.0}}},                                                  // no file
+        {{"file", ""}, {"step_distance_m", {600.0}}},                                    // empty file
+        {{"file", "S:/a.json"}},                                                         // no distances
+        {{"file", "S:/a.json"}, {"step_distance_m", json::array()}},                     // empty distances
+        {{"file", "S:/a.json"}, {"step_distance_m", {1200.0, 600.0}}},                   // not ascending
+        {{"file", "S:/a.json"}, {"step_distance_m", {600.0}}, {"hysteresis_m", -1.0}},   // negative hysteresis
+        {{"file", "S:/a.json"}, {"step_distance_m", {600.0}}, {"steps", 2}},             // unknown key
+    };
+    for (const json& road_lod : bad) {
+        json j = valid_world_config_json();
+        j["view_stream"]["road_lod"] = road_lod;
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        CHECK_FALSE(rg::load_world_config(file.path(), &err).has_value());
+        CHECK_FALSE(err.empty());
+    }
+}
+
 // --- "lod" (PLAN.md R2.1: max_distance_m is a config value, not a hard-coded
 // constant) ---
 

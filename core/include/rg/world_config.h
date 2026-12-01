@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace rg {
 
@@ -61,6 +62,14 @@ struct WorldConfig {
     struct ViewStream {
         std::uint32_t build_threads = 4;
         bool drone_lead = true;
+        // Optional "road_lod" block: the road ribbon LOD step per tile by distance (geo2map g2m.ribbon_lod/1 table).
+        // file = repo-root-relative or absolute table path; empty = off (every tile at step 0, as before).
+        // step_distance_m[i] = focus distance (m, to the tile centre) from which step i + 1 is used, strictly ascending,
+        // at most the table's step count (checked when the world opens). A built tile is refined only toward the finer step
+        // the distance asks for minus hysteresis_m, and only while the road worker has no new tile to build.
+        std::string road_lod_file;
+        std::vector<double> road_lod_step_distance_m;
+        double road_lod_hysteresis_m = 150.0;
     };
 
     // Optional top-level "physics" object (R2.2 plan section 3): the terrain

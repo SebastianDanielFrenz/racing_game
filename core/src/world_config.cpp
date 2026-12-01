@@ -20,6 +20,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -496,6 +497,54 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
         if (vs.contains("drone_lead") &&
             !get_bool(vs, "drone_lead", path, "\"view_stream\"", &cfg.view_stream.drone_lead, err)) {
             return std::nullopt;
+        }
+        if (vs.contains("road_lod")) {
+            const json& rl = vs.at("road_lod");
+            const std::string what = "\"view_stream.road_lod\"";
+            if (!require_object(rl, path, what, err)) return std::nullopt;
+            for (auto it = rl.begin(); it != rl.end(); ++it) {
+                if (it.key() != "file" && it.key() != "step_distance_m" && it.key() != "hysteresis_m") {
+                    fail(err, path, what + ": unknown key \"" + it.key() + "\"");
+                    return std::nullopt;
+                }
+            }
+            std::string file_raw;
+            if (!get_string(rl, "file", path, what, &file_raw, err)) return std::nullopt;
+            if (file_raw.empty()) {
+                fail(err, path, what + ": \"file\" must not be empty");
+                return std::nullopt;
+            }
+            fs::path file_path(file_raw);
+            if (!file_path.is_absolute()) {
+                if (!repo_root.has_value()) {
+                    fail(err, path, "cannot resolve repo-root-relative " + what + ".file: no CMakeLists.txt found in any ancestor of \"" +
+                                        config_file_abs.parent_path().string() + "\"");
+                    return std::nullopt;
+                }
+                file_path = *repo_root / file_path;
+            }
+            cfg.view_stream.road_lod_file = file_path.lexically_normal().string();
+            if (!rl.contains("step_distance_m") || !rl.at("step_distance_m").is_array() || rl.at("step_distance_m").empty()) {
+                fail(err, path, what + ": \"step_distance_m\" must be a non-empty array of numbers");
+                return std::nullopt;
+            }
+            double previous = 0.0;
+            for (const json& d : rl.at("step_distance_m")) {
+                if (!d.is_number() || !std::isfinite(d.get<double>()) || d.get<double>() <= previous) {
+                    fail(err, path, what + ": \"step_distance_m\" must be finite, > 0 and strictly ascending");
+                    return std::nullopt;
+                }
+                previous = d.get<double>();
+                cfg.view_stream.road_lod_step_distance_m.push_back(previous);
+            }
+            if (rl.contains("hysteresis_m")) {
+                if (!get_number(rl, "hysteresis_m", path, what, &cfg.view_stream.road_lod_hysteresis_m, err)) return std::nullopt;
+                if (!std::isfinite(cfg.view_stream.road_lod_hysteresis_m) || cfg.view_stream.road_lod_hysteresis_m < 0.0 ||
+                    cfg.view_stream.road_lod_hysteresis_m > 2000.0) {
+                    fail(err, path, what + ": \"hysteresis_m\" must be 0..2000");
+                    return std::nullopt;
+                }
+            }
         }
     }
 
