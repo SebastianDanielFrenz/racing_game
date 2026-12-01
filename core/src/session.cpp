@@ -138,6 +138,8 @@ struct Session::Terrain {
         g2m::phys::StreamerConfig sc;
         sc.lookahead_s = stream_trace::env_double("RG_STREAM_LOOKAHEAD_S", cfg.physics.lookahead_s);
         sc.lookahead_cap_m = stream_trace::env_double("RG_STREAM_LOOKAHEAD_CAP_M", cfg.physics.lookahead_cap_m);
+        sc.gate_ahead_cap_m = sc.lookahead_cap_m; // the swept relocation gate reaches as far as the look-ahead
+        sc.rank_by_time_to_reach = cfg.physics.rank_by_time_to_reach;
         return sc;
     }
 
@@ -659,10 +661,11 @@ bool Session::ray_spawn_pose(double x, double y, double yaw_rad, double clearanc
     return true;
 }
 
-void Session::request_relocate(double x, double y, double yaw_rad) {
+void Session::request_relocate(double x, double y, double yaw_rad, double speed_mps) {
     {
         std::lock_guard<std::mutex> lock(relocate_mutex_);
         relocate_request_ = RelocateTarget{x, y, yaw_rad};
+        relocate_request_.speed_mps = speed_mps > 0.0 && std::isfinite(speed_mps) ? speed_mps : 0.0;
     }
     relocate_pending_.store(true, std::memory_order_release);
 }
@@ -697,6 +700,15 @@ void Session::finish_relocation() {
     if(truck_state_.active)world_->backend().set_motion(truck_body_,ps::Motion{});
     const RelocateTarget target = *relocation_;
     relocation_.reset();
+    // The speed hint steers the streaming after the gate (physics_interest_points) until the player is that fast.
+    hint_until_s_ = -1.0;
+    if (target.speed_mps > 0.0 && terrain_) {
+        double s = 0.0, c = 1.0;
+        ps::math::sincos(target.yaw_rad, s, c);
+        hint_vx_ = target.speed_mps * c;
+        hint_vy_ = target.speed_mps * s;
+        hint_until_s_ = world_->sim_time() + terrain_->config.physics.relocation_hint_hold_s;
+    }
 
     // A coupled trailer is let go first (the physics refuses a teleport of a coupled vehicle) and parked beside the car
     // through the priming ticks; it is hooked on again behind the car once the car stands on the ground.
@@ -775,12 +787,39 @@ std::span<const g2m::phys::InterestPoint> Session::physics_interest_points() {
     Terrain& t = *terrain_;
     std::vector<g2m::phys::InterestPoint>& out = t.interest_points;
     out.clear(); // capacity reserved in Terrain's constructor: no allocation per tick
+    // The player's point. After a relocation with a speed hint, the hint velocity stands in for a slower actual one
+    // (the look-ahead and request order lead along the heading) until the player is that fast or the hold lapses.
+    const bool hint_on = hint_until_s_ >= 0.0 && !relocation_ && world_->sim_time() <= hint_until_s_;
+    if (!hint_on) hint_until_s_ = -1.0;
+    const auto player_point = [&](double px, double py, double pvx, double pvy, double ahead_s) {
+        if (hint_until_s_ >= 0.0) {
+            const double hint2 = hint_vx_ * hint_vx_ + hint_vy_ * hint_vy_;
+            if (pvx * pvx + pvy * pvy >= hint2) {
+                hint_until_s_ = -1.0; // the player is at speed: the hint is done
+            } else {
+                pvx = hint_vx_;
+                pvy = hint_vy_;
+            }
+        }
+        g2m::phys::InterestPoint ip{kPlayerInterestId, px, py, pvx, pvy, t.config.physics.radius_m};
+        ip.gate_ahead_s = ahead_s;
+        return ip;
+    };
     double x = t.config.spawn_x, y = t.config.spawn_y, vx = 0.0, vy = 0.0;
+    double gate_ahead_s = 0.0;
     if (relocation_) {
         // A relocation in progress: the terrain must come to the target
-        // before the car can (R2.2 R9, request_relocate).
+        // before the car can (R2.2 R9, request_relocate). With a speed hint the
+        // gate also covers relocation_gate_s of travel along the heading (RACE-3).
         x = relocation_->x;
         y = relocation_->y;
+        if (relocation_->speed_mps > 0.0) {
+            double s = 0.0, c = 1.0;
+            ps::math::sincos(relocation_->yaw_rad, s, c);
+            vx = relocation_->speed_mps * c;
+            vy = relocation_->speed_mps * s;
+            gate_ahead_s = t.config.physics.relocation_gate_s;
+        }
     } else if (have_vehicle_) {
         const ps::Vec3 p = world_->get_pose(chassis_body_).position;
         const ps::Vec3 v = world_->get_motion(chassis_body_).linear;
@@ -796,7 +835,7 @@ std::span<const g2m::phys::InterestPoint> Session::physics_interest_points() {
         // resets the drone target on entering OnFoot); it is ignored meanwhile.
         const ps::Vec3 feet = walker_->state().feet;
         const ps::Vec3 wv = walker_->state().velocity;
-        out.push_back(g2m::phys::InterestPoint{kPlayerInterestId, feet.x, feet.y, wv.x, wv.y, t.config.physics.radius_m});
+        out.push_back(player_point(feet.x, feet.y, wv.x, wv.y, 0.0));
         out.push_back(g2m::phys::InterestPoint{kParkedCarInterestId, x, y, vx, vy, t.config.physics.radius_m});
         return out;
     }
@@ -804,11 +843,11 @@ std::span<const g2m::phys::InterestPoint> Session::physics_interest_points() {
         // FPV drone: like the walker, the flyer is point 0 and the parked car point 1.
         const ps::Vec3 fp = fpv_.state().position;
         const ps::Vec3 fv = fpv_.state().velocity;
-        out.push_back(g2m::phys::InterestPoint{kPlayerInterestId, fp.x, fp.y, fv.x, fv.y, t.config.physics.radius_m});
+        out.push_back(player_point(fp.x, fp.y, fv.x, fv.y, 0.0));
         out.push_back(g2m::phys::InterestPoint{kParkedCarInterestId, x, y, vx, vy, t.config.physics.radius_m});
         return out;
     }
-    out.push_back(g2m::phys::InterestPoint{kPlayerInterestId, x, y, vx, vy, t.config.physics.radius_m});
+    out.push_back(player_point(x, y, vx, vy, gate_ahead_s));
     if (const std::uint64_t followed = followed_id_.load(std::memory_order_relaxed); followed != 0) {
         ps::Vec3 p, v;
         if (locate_followed(followed, p, v)) {

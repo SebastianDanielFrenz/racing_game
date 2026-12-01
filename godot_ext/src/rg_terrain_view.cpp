@@ -71,6 +71,15 @@ rg::TerrainViewStreamer::Options view_streamer_options(unsigned build_threads = 
 
 } // namespace
 
+godot::Dictionary RgTerrainView::get_road_lod() const {
+    // world_config "view_stream.road_lod": steps = coarse steps in use (0 = off), the per-step distances, hysteresis.
+    godot::Dictionary out;out["steps"]=0;out["step_distance_m"]=godot::PackedFloat64Array();out["hysteresis_m"]=0.0;out["road_threads"]=terrain_?static_cast<int64_t>(terrain_->view_stream().road_threads):1;
+    if(!terrain_||terrain_->road_lod_steps()==0)return out;
+    const auto& vs=terrain_->view_stream();godot::PackedFloat64Array distances;
+    for(const double d:vs.road_lod_step_distance_m)distances.push_back(d);
+    out["steps"]=static_cast<int64_t>(vs.road_lod_step_distance_m.size());out["step_distance_m"]=distances;out["hysteresis_m"]=vs.road_lod_hysteresis_m;
+    return out;
+}
 bool RgTerrainView::get_drone_lead() const {
     return terrain_ ? terrain_->view_stream().drone_lead : rg::WorldConfig::ViewStream{}.drone_lead;
 }
@@ -295,10 +304,13 @@ bool RgTerrainView::load_synthetic_preview(double spawn_x, double spawn_y, doubl
     return true;
 }
 
-godot::Dictionary RgTerrainView::get_road_visual_tile(int x,int y,double lift,double line_width_m) {
+godot::Dictionary RgTerrainView::get_road_visual_tile(int x,int y,double lift,double line_width_m,int lod_step) {
     godot::Dictionary out;if(!terrain_)return out;
-    const g2m::TileKey key{terrain_->frame().zone(),2,x,y};const auto shared=terrain_->road_visual_tile_shared(key,0.0);
+    lod_step=std::clamp(lod_step,0,terrain_->road_lod_steps());out["lod_step"]=lod_step;
+    const g2m::TileKey key{terrain_->frame().zone(),2,x,y};rg::WorldTerrain::RoadTileTimes times;const auto shared=terrain_->road_visual_tile_shared(key,0.0,lod_step,&times);
+    out["t_fetch_us"]=static_cast<int64_t>(times.fetch_us);out["t_build_us"]=static_cast<int64_t>(times.build_us);out["t_convert_us"]=static_cast<int64_t>(0);
     if(!shared)return out;
+    const auto convert_started=std::chrono::steady_clock::now();
     // Render-only explicit paint; do not enlarge the physics/cache route mesh.
     g2m::world::RoadPaintOptions paint_options;paint_options.line_width_m=line_width_m;
     const auto paint=g2m::world::build_road_paint(*shared,paint_options);
@@ -314,6 +326,7 @@ godot::Dictionary RgTerrainView::get_road_visual_tile(int x,int y,double lift,do
     for(const auto& v:mesh.vertices){points.append({-v.y,v.z+static_cast<float>(lift),-v.x});normals.append({0,1,0});uv.append({v.u,v.v});uv2.append({v.width,v.fade});const int flags=static_cast<int>(v.flags)|(v.verge>.5f?256:0);colours.append({v.lanes/32,v.forward/32,static_cast<float>(flags&255)/255,static_cast<float>(flags>>8)/255});}
     for(auto i:mesh.indices)indices.append(i);
     out["vertices"]=points;out["normals"]=normals;out["uv"]=uv;out["uv2"]=uv2;out["colours"]=colours;out["indices"]=indices;out["tiers"]=tiers;
+    out["t_convert_us"]=static_cast<int64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-convert_started).count());
     out["origin_session"]=godot::Vector3(static_cast<double>(x)*1024-terrain_->frame().e0_m(),static_cast<double>(y)*1024-terrain_->frame().n0_m(),0);return out;
 }
 
@@ -1826,7 +1839,8 @@ godot::Array RgTerrainView::get_field_edge_views(std::int64_t count, double min_
 
 void RgTerrainView::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("initialize", "world_config_absolute_path"), &RgTerrainView::initialize);
-    godot::ClassDB::bind_method(D_METHOD("get_road_visual_tile", "x", "y", "lift_m", "line_width_m"), &RgTerrainView::get_road_visual_tile, DEFVAL(0.15));
+    godot::ClassDB::bind_method(D_METHOD("get_road_visual_tile", "x", "y", "lift_m", "line_width_m", "lod_step"), &RgTerrainView::get_road_visual_tile, DEFVAL(0.15), DEFVAL(0));
+    godot::ClassDB::bind_method(D_METHOD("get_road_lod"), &RgTerrainView::get_road_lod);
     godot::ClassDB::bind_method(D_METHOD("get_rail_tile", "x", "y"), &RgTerrainView::get_rail_tile);
     godot::ClassDB::bind_method(D_METHOD("get_rail_info"), &RgTerrainView::get_rail_info);
     godot::ClassDB::bind_method(D_METHOD("get_building_tile", "x", "y", "min_height", "fallback_height", "storey_height"), &RgTerrainView::get_building_tile);

@@ -14,6 +14,7 @@
 #include "rg/gate_priority.h"
 #include "rg/buildings.h"
 #include "g2m/world/road_ribbons.h"
+#include "g2m/world/ribbon_lod.h"
 #include "rg/road_surface.h"
 #include "rg/road_tiers.h"
 #include "rg/terrain_colours.h"
@@ -48,6 +49,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace rg {
@@ -119,8 +121,14 @@ public:
     std::shared_ptr<const g2m::OsmTile> source_osm_tile(const g2m::TileKey& key); // background consumers only
     g2m::world::RoadRibbonTile road_visual_tile(const g2m::TileKey& key,double lift_m);
     // The immutable shared result avoids copying a large L2 mesh before the render adapter uploads its arrays.
+    // lod_step: road ribbon LOD step (0 = finest, the only step without a "view_stream.road_lod" table); clamped to the table.
+    // times (optional): this call's own build split in microseconds; 0 on a cache hit or a wait for another thread's build.
+    struct RoadTileTimes { std::int64_t fetch_us = 0; std::int64_t build_us = 0; };
     std::shared_ptr<const g2m::world::RoadRibbonTile> road_visual_tile_shared(const g2m::TileKey& key,
-                                                                              double lift_m);
+                                                                              double lift_m, int lod_step = 0,
+                                                                              RoadTileTimes* times = nullptr);
+    // The loaded ribbon LOD table's step count (0 = no table: every tile at step 0).
+    [[nodiscard]] int road_lod_steps() const { return ribbon_lod_ ? static_cast<int>(ribbon_lod_->steps()) : 0; }
     std::vector<Building> buildings_tile(const g2m::TileKey& key,double min_height,double fallback_height,double storey_height);
     // `priority` is what a still-missing tile is requested at (a tile already cached returns at once):
     // Render for presentation callers, the physics priority (physics_priority()) for the physics fetch.
@@ -311,7 +319,7 @@ public:
 private:
     WorldTerrain() = default;
 
-    using RouteMeshKey = std::pair<g2m::TileKey, double>;
+    using RouteMeshKey = std::tuple<g2m::TileKey, double, int>; // tile, lift, ribbon LOD step
     struct RouteMeshCacheEntry {
         std::shared_future<std::shared_ptr<const g2m::world::RoadRibbonTile>> future;
         std::list<RouteMeshKey>::iterator lru;
@@ -393,6 +401,7 @@ private:
     bool rail_served_ = false;    // set once, at open(), from world_config "rail"
     bool fields_served_ = false;  // set once, at open(), from world_config "fields"
     WorldConfig::ViewStream view_stream_; // set once, at open(), from world_config "view_stream"
+    std::shared_ptr<const g2m::world::RibbonLodTable> ribbon_lod_; // view_stream.road_lod.file, null = off
     std::shared_ptr<FieldColourBoard> field_colours_; // with fields_served_
     mutable std::mutex rail_mutex_;
     std::shared_ptr<const RailConfig> rail_config_;

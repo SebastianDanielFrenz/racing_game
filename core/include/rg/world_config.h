@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace rg {
 
@@ -61,6 +62,16 @@ struct WorldConfig {
     struct ViewStream {
         std::uint32_t build_threads = 4;
         bool drone_lead = true;
+        // Road ribbon worker threads in game/scripts/road_stream.gd (1..8, default 1 = one worker as before).
+        std::uint32_t road_threads = 1;
+        // Optional "road_lod" block: the road ribbon LOD step per tile by distance (geo2map g2m.ribbon_lod/1 table).
+        // file = repo-root-relative or absolute table path; empty = off (every tile at step 0, as before).
+        // step_distance_m[i] = focus distance (m, to the tile centre) from which step i + 1 is used, strictly ascending,
+        // at most the table's step count (checked when the world opens). A built tile is refined only toward the finer step
+        // the distance asks for minus hysteresis_m, and only while the road worker has no new tile to build.
+        std::string road_lod_file;
+        std::vector<double> road_lod_step_distance_m;
+        double road_lod_hysteresis_m = 150.0;
     };
 
     // Optional top-level "physics" object (R2.2 plan section 3): the terrain
@@ -113,6 +124,14 @@ struct WorldConfig {
         // past the prefetch square, which at 480 km/h is the 7 s of warning a slow tile fetch needs (vault RACE-035).
         double lookahead_s = 6.0;
         double lookahead_cap_m = 1020.0;
+        // Relocation gate (RACE-3): a relocation that leaves at speed (the drone, a moving camera) holds the clock
+        // until every tile within relocation_gate_s of travel along its heading is resident (the gate square swept
+        // that far, capped like the look-ahead at lookahead_cap_m); afterwards that speed steers the look-ahead and
+        // the request order for up to relocation_hint_hold_s, or until the player is at least that fast.
+        // rank_by_time_to_reach: physics tiles are requested by estimated time to reach, not plain distance.
+        double relocation_gate_s = 6.0;
+        double relocation_hint_hold_s = 20.0;
+        bool rank_by_time_to_reach = true;
         // Background shape prefetch; both zero preserves the synchronous path.
         std::uint32_t prefetch_margin_tiles = 0;
         std::uint32_t prefetch_max_tiles = 0;

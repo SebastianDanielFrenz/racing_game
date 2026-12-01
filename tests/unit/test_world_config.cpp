@@ -602,6 +602,112 @@ TEST_CASE("load_world_config: view_stream rejects 0 threads, a wrong type and a 
     }
 }
 
+TEST_CASE("load_world_config: physics relocation gate keys default, override and reject", "[world_config]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    {
+        TempFile file = TempFile::from_json(valid_world_config_json());
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->physics.relocation_gate_s == 6.0);
+        CHECK(cfg->physics.relocation_hint_hold_s == 20.0);
+        CHECK(cfg->physics.rank_by_time_to_reach);
+    }
+    {
+        json j = valid_world_config_json();
+        j["physics"]["relocation_gate_s"] = 3.5;
+        j["physics"]["relocation_hint_hold_s"] = 0.0;
+        j["physics"]["rank_by_time_to_reach"] = false;
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->physics.relocation_gate_s == 3.5);
+        CHECK(cfg->physics.relocation_hint_hold_s == 0.0);
+        CHECK_FALSE(cfg->physics.rank_by_time_to_reach);
+    }
+    for (const auto& [key, value] : {std::pair<const char*, json>{"relocation_gate_s", -1.0},
+                                     std::pair<const char*, json>{"relocation_hint_hold_s", 500.0},
+                                     std::pair<const char*, json>{"rank_by_time_to_reach", "yes"}}) {
+        json j = valid_world_config_json();
+        j["physics"][key] = value;
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        CHECK_FALSE(rg::load_world_config(file.path(), &err).has_value());
+        CHECK_FALSE(err.empty());
+    }
+}
+
+TEST_CASE("load_world_config: view_stream.road_lod is off by default, parses and rejects", "[world_config]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    {
+        TempFile file = TempFile::from_json(valid_world_config_json());
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->view_stream.road_lod_file.empty());
+        CHECK(cfg->view_stream.road_lod_step_distance_m.empty());
+    }
+    {
+        json j = valid_world_config_json();
+        j["view_stream"]["road_lod"] = {{"file", "S:/abs/ribbon_lod.json"}, {"step_distance_m", {600.0, 1200.0}}, {"hysteresis_m", 100.0}};
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->view_stream.road_lod_file.find("ribbon_lod.json") != std::string::npos);
+        REQUIRE(cfg->view_stream.road_lod_step_distance_m.size() == 2);
+        CHECK(cfg->view_stream.road_lod_step_distance_m[1] == 1200.0);
+        CHECK(cfg->view_stream.road_lod_hysteresis_m == 100.0);
+    }
+    const json bad[] = {
+        {{"step_distance_m", {600.0}}},                                                  // no file
+        {{"file", ""}, {"step_distance_m", {600.0}}},                                    // empty file
+        {{"file", "S:/a.json"}},                                                         // no distances
+        {{"file", "S:/a.json"}, {"step_distance_m", json::array()}},                     // empty distances
+        {{"file", "S:/a.json"}, {"step_distance_m", {1200.0, 600.0}}},                   // not ascending
+        {{"file", "S:/a.json"}, {"step_distance_m", {600.0}}, {"hysteresis_m", -1.0}},   // negative hysteresis
+        {{"file", "S:/a.json"}, {"step_distance_m", {600.0}}, {"steps", 2}},             // unknown key
+    };
+    for (const json& road_lod : bad) {
+        json j = valid_world_config_json();
+        j["view_stream"]["road_lod"] = road_lod;
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        CHECK_FALSE(rg::load_world_config(file.path(), &err).has_value());
+        CHECK_FALSE(err.empty());
+    }
+}
+
+TEST_CASE("load_world_config: view_stream.road_threads defaults to 1, parses 1..8 and rejects the rest", "[world_config]") {
+    ScopedEnvVar env("RG_G2M_HOME", "S:/some/test/g2m/home");
+    {
+        TempFile file = TempFile::from_json(valid_world_config_json());
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->view_stream.road_threads == 1);
+    }
+    for (const int ok : {1, 3, 8}) {
+        json j = valid_world_config_json();
+        j["view_stream"]["road_threads"] = ok;
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        auto cfg = rg::load_world_config(file.path(), &err);
+        REQUIRE(cfg.has_value());
+        CHECK(cfg->view_stream.road_threads == static_cast<std::uint32_t>(ok));
+    }
+    const json bad[] = {0, 9, -1, 2.5, "2", true};
+    for (const json& value : bad) {
+        json j = valid_world_config_json();
+        j["view_stream"]["road_threads"] = value;
+        TempFile file = TempFile::from_json(j);
+        std::string err;
+        CHECK_FALSE(rg::load_world_config(file.path(), &err).has_value());
+        CHECK_FALSE(err.empty());
+    }
+}
+
 // --- "lod" (PLAN.md R2.1: max_distance_m is a config value, not a hard-coded
 // constant) ---
 

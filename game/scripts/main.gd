@@ -1336,9 +1336,17 @@ func _report_streams() -> void:
 		int(bed.get("worst_level", -1)), int(bed.get("worst_carve", 0))])
 	if _roads != null and _roads.has_method("get_stats"):
 		var rd: Dictionary = _roads.get_stats(Vector2(px, py), dir)
-		print("RG_ROAD_STREAM pending=%d oldest_age_s=%.1f ribbon_ahead_m=%.0f tiles=%d built_total=%d" % [
+		print("RG_ROAD_STREAM pending=%d oldest_age_s=%.1f ribbon_ahead_m=%.0f tiles=%d built_total=%d refined_total=%d jobs=%d call_ms_avg=%.1f mesh_ms_avg=%.1f jobs_by_step=%s" % [
 			int(rd.get("pending", 0)), float(rd.get("oldest_age_s", 0.0)), float(rd.get("ribbon_ahead_m", 0.0)),
-			int(rd.get("tiles", 0)), int(rd.get("built_total", 0))])
+			int(rd.get("tiles", 0)), int(rd.get("built_total", 0)), int(rd.get("refined_total", 0)),
+			int(rd.get("jobs", 0)), float(rd.get("call_ms_avg", 0.0)), float(rd.get("mesh_ms_avg", 0.0)),
+			str(rd.get("jobs_by_step", "{}")).replace(" ", "")])
+		var sp: Dictionary = rd.get("split", {})
+		if not sp.is_empty():
+			var parts: PackedStringArray = []
+			for name: String in ["queue", "fetch", "build", "convert", "mesh", "result", "upload"]:
+				parts.append("%s=%.1f/%.0f" % [name, float(sp.get(name + "_ms_avg", 0.0)), float(sp.get(name + "_ms_max", 0.0))])
+			print("RG_ROAD_SPLIT threads=%d avg_ms/max_ms %s" % [int(rd.get("threads", 1)), " ".join(parts)])
 
 # Debug aid (gray-patch diagnosis 2026-10-13): hide the terrain chunks and/or the road ribbons to see
 # which one covers what. Tint chunks by level / carve state with env RG_TERRAIN_TINT=level|carve|both.
