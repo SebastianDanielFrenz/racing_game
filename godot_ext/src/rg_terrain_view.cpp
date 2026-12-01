@@ -60,6 +60,10 @@ rg::TerrainViewStreamer::Options view_streamer_options() {
     const char* env = std::getenv("RG_VIEW_INITIAL_THREADS");
     const long v = env != nullptr ? std::strtol(env, nullptr, 10) : 0;
     if (v > 0) o.initial_build_threads = static_cast<unsigned>(v);
+    // A/B knob for the forward render corridor: worker threads of the steady-state view build.
+    const char* bt = std::getenv("RG_VIEW_BUILD_THREADS");
+    const long b = bt != nullptr ? std::strtol(bt, nullptr, 10) : 0;
+    if (b > 0) o.build_threads = static_cast<unsigned>(b);
     return o;
 }
 

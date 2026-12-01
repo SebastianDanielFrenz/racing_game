@@ -49,6 +49,7 @@ var _camera_session: Vector2 = Vector2.ZERO # the active camera, session XY
 var _velocity_session: Vector2 = Vector2.ZERO # the chassis velocity, session XY (0 when the rig does not lead)
 var _focus_valid: bool = false
 var lead_enabled: bool = true
+var _drone_lead: bool = OS.get_environment("RG_DRONE_LEAD") == "1" # A/B: the drone's render focus leads like the car's
 var body_motion_strength: float = 1.0
 var _motion: RgCameraMotion = RgCameraMotion.new() # --no-render-lead switches the velocity lead off (A/B measurements)
 
@@ -171,6 +172,14 @@ func _process(delta: float) -> void:
 		var leads: bool = lead_enabled and RgRenderFocus.rig_leads_focus(active_name) and not pose.is_empty()
 		var vx: float = pose.get("vx", 0.0) if leads else 0.0
 		var vy: float = pose.get("vy", 0.0) if leads else 0.0
+		if lead_enabled and _drone_lead and (active_name == "fpv" or active_name == "drone"):
+			# The drone leads with its own velocity (Godot (x, y, z) = session (-vy, vz, -vx)).
+			var fpv: Dictionary = simulation.get_fpv_state()
+			if not fpv.is_empty():
+				var gv: Vector3 = fpv["velocity"]
+				vx = -gv.z
+				vy = -gv.x
+				leads = true
 		var f: Dictionary = _focus_tracker.update(focus.x, focus.y, vx, vy, delta, leads)
 		_camera_session = Vector2(focus.x, focus.y)
 		_focus_session = Vector2(f["x"], f["y"])
