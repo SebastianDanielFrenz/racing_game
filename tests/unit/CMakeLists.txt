@@ -42,6 +42,7 @@ add_executable(rg_unit_tests
   test_flat_tangent.cpp
   test_terrain_view_streamer.cpp
   test_startup_watch.cpp
+  test_gate_priority.cpp
   test_render_focus.cpp
   test_steering_assist.cpp
   test_address_search.cpp

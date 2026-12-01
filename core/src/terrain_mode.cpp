@@ -62,22 +62,22 @@ TerrainModeConfig make_terrain_mode(const WorldConfig& config, std::shared_ptr<W
     std::shared_ptr<HeightTileSharedFetch> fetch;
     if (config.physics.road_surfaces.enabled) {
         auto heights = [terrain](const g2m::TileKey& key) {
-            return terrain->height_tile_shared(key, terrain->physics_priority());
+            return terrain->height_tile_shared(key, terrain->physics_priority_l0(key));
         };
         auto roads = [terrain](const g2m::TileKey& l2) {
-            return terrain->road_segments_shared(l2, terrain->physics_priority());
+            return terrain->road_segments_shared(l2, terrain->physics_priority_l2(l2));
         };
         if (terrain->served_terrain_class()) {
             fetch = std::make_shared<HeightTileSharedFetch>(std::move(heights), std::move(roads),
                 [terrain](const g2m::TileKey& key) {
-                    return terrain->terrain_class_tile(key, terrain->physics_priority());
+                    return terrain->terrain_class_tile(key, terrain->physics_priority_l0(key));
                 });
         } else {
             fetch = std::make_shared<HeightTileSharedFetch>(std::move(heights), std::move(roads));
         }
     } else {
         fetch = std::make_shared<HeightTileSharedFetch>(
-            [terrain](const g2m::TileKey& key) { return terrain->height_tile_shared(key, terrain->physics_priority()); });
+            [terrain](const g2m::TileKey& key) { return terrain->height_tile_shared(key, terrain->physics_priority_l0(key)); });
     }
     const bool road_layer_available = terrain->has_road_layer();
     TerrainModeConfig out = make_terrain_mode(config, frame, std::move(fetch));

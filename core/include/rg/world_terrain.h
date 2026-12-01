@@ -11,6 +11,7 @@
 #pragma once
 
 #include "rg/road_classes.h"
+#include "rg/gate_priority.h"
 #include "rg/buildings.h"
 #include "g2m/world/road_ribbons.h"
 #include "rg/road_surface.h"
@@ -132,6 +133,15 @@ public:
     }
     [[nodiscard]] g2m::world::Priority physics_priority() const noexcept {
         return static_cast<g2m::world::Priority>(physics_priority_.load(std::memory_order_relaxed));
+    }
+    // Per-key physics priority: Gate for a key in the streamer's gate set (published by Session::gate_check),
+    // Physics for every other physics fetch; physics_priority() until the first publish. Any thread.
+    void publish_gate_keys(std::span<const g2m::TileKey> gate_l0) { gate_priority_.publish(gate_l0); }
+    [[nodiscard]] g2m::world::Priority physics_priority_l0(const g2m::TileKey& key) const {
+        return gate_priority_.for_l0(key, physics_priority());
+    }
+    [[nodiscard]] g2m::world::Priority physics_priority_l2(const g2m::TileKey& l2) const {
+        return gate_priority_.for_l2(l2, physics_priority());
     }
     // The geo2map terrain service this WorldTerrain runs on (one worker pool, priorities, dedup).
     [[nodiscard]] g2m::world::TerrainService& service() { return *service_; }
@@ -390,6 +400,7 @@ private:
     std::map<g2m::TileKey, RailDeckTile> rail_deck_tiles_; // sim thread (rail_decks_near) only
     RoadSurfaceMap road_surfaces_; // from config.physics.road_surfaces (G2.5a-grip R-b)
     std::atomic<std::uint8_t> physics_priority_{static_cast<std::uint8_t>(g2m::world::Priority::Physics)};
+    GatePriorityKeys gate_priority_;
     g2m::world::ProductKind height_kind_ = 0;  // rg.height.carved
     g2m::world::ProductKind surface_kind_ = 0; // rg.road.surface
 

@@ -876,6 +876,8 @@ bool Session::gate_check() {
     const std::span<const g2m::phys::InterestPoint> points = physics_interest_points();
     const Clock::time_point t_update = Clock::now();
     const g2m::phys::GateStatus gs = t.streamer.update(points);
+    // Gate tiles ask at Gate, the rest of the ring at Physics (rg/gate_priority.h): they no longer queue behind it.
+    if (t.config.world_terrain) t.config.world_terrain->publish_gate_keys(t.streamer.gate_keys());
     last_gate_update_ms_ = ms_since(t_update);
     if (t.trace) t.trace->on_update(t.streamer, *t.resident, t.grid, points, gs);
     const Clock::time_point t_interest = Clock::now();
