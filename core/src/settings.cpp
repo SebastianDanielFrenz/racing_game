@@ -188,6 +188,16 @@ std::vector<SettingDef> build_schema() {
     light.shown = false;
     light.help = "Headlamp switch position: auto (light sensor), on (dipped beam) or off. The lights key cycles it.";
     s.push_back(std::move(light));
+    // Telemetry overlay (RACE-13): on/off is a normal setting, the last tab is persisted state (hidden).
+    s.push_back(make_bool("graphics", "telemetry_overlay", "Telemetry overlay",
+                          "Shows the telemetry panel (speeds, inputs, tyres, suspension) over the game. The telemetry key "
+                          "switches it too; the tab keys change the page.",
+                          false));
+    {
+        SettingDef tab = make_int("graphics", "telemetry_tab", "Telemetry tab", "The telemetry overlay's last page.", 0, 0, 2, 1);
+        tab.shown = false;
+        s.push_back(std::move(tab));
+    }
     // Garage upgrade lists: show the choices the car cannot fit too (greyed out with the reason). Persisted, hidden.
     s.push_back(hidden(make_bool("garage", "show_all_upgrades", "Show all upgrades", "", false)));
     return s;

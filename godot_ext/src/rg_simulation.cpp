@@ -1195,6 +1195,92 @@ float RgSimulation::get_vehicle_ground_speed_mps(const String& vehicle_name) con
     return static_cast<float>(frame_snapshot().chassis_motion.linear.length());
 }
 
+namespace {
+
+void put(godot::Dictionary& d, const char* key, const rg::TelemetryValue& v) {
+    if (v.present) d[key] = v.value;
+}
+
+} // namespace
+
+godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const {
+    godot::Dictionary d;
+    d["valid"] = false;
+    if (!has_vehicle(vehicle_name)) return d;
+    const std::string name = session_->vehicle_desc().name;
+    if (telemetry_static_owner_ != session_.get() || telemetry_static_vehicle_ != name) {
+        telemetry_static_ = rg::telemetry_static(session_->vehicle_desc(), &session_->surface_table());
+        telemetry_static_owner_ = session_.get();
+        telemetry_static_vehicle_ = name;
+    }
+    rg::TelemetryRawInputs raw;
+    raw.steer = session_->get_control("steer");
+    raw.throttle = session_->get_control("throttle");
+    raw.brake = session_->get_control("brake");
+    raw.clutch = session_->get_control("clutch");
+    raw.handbrake = session_->get_control("handbrake");
+    const rg::TelemetryModel m = rg::build_telemetry(frame_snapshot(), telemetry_static_, raw);
+    d["valid"] = m.valid;
+    put(d, "speedo_mps", m.speedo_mps);
+    put(d, "gps_mps", m.gps_mps);
+    put(d, "airspeed_mps", m.airspeed_mps);
+    godot::Dictionary r;
+    r["steer"] = m.raw.steer; r["throttle"] = m.raw.throttle; r["brake"] = m.raw.brake;
+    r["clutch"] = m.raw.clutch; r["handbrake"] = m.raw.handbrake;
+    d["raw"] = r;
+    put(d, "throttle_command", m.throttle_command);
+    put(d, "engine_load", m.engine_load);
+    put(d, "clutch_engaged", m.clutch_engaged);
+    put(d, "rpm", m.rpm);
+    put(d, "gear", m.gear);
+    put(d, "crank_power_w", m.crank_power_w);
+    put(d, "boost_bar", m.boost_bar);
+    put(d, "fuel_flow_g_s", m.fuel_flow_g_s);
+    put(d, "fuel_kg", m.fuel_kg);
+    put(d, "motor_rpm", m.motor_rpm);
+    put(d, "motor_torque_nm", m.motor_torque_nm);
+    put(d, "electric_power_w", m.electric_power_w);
+    put(d, "battery_soc", m.battery_soc);
+    put(d, "coolant_c", m.coolant_c);
+    put(d, "oil_c", m.oil_c);
+    if (m.has_drive_mode) d["drive_mode"] = String(m.drive_mode.c_str());
+    godot::Array assists;
+    for (const rg::TelemetryAssist& a : m.assists) {
+        godot::Dictionary e;
+        e["id"] = String(a.id.c_str());
+        e["label"] = String(a.label.c_str());
+        e["state"] = static_cast<int>(a.state);
+        assists.push_back(e);
+    }
+    d["assists"] = assists;
+    godot::Array wheels;
+    for (const rg::TelemetryWheel& w : m.wheels) {
+        godot::Dictionary e;
+        e["name"] = String(w.name.c_str());
+        put(e, "rim_speed_mps", w.rim_speed_mps);
+        put(e, "ground_speed_mps", w.ground_speed_mps);
+        put(e, "slip_ratio", w.slip_ratio);
+        put(e, "slip_angle_deg", w.slip_angle_deg);
+        put(e, "load_n", w.load_n);
+        if (!w.surface.empty()) e["surface"] = String(w.surface.c_str());
+        put(e, "travel_m", w.travel_m);
+        put(e, "travel_share", w.travel_share);
+        wheels.push_back(e);
+    }
+    d["wheels"] = wheels;
+    return d;
+}
+
+godot::PackedStringArray RgSimulation::get_telemetry_tab_names() const {
+    godot::PackedStringArray out;
+    for (int i = 0; i < rg::kTelemetryTabCount; ++i) out.push_back(String(rg::telemetry_tab_name(i)));
+    return out;
+}
+
+std::int64_t RgSimulation::step_telemetry_tab(std::int64_t tab, std::int64_t delta) const {
+    return rg::telemetry_step_tab(static_cast<int>(tab), static_cast<int>(delta));
+}
+
 godot::String RgSimulation::set_player_mode(const String& mode_name) {
     const std::optional<rg::PlayerMode> mode = rg::player_mode_from_string(to_std_string(mode_name));
     if (!mode.has_value()) return String("unknown_mode");
@@ -1621,6 +1707,9 @@ void RgSimulation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("set_damage_enabled", "enabled"), &RgSimulation::set_damage_enabled);
     godot::ClassDB::bind_method(D_METHOD("is_damage_enabled"), &RgSimulation::is_damage_enabled);
     godot::ClassDB::bind_method(D_METHOD("get_vehicle_thermal", "vehicle_name"), &RgSimulation::get_vehicle_thermal);
+    godot::ClassDB::bind_method(D_METHOD("get_telemetry", "vehicle_name"), &RgSimulation::get_telemetry);
+    godot::ClassDB::bind_method(D_METHOD("get_telemetry_tab_names"), &RgSimulation::get_telemetry_tab_names);
+    godot::ClassDB::bind_method(D_METHOD("step_telemetry_tab", "tab", "delta"), &RgSimulation::step_telemetry_tab);
     godot::ClassDB::bind_method(D_METHOD("get_vehicle_ground_speed_mps", "vehicle_name"), &RgSimulation::get_vehicle_ground_speed_mps);
 }
 

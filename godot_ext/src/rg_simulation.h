@@ -18,6 +18,7 @@
 #include "rg/camera_math.h"
 #include "rg/player_mode.h"
 #include "rg/session.h"
+#include "rg/telemetry_model.h"
 #include "rg/world_config.h"
 #include "rg/world_terrain.h"
 #include "rg/weather_sync.h"
@@ -420,6 +421,12 @@ public:
     // Engine temperature for dashboards (rg::engine_thermal_hud); {present: false} for a car without a thermal model.
     [[nodiscard]] godot::Dictionary get_vehicle_thermal(const godot::String& vehicle_name) const;
     [[nodiscard]] float get_vehicle_ground_speed_mps(const godot::String& vehicle_name) const;
+    // Telemetry overlay (RACE-13, rg/telemetry_model.h): the model built from this frame's published snapshot, only when
+    // asked (the overlay calls it while it is visible; nothing is built otherwise). {valid, values..., raw, assists, wheels,
+    // missing}: a field the car does not have is a MISSING KEY, never a zero. {} without a Session or for another vehicle.
+    [[nodiscard]] godot::Dictionary get_telemetry(const godot::String& vehicle_name) const;
+    [[nodiscard]] godot::PackedStringArray get_telemetry_tab_names() const;
+    [[nodiscard]] std::int64_t step_telemetry_tab(std::int64_t tab, std::int64_t delta) const; // wraps, a bad tab = the first
     // --- Towing (rg/trailer.h, data/trailers/trailers.json). The logic is rg_core's; this is the thin binding.
     // set_trailer_config: absolute path of trailers.json ("" = no trailer rig) plus the file the player's trailer is kept in
     // between worlds and runs (<user dir>/trailer.json); applies to every Session created after the call.
@@ -452,6 +459,9 @@ private:
     rg::WetLookFilter wet_look_;
     void prepare_weather();
     mutable std::optional<rg::FrameSnapshot> render_snapshot_;
+    mutable rg::TelemetryStatic telemetry_static_; // per vehicle, rebuilt when the session or its vehicle changes
+    mutable const void* telemetry_static_owner_ = nullptr;
+    mutable std::string telemetry_static_vehicle_;
     mutable std::uint64_t render_snapshot_frame_ = static_cast<std::uint64_t>(-1);
     const rg::FrameSnapshot& frame_snapshot() const;
     // The chassis pose at the nominal-clock render time, sampled once per rendered frame; the frame

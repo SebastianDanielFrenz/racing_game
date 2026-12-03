@@ -97,6 +97,8 @@ var _mouse_captured: bool = false
 var _cockpit_mode := false
 var _world_input_active := true
 var _log_marker_count := 0
+var _telemetry_toggle_count := 0
+var _telemetry_tab_steps := 0 # +1 per next-tab press, -1 per previous-tab press
 
 # Raw input collected between two polls by _input.
 var _wheel_up: float = 0.0
@@ -337,6 +339,8 @@ func set_test_snapshot(snapshot: Dictionary) -> void:
 func _clear_edges() -> void:
 	driver_actions.discard_pending()
 	_log_marker_count = 0
+	_telemetry_toggle_count = 0
+	_telemetry_tab_steps = 0
 	_shift_up_count = 0
 	_shift_down_count = 0
 	_cycle_camera_count = 0
@@ -415,6 +419,12 @@ func poll() -> void:
 	# --- global actions ---
 	if _edge("log_marker", held.call("log_marker")):
 		_log_marker_count += 1
+	if _edge("telemetry_toggle", held.call("telemetry_toggle")):
+		_telemetry_toggle_count += 1
+	if _edge("telemetry_next_tab", held.call("telemetry_next_tab")):
+		_telemetry_tab_steps += 1
+	if _edge("telemetry_prev_tab", held.call("telemetry_prev_tab")):
+		_telemetry_tab_steps -= 1
 	if _edge("cycle_camera", held.call("cycle_camera")):
 		_cycle_camera_count += 1
 	if _edge("cycle_mode", held.call("cycle_mode")):
@@ -616,6 +626,17 @@ func advance_cabin(sim: Node, snapshot: Dictionary, delta: float, enabled: bool,
 
 func sync_ignition(value: float) -> void:
 	_ignition_on = value != 0
+
+# Telemetry overlay (RACE-13): toggle presses and the net tab steps since the last call.
+func consume_telemetry_toggle() -> int:
+	var count := _telemetry_toggle_count
+	_telemetry_toggle_count = 0
+	return count
+
+func consume_telemetry_tab_steps() -> int:
+	var steps := _telemetry_tab_steps
+	_telemetry_tab_steps = 0
+	return steps
 
 func consume_log_marker() -> int:
 	var count := _log_marker_count

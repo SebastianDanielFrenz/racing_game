@@ -130,7 +130,7 @@ float value(const Controls& c, const rg::ActionState& s, const std::string& acti
 TEST_CASE("controls: the shipped schema and default profiles load and are consistent", "[controls]") {
     Controls c = make_controls();
     CHECK(c.ready());
-    CHECK(c.schema().size() == 56);
+    CHECK(c.schema().size() == 59);
     // sabotage: removing trailer_hook or trailer_spawn from data/controls/actions.json fails this count (and the frozen bindings below).
     // Every action has a label, every signed axis names both directions.
     for (const rg::ActionDef& a : c.schema().actions()) {
@@ -190,7 +190,7 @@ TEST_CASE("controls: the default profiles equal the bindings the game had before
         {"cam_move_x", "key:A:-1, key:D"}, {"cam_move_z", "key:S:-1, key:W"},
         {"cam_move_y", "key:Q:-1, key:Ctrl:-1, key:E, key:Space"}, {"cam_fast", "key:Shift"},
         {"cam_look_x", "key:Left:-1, key:Right"}, {"cam_look_y", "key:Down:-1, key:Up"},
-        {"jump", "key:Space"}, {"interact", "key:G"}, {"cycle_mode", "key:V"}, {"switch_world", "key:F8"}, {"reset_car", "key:R"}, {"log_marker", "key:Delete"},
+        {"jump", "key:Space"}, {"interact", "key:G"}, {"cycle_mode", "key:V"}, {"switch_world", "key:F8"}, {"reset_car", "key:R"}, {"log_marker", "key:Delete"}, {"telemetry_toggle", "key:F1"}, {"telemetry_prev_tab", "key:BracketLeft"}, {"telemetry_next_tab", "key:BracketRight"},
         {"menu_confirm", "key:Enter, key:Kp Enter, key:Space"}, {"menu_back", "key:Escape"},
     };
     for (const auto& [action, expected] : keyboard) {
@@ -223,6 +223,7 @@ TEST_CASE("controls: the default profiles equal the bindings the game had before
         // are shared only with actions live in other modes (drone follow, free cam / on foot).
         {"traction_control", "btn:16"}, {"drive_mode", "btn:17"}, {"toggle_launch_control", "btn:18"}, {"toggle_aero", "btn:19"},
         {"hazard", "btn:20"}, {"indicator_left", "btn:15"}, {"indicator_right", "btn:14"}, {"horn", "btn:7"},
+        {"telemetry_toggle", "btn:5"}, // RACE-13: Guide; every other pad button is taken in drive mode
     };
     for (const auto& [action, expected] : gamepad) {
         CAPTURE(action);

@@ -35,6 +35,7 @@
     "indicator_right": [{"type": "joy_button", "button": 14}],
     "horn": [{"type": "joy_button", "button": 7}],
     "interact": [{"type": "joy_button", "button": 2}],
+    "telemetry_toggle": [{"type": "joy_button", "button": 5}],
     "menu_confirm": [{"type": "joy_button", "button": 0}],
     "menu_back": [{"type": "joy_button", "button": 1}]
   }

@@ -1,0 +1,158 @@
+// telemetry_model.cpp - rg/telemetry_model.h: copies the published snapshot into the overlay's model. No physics here.
+#include "rg/telemetry_model.h"
+
+#include "rg/assist_info.h"
+
+#include <cmath>
+
+namespace rg {
+
+namespace {
+
+constexpr double kRadToDeg = 57.29577951308232;
+
+struct AssistRow {
+    const char* id;
+    const char* label;
+    int bit;
+};
+// assist_fitted_bits / assist_active_bits layout (physics_sim powertrain_state.h).
+constexpr AssistRow kAssistRows[] = {
+    {"tc", "TC", 3}, {"abs", "ABS", 8}, {"esc", "ESC", 9}, {"lc", "LC", 4}, {"aero", "Aero", 6},
+    {"auto_clutch", "Auto clutch", 0}, {"auto_blip", "Auto blip", 1}, {"auto_shift", "Auto shift", 2},
+    {"anti_lag", "Anti-lag", 5}, {"epb", "EPB", 7},
+};
+
+bool intervening(const ps::drivetrain::PowertrainSnapshot& p, int bit) {
+    switch (bit) {
+        case 3: return p.traction_control_intervening;
+        case 8: return p.abs_active;
+        case 9: return p.esc_active;
+        case 4: return p.launch_control_active;
+        case 6: return p.aero_control_active;
+        case 7: return p.epb_state != 0;
+        default: return false;
+    }
+}
+
+} // namespace
+
+const char* telemetry_tab_name(int tab) {
+    switch (tab) {
+        case 0: return "General";
+        case 1: return "Tyres";
+        case 2: return "Suspension";
+        default: return "?";
+    }
+}
+
+int telemetry_clamp_tab(int tab) { return (tab >= 0 && tab < kTelemetryTabCount) ? tab : 0; }
+
+int telemetry_step_tab(int tab, int delta) {
+    tab = telemetry_clamp_tab(tab);
+    const int n = kTelemetryTabCount;
+    return (((tab + delta) % n) + n) % n;
+}
+
+TelemetryStatic telemetry_static(const ps::vehicle::VehicleDesc& desc, const ps::io::SurfaceTable* surfaces) {
+    TelemetryStatic s;
+    for (const ps::vehicle::WheelDesc& w : desc.wheels) {
+        s.wheel_radius_m.push_back(static_cast<double>(w.wheel_radius));
+        s.wheel_travel_max_m.push_back(static_cast<double>(w.suspension.travel_max));
+    }
+    if (surfaces != nullptr) s.surface_names = surfaces->names();
+    return s;
+}
+
+const std::vector<std::string>& telemetry_missing_fields() {
+    static const std::vector<std::string> fields = {
+        "longitudinal and lateral acceleration (g): the snapshot has velocity only",
+        "crank torque: PowertrainSnapshot has drive_power_w but no torque",
+        "applied brake and applied steering after ABS/ESC/steering assist: only the per-wheel hidden PowertrainDebug has them",
+        "suspension bump-stop contact flag: WheelState has travel, no stop state",
+        "per-wheel surface condition factor: physics publishes wheel 0's only, so the column is hidden",
+        "tyre temperature, wear and the live wear multiplier (P2, tyre wear is not in physics yet)",
+    };
+    return fields;
+}
+
+TelemetryModel build_telemetry(const FrameSnapshot& snap, const TelemetryStatic& vehicle, const TelemetryRawInputs& raw) {
+    TelemetryModel m;
+    m.valid = true;
+    m.raw = raw;
+    const ps::drivetrain::PowertrainSnapshot& p = snap.powertrain;
+    const bool has_engine = !p.engines.empty();
+
+    // ---- speeds
+    m.speedo_mps.set(p.speedo_mps);
+    m.gps_mps.set(snap.chassis_motion.linear.length());
+    if (snap.aero.enabled) {
+        m.airspeed_mps.set(snap.aero.airspeed_m_s);
+    } else {
+        const ps::Vec3 rel = snap.chassis_motion.linear - snap.aero.environment.wind_world_m_s;
+        const ps::Vec3 forward = snap.chassis_pose.orientation.rotate(ps::Vec3::unit_x());
+        m.airspeed_mps.set(ps::dot(rel, forward));
+    }
+
+    // ---- engine and drive train
+    if (has_engine) {
+        const ps::drivetrain::EngineSoundState& e = p.engines.front();
+        m.throttle_command.set(e.throttle_command);
+        m.engine_load.set(e.load);
+        m.rpm.set(p.engine_rpm);
+        m.crank_power_w.set(p.drive_power_w);
+        if (e.compressor_pressure_ratio > 0.0) m.boost_bar.set(e.boost_bar);
+        if (e.fuel_flow_g_s > 0.0 || p.fuel_mass_kg > 0.0) m.fuel_flow_g_s.set(e.fuel_flow_g_s);
+        m.clutch_engaged.set(p.clutch_engagement);
+    }
+    if (p.fuel_mass_kg > 0.0) m.fuel_kg.set(p.fuel_mass_kg);
+    if (has_engine) m.gear.set(static_cast<double>(p.gear));
+    if (p.electric_fitted) {
+        m.motor_rpm.set(p.motor_rpm);
+        m.motor_torque_nm.set(p.motor_torque_nm);
+        m.electric_power_w.set(p.electric_power_w);
+        m.battery_soc.set(p.battery_soc);
+    }
+    if (p.drive_modes_available_bits != 0) {
+        m.has_drive_mode = true;
+        m.drive_mode = drive_mode_name(static_cast<int>(p.drive_mode_effective));
+    }
+    if (p.thermal.has_thermal) {
+        m.coolant_c.set(p.thermal.coolant_c);
+        m.oil_c.set(p.thermal.oil_c);
+    }
+
+    // ---- assists: only the fitted ones
+    for (const AssistRow& row : kAssistRows) {
+        const std::uint32_t mask = 1u << row.bit;
+        if ((p.assist_fitted_bits & mask) == 0) continue;
+        TelemetryAssist a;
+        a.id = row.id;
+        a.label = row.label;
+        const bool on = (p.assist_active_bits & mask) != 0;
+        a.state = !on ? TelemetryAssistState::Off
+                      : (intervening(p, row.bit) ? TelemetryAssistState::Intervening : TelemetryAssistState::On);
+        m.assists.push_back(std::move(a));
+    }
+
+    // ---- wheels
+    for (std::size_t i = 0; i < snap.wheels.size(); ++i) {
+        const WheelSnapshot& w = snap.wheels[i];
+        TelemetryWheel t;
+        t.name = w.name;
+        if (i < vehicle.wheel_radius_m.size()) t.rim_speed_mps.set(w.telemetry.omega * vehicle.wheel_radius_m[i]);
+        t.ground_speed_mps.set(w.telemetry.vx_contact);
+        t.slip_ratio.set(w.state.slip_ratio);
+        t.slip_angle_deg.set(w.state.slip_angle * kRadToDeg);
+        t.load_n.set(w.state.load);
+        if (w.state.surface != ps::kInvalidSurfaceId && static_cast<std::size_t>(w.state.surface) < vehicle.surface_names.size())
+            t.surface = vehicle.surface_names[w.state.surface];
+        t.travel_m.set(w.state.suspension_travel);
+        if (i < vehicle.wheel_travel_max_m.size() && vehicle.wheel_travel_max_m[i] > 0.0)
+            t.travel_share.set(w.state.suspension_travel / vehicle.wheel_travel_max_m[i]);
+        m.wheels.push_back(std::move(t));
+    }
+    return m;
+}
+
+} // namespace rg
