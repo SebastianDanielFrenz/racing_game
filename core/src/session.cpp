@@ -243,6 +243,9 @@ std::unique_ptr<ps::World> Session::make_world(const SessionConfig& config) {
     world_config.gravity = config.gravity;
     world_config.air_density = sample_environment(config.environment,config.chassis_z_m,0).air_density;
     world_config.job_workers = static_cast<int>(config.job_workers);
+    world_config.tyre_wear.enabled = config.tyre_wear;
+    world_config.tyre_wear.wear_rate_scale = config.tyre_wear_multiplier;
+    world_config.tyre_wear.visual_scale = config.tyre_wear_visual_scale;
     return std::make_unique<ps::World>(world_config);
 }
 
@@ -1527,6 +1530,18 @@ FrameSnapshot Session::capture_frame_snapshot() const {
     snap.chassis_pose = world_->get_pose(chassis_body_);
     snap.chassis_motion = world_->get_motion(chassis_body_);
     snap.powertrain = world_->powertrain_state(vehicle_id_);
+    {   // The chassis g comes from the tick the world just published (the stepping thread is the snapshot buffer's only reader).
+        const ps::WorldSnapshot& published = world_->snapshots().read();
+        if (static_cast<std::size_t>(vehicle_id_.index) < published.vehicles.size())
+            snap.chassis = published.vehicles[static_cast<std::size_t>(vehicle_id_.index)].chassis;
+        if (static_cast<std::size_t>(vehicle_id_.index) < published.vehicles.size()) {
+            const ps::VehicleSnapshot& v = published.vehicles[static_cast<std::size_t>(vehicle_id_.index)];
+            snap.tyres = v.tyres;
+            snap.tyre_wear_scale = v.tyre_wear_scale;
+            snap.tyre_aging_scale = v.tyre_aging_scale;
+            snap.tyre_visual_scale = v.tyre_visual_scale;
+        }
+    }
     snap.traffic.config=traffic_config_;snap.traffic.target=traffic_population_target_;snap.traffic.queued=static_cast<int>(traffic_ready_.trips.size());snap.traffic.loading=traffic_loading_;snap.traffic.message=traffic_message_;
     for(const auto& actor:traffic_actors_)snap.traffic.actors.push_back({actor.id,actor.trip.truck,world_->get_pose(actor.body),actor.speed,actor.trip.destination});
     snap.truck=truck_state_;

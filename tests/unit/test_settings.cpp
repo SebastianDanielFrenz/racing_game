@@ -57,6 +57,17 @@ TEST_CASE("settings: schema is consistent", "[settings]") {
     CHECK(std::get<bool>(rg::find_setting("difficulty.mechanical_damage")->default_value));
     CHECK(rg::find_setting("difficulty.mechanical_damage")->applies_live);
     CHECK(rg::find_setting("difficulty.mechanical_damage")->shown);
+    // Tyre wear (RACE-14): on by default, multiplier 20, visual scale 1, all read when the next world loads.
+    for (const char* key : {"difficulty.tyre_wear", "difficulty.tyre_wear_multiplier", "difficulty.tyre_wear_visual_scale"}) {
+        CAPTURE(key);
+        REQUIRE(rg::find_setting(key) != nullptr);
+        CHECK_FALSE(rg::find_setting(key)->applies_live);
+        CHECK(rg::find_setting(key)->shown);
+    }
+    CHECK(std::get<bool>(rg::find_setting("difficulty.tyre_wear")->default_value));
+    CHECK(std::get<double>(rg::find_setting("difficulty.tyre_wear_multiplier")->default_value) == 20.0);
+    CHECK(std::get<double>(rg::find_setting("difficulty.tyre_wear_visual_scale")->default_value) == 1.0);
+    CHECK(rg::find_setting("difficulty.tyre_wear_multiplier")->max <= 1000.0); // physics_sim's accepted range [0, 1000]
     for (const auto& s : sections) CHECK(rg::settings_section_title(s) != s);
     CHECK(rg::find_setting("nope") == nullptr);
     REQUIRE(rg::find_setting("map_data.store_dir") != nullptr);

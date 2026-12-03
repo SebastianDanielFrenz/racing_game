@@ -42,6 +42,9 @@ rg::FrameSnapshot make_full() {
     p.engine_rpm = 5400.0;
     p.gear = 3;
     p.drive_power_w = 123000.0;
+    p.crank_torque_nm = 310.0;
+    f.chassis.accel_long_g = 0.85;
+    f.chassis.accel_lat_g = -1.1;
     p.clutch_engagement = 0.75;
     p.fuel_mass_kg = 31.0;
     ps::drivetrain::EngineSoundState e;
@@ -61,7 +64,14 @@ rg::FrameSnapshot make_full() {
     p.traction_control_intervening = true;
     p.abs_active = false;
     f.wheels.push_back(make_wheel("FL", 100.0, 29.0, 0.05, 0.1, 4000.0, 1, 0.05));
-    f.wheels.push_back(make_wheel("FR", 90.0, 30.0, -0.02, -0.05, 3500.0, 0, 0.10));
+    f.wheels.push_back(make_wheel("FR", 90.0, 30.0, -0.02, -0.05, 3500.0, 0, 0.20));
+    f.wheels[0].state.grip_factor = 0.62;
+    f.wheels[0].state.brake_torque = 1250.0;
+    f.wheels[0].state.steer_angle = 0.1;
+    f.wheels[1].state.grip_factor = 0.87;
+    f.wheels[1].state.brake_torque = 980.0;
+    f.wheels[1].state.steer_angle = -0.05;
+    f.wheels[1].state.bump_stop = true; // the physics flag; the model derives "full bump" from travel == travel_max
     return f;
 }
 
@@ -86,6 +96,9 @@ TEST_CASE("telemetry model: every General field of a full car is copied", "[tele
     CHECK(m.rpm.present);              CHECK(m.rpm.value == Approx(5400.0));
     CHECK(m.gear.present);             CHECK(m.gear.value == Approx(3.0));
     CHECK(m.crank_power_w.present);    CHECK(m.crank_power_w.value == Approx(123000.0));
+    CHECK(m.crank_torque_nm.present);  CHECK(m.crank_torque_nm.value == Approx(310.0));
+    CHECK(m.accel_long_g.present);     CHECK(m.accel_long_g.value == Approx(0.85));
+    CHECK(m.accel_lat_g.present);      CHECK(m.accel_lat_g.value == Approx(-1.1));
     CHECK(m.boost_bar.present);        CHECK(m.boost_bar.value == Approx(0.9));
     CHECK(m.fuel_flow_g_s.present);    CHECK(m.fuel_flow_g_s.value == Approx(12.5));
     CHECK(m.fuel_kg.present);          CHECK(m.fuel_kg.value == Approx(31.0));
@@ -127,10 +140,67 @@ TEST_CASE("telemetry model: Tyres and Suspension rows per wheel", "[telemetry]")
     CHECK(fl.surface == "dirt");
     CHECK(fl.travel_m.value == Approx(0.05));
     CHECK(fl.travel_share.value == Approx(0.5));
+    CHECK(fl.grip_factor.present);        CHECK(fl.grip_factor.value == Approx(0.62));
+    CHECK(fl.brake_torque_nm.present);    CHECK(fl.brake_torque_nm.value == Approx(1250.0));
+    CHECK(fl.steer_angle_deg.present);    CHECK(fl.steer_angle_deg.value == Approx(0.1 * 57.29577951308232));
+    CHECK_FALSE(fl.full_bump);
     const rg::TelemetryWheel& fr = m.wheels[1];
     CHECK(fr.rim_speed_mps.value == Approx(90.0 * 0.32));
     CHECK(fr.surface == "asphalt");
-    CHECK(fr.travel_share.value == Approx(0.5)); // 0.10 of a 0.20 range
+    CHECK(fr.travel_share.value == Approx(1.0)); // 0.20 of a 0.20 range
+    CHECK(fr.full_bump);                         // travel == travel_max
+    CHECK(fr.grip_factor.value == Approx(0.87)); // per wheel, not wheel 0's
+    CHECK(fr.brake_torque_nm.value == Approx(980.0));
+    CHECK(fr.steer_angle_deg.value == Approx(-0.05 * 57.29577951308232));
+}
+
+TEST_CASE("telemetry model: tyre wear rows are copied per wheel, and absent without a wear model", "[telemetry]") {
+    rg::FrameSnapshot f = make_full();
+    // No tyre rows at all (wear off): every wear field is absent, nothing zero-filled.
+    rg::TelemetryModel off = rg::build_telemetry(f, make_static(), {});
+    REQUIRE(off.wheels.size() == 2);
+    CHECK_FALSE(off.wheels[0].tread_mm.present);
+    CHECK_FALSE(off.wheels[0].surface_c.present);
+    CHECK_FALSE(off.wheels[0].pressure_kpa.present);
+    CHECK_FALSE(off.wheels[0].wear_multiplier.present);
+
+    f.tyre_wear_scale = 20.0;
+    f.tyre_visual_scale = 1.5;
+    f.tyres.resize(2);
+    ps::vehicle::TyreSnapshot& a = f.tyres[0];
+    a.valid = true;
+    a.tread_mm = 6.5;
+    a.wear_rate_real_mm_h = 0.2;
+    a.wear_rate_applied_mm_h = 4.4;
+    a.wear_rate_visual_mm_h = 0.3;
+    a.live_multiplier = 22.0;
+    a.slip_speed_mps = 1.25;
+    a.burst = false;
+    a.surface_c = 88.0;
+    a.bulk_c = 61.0;
+    a.pressure_kpa = 245.0;
+    a.cold_pressure_kpa = 220.0;
+    f.tyres[1].valid = false; // the second wheel has no wear model
+    const rg::TelemetryModel m = rg::build_telemetry(f, make_static(), {});
+    const rg::TelemetryWheel& w = m.wheels[0];
+    CHECK(w.tread_mm.value == Approx(6.5));
+    CHECK(w.wear_rate_real_mm_h.value == Approx(0.2));
+    CHECK(w.wear_rate_applied_mm_h.value == Approx(4.4));
+    CHECK(w.wear_rate_visual_mm_h.value == Approx(0.3));
+    CHECK(w.wear_multiplier.value == Approx(20.0));
+    CHECK(w.live_multiplier.value == Approx(22.0));
+    CHECK(w.visual_scale.value == Approx(1.5));
+    CHECK(w.slip_speed_mps.value == Approx(1.25));
+    REQUIRE(w.burst.present);
+    CHECK(w.burst.value == Approx(0.0));
+    CHECK(w.surface_c.value == Approx(88.0));
+    CHECK(w.bulk_c.value == Approx(61.0));
+    CHECK(w.pressure_kpa.value == Approx(245.0));
+    CHECK(w.cold_pressure_kpa.value == Approx(220.0));
+    CHECK_FALSE(m.wheels[1].tread_mm.present);  // a wheel without a wear model shows no tyre rows
+    CHECK_FALSE(m.wheels[1].burst.present);
+    f.tyres[0].burst = true;
+    CHECK(rg::build_telemetry(f, make_static(), {}).wheels[0].burst.value == Approx(1.0));
 }
 
 TEST_CASE("telemetry model: a field the car does not have is absent", "[telemetry]") {
@@ -141,6 +211,8 @@ TEST_CASE("telemetry model: a field the car does not have is absent", "[telemetr
     CHECK(m.gps_mps.present);
     CHECK_FALSE(m.rpm.present);
     CHECK_FALSE(m.crank_power_w.present);
+    CHECK_FALSE(m.crank_torque_nm.present); // no engine, no crank torque
+    CHECK(m.accel_long_g.present);          // every car has a chassis
     CHECK_FALSE(m.throttle_command.present);
     CHECK_FALSE(m.engine_load.present);
     CHECK_FALSE(m.clutch_engaged.present);
@@ -186,6 +258,7 @@ TEST_CASE("telemetry model: a field the car does not have is absent", "[telemetr
     REQUIRE(wm.wheels.size() == 1);
     CHECK_FALSE(wm.wheels[0].rim_speed_mps.present);
     CHECK_FALSE(wm.wheels[0].travel_share.present);
+    CHECK_FALSE(wm.wheels[0].full_bump); // unknown travel range: never reported as full bump
     CHECK(wm.wheels[0].surface.empty());
     CHECK(wm.wheels[0].load_n.present);
 }

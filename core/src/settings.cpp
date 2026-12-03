@@ -145,6 +145,28 @@ std::vector<SettingDef> build_schema() {
                           "garage). Off = nothing wears and stored damage has no effect; it is kept and acts again when "
                           "this is switched back on. Collision damage is not part of this switch.",
                           true));
+    // Tyre wear (RACE-14, physics_sim tyre wear): the game multiplier makes a set of tyres last a play session rather than
+    // a season. Applies when the next world loads (the physics World is built with it).
+    {
+        SettingDef on = make_bool("difficulty", "tyre_wear", "Tyre wear",
+                                  "Tyres lose tread and heat up, and worn or cold tyres grip less. Off = tyres stay as new. "
+                                  "Takes effect when the next world loads.",
+                                  true);
+        on.applies_live = false;
+        s.push_back(std::move(on));
+        SettingDef mult = make_float("difficulty", "tyre_wear_multiplier", "Tyre wear speed",
+                                     "How much faster than real life tyres wear (1 = real). Takes effect when the next world "
+                                     "loads.",
+                                     20.0, 0.0, 1000.0, 1.0);
+        mult.applies_live = false;
+        s.push_back(std::move(mult));
+        SettingDef vis = make_float("difficulty", "tyre_wear_visual_scale", "Tyre wear visual scale",
+                                    "Scales the displayed wear rate only (smoke, effects); it never changes the wear. Takes "
+                                    "effect when the next world loads.",
+                                    1.0, 0.0, 100.0, 0.1);
+        vis.applies_live = false;
+        s.push_back(std::move(vis));
+    }
     SettingDef store;
     store.section = "map_data";
     store.key = "map_data.store_dir";

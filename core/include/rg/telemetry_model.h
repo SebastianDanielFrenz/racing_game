@@ -57,10 +57,24 @@ struct TelemetryWheel {
     TelemetryValue slip_ratio;
     TelemetryValue slip_angle_deg;
     TelemetryValue load_n;
+    TelemetryValue grip_factor;       // the surface-condition grip multiplier applied to this wheel (1 = dry class level)
+    TelemetryValue brake_torque_nm;   // pad torque actually applied after ABS / ESC / regen blend
+    // Tyre wear (RACE-14): present only for a wheel with a wear model (physics: TyreSnapshot::valid), straight copies.
+    TelemetryValue tread_mm;
+    TelemetryValue wear_rate_real_mm_h, wear_rate_applied_mm_h, wear_rate_visual_mm_h;
+    TelemetryValue wear_multiplier;   // the World's game multiplier (VehicleSnapshot::tyre_wear_scale)
+    TelemetryValue live_multiplier;   // this tyre's live multiplier (TyreSnapshot::live_multiplier)
+    TelemetryValue visual_scale;      // the World's visual scale (VehicleSnapshot::tyre_visual_scale)
+    TelemetryValue slip_speed_mps;
+    TelemetryValue burst;             // 0 / 1
+    TelemetryValue surface_c, bulk_c; // tread skin temperature, carcass temperature
+    TelemetryValue pressure_kpa, cold_pressure_kpa; // hot (gauge) and cold (set) pressure
     std::string surface;              // "" = no surface under the wheel
     // Suspension
     TelemetryValue travel_m;
     TelemetryValue travel_share;      // travel / the wheel's travel range, 0 = full droop, 1 = full bump
+    bool full_bump = false;           // travel == the wheel's travel_max (the suspension is at its end of travel)
+    TelemetryValue steer_angle_deg;   // the wheel's own steer angle actually applied (after Ackermann and steering assist)
 };
 
 // What the builder needs besides the snapshot: constant for a vehicle, built once per vehicle.
@@ -83,6 +97,7 @@ struct TelemetryModel {
     TelemetryValue speedo_mps;   // the car's own speedometer (gearbox-output derived)
     TelemetryValue gps_mps;      // true ground speed, |chassis velocity|
     TelemetryValue airspeed_mps; // wind-relative speed along the car (physics' body airspeed where the car has aero)
+    TelemetryValue accel_long_g, accel_lat_g; // car-frame acceleration in g (physics: VehicleSnapshot::chassis)
 
     // ---- General: inputs, raw (the channels) next to what the car applies
     TelemetryRawInputs raw;
@@ -95,6 +110,7 @@ struct TelemetryModel {
     TelemetryValue rpm;
     TelemetryValue gear;
     TelemetryValue crank_power_w;
+    TelemetryValue crank_torque_nm;
     TelemetryValue boost_bar;
     TelemetryValue fuel_flow_g_s;
     TelemetryValue fuel_kg;

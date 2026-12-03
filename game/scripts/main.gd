@@ -971,6 +971,7 @@ func _load_world(kind: String, keep_spawn_override: bool = false) -> void:
 	_steering.configure_vehicle(vehicle_json)
 	_input_map.configure_vehicle(vehicle_json, bool(sel["assist_auto_shift"]))
 	var surface_table_json: String = ProjectSettings.globalize_path("res://../data/surfaces/surfaces.json")
+	_apply_tyre_wear_settings()
 	if kind == "flat":
 		if not keep_spawn_override:
 			_simulation.clear_spawn_override()
@@ -2707,6 +2708,9 @@ func _apply_setting(key: String) -> void:
 		"graphics.rain_density":
 			if _weather_fx != null:
 				_weather_fx.density = float(value)
+		"difficulty.tyre_wear", "difficulty.tyre_wear_multiplier", "difficulty.tyre_wear_visual_scale":
+			# Read when the next world loads (the physics World is built with it).
+			_apply_tyre_wear_settings()
 		"difficulty.mechanical_damage":
 			# Live: the running car stops wearing (stored damage stops acting) or starts again; also every later load.
 			if _simulation != null and _simulation.has_method("set_damage_enabled"):
@@ -2730,6 +2734,12 @@ func _apply_setting(key: String) -> void:
 			_world_view.set_view_lod(choice)
 			if _navigation != null:
 				_navigation.set_view_lod(choice)
+
+# difficulty.tyre_wear*: handed to the simulation, which builds the next world's physics with them.
+func _apply_tyre_wear_settings() -> void:
+	if _simulation == null or _shell == null or not _simulation.has_method("set_tyre_wear"):
+		return
+	_simulation.set_tyre_wear(bool(_shell.get_setting("difficulty.tyre_wear")), float(_shell.get_setting("difficulty.tyre_wear_multiplier")), float(_shell.get_setting("difficulty.tyre_wear_visual_scale")))
 
 func _apply_audio_settings() -> void:
 	if _vehicle_audio == null:
