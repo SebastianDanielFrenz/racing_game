@@ -42,6 +42,9 @@ rg::FrameSnapshot make_full() {
     p.engine_rpm = 5400.0;
     p.gear = 3;
     p.drive_power_w = 123000.0;
+    p.crank_torque_nm = 310.0;
+    f.chassis.accel_long_g = 0.85;
+    f.chassis.accel_lat_g = -1.1;
     p.clutch_engagement = 0.75;
     p.fuel_mass_kg = 31.0;
     ps::drivetrain::EngineSoundState e;
@@ -61,7 +64,14 @@ rg::FrameSnapshot make_full() {
     p.traction_control_intervening = true;
     p.abs_active = false;
     f.wheels.push_back(make_wheel("FL", 100.0, 29.0, 0.05, 0.1, 4000.0, 1, 0.05));
-    f.wheels.push_back(make_wheel("FR", 90.0, 30.0, -0.02, -0.05, 3500.0, 0, 0.10));
+    f.wheels.push_back(make_wheel("FR", 90.0, 30.0, -0.02, -0.05, 3500.0, 0, 0.20));
+    f.wheels[0].state.grip_factor = 0.62;
+    f.wheels[0].state.brake_torque = 1250.0;
+    f.wheels[0].state.steer_angle = 0.1;
+    f.wheels[1].state.grip_factor = 0.87;
+    f.wheels[1].state.brake_torque = 980.0;
+    f.wheels[1].state.steer_angle = -0.05;
+    f.wheels[1].state.bump_stop = true; // the physics flag; the model derives "full bump" from travel == travel_max
     return f;
 }
 
@@ -86,6 +96,9 @@ TEST_CASE("telemetry model: every General field of a full car is copied", "[tele
     CHECK(m.rpm.present);              CHECK(m.rpm.value == Approx(5400.0));
     CHECK(m.gear.present);             CHECK(m.gear.value == Approx(3.0));
     CHECK(m.crank_power_w.present);    CHECK(m.crank_power_w.value == Approx(123000.0));
+    CHECK(m.crank_torque_nm.present);  CHECK(m.crank_torque_nm.value == Approx(310.0));
+    CHECK(m.accel_long_g.present);     CHECK(m.accel_long_g.value == Approx(0.85));
+    CHECK(m.accel_lat_g.present);      CHECK(m.accel_lat_g.value == Approx(-1.1));
     CHECK(m.boost_bar.present);        CHECK(m.boost_bar.value == Approx(0.9));
     CHECK(m.fuel_flow_g_s.present);    CHECK(m.fuel_flow_g_s.value == Approx(12.5));
     CHECK(m.fuel_kg.present);          CHECK(m.fuel_kg.value == Approx(31.0));
@@ -127,10 +140,18 @@ TEST_CASE("telemetry model: Tyres and Suspension rows per wheel", "[telemetry]")
     CHECK(fl.surface == "dirt");
     CHECK(fl.travel_m.value == Approx(0.05));
     CHECK(fl.travel_share.value == Approx(0.5));
+    CHECK(fl.grip_factor.present);        CHECK(fl.grip_factor.value == Approx(0.62));
+    CHECK(fl.brake_torque_nm.present);    CHECK(fl.brake_torque_nm.value == Approx(1250.0));
+    CHECK(fl.steer_angle_deg.present);    CHECK(fl.steer_angle_deg.value == Approx(0.1 * 57.29577951308232));
+    CHECK_FALSE(fl.full_bump);
     const rg::TelemetryWheel& fr = m.wheels[1];
     CHECK(fr.rim_speed_mps.value == Approx(90.0 * 0.32));
     CHECK(fr.surface == "asphalt");
-    CHECK(fr.travel_share.value == Approx(0.5)); // 0.10 of a 0.20 range
+    CHECK(fr.travel_share.value == Approx(1.0)); // 0.20 of a 0.20 range
+    CHECK(fr.full_bump);                         // travel == travel_max
+    CHECK(fr.grip_factor.value == Approx(0.87)); // per wheel, not wheel 0's
+    CHECK(fr.brake_torque_nm.value == Approx(980.0));
+    CHECK(fr.steer_angle_deg.value == Approx(-0.05 * 57.29577951308232));
 }
 
 TEST_CASE("telemetry model: a field the car does not have is absent", "[telemetry]") {
@@ -141,6 +162,8 @@ TEST_CASE("telemetry model: a field the car does not have is absent", "[telemetr
     CHECK(m.gps_mps.present);
     CHECK_FALSE(m.rpm.present);
     CHECK_FALSE(m.crank_power_w.present);
+    CHECK_FALSE(m.crank_torque_nm.present); // no engine, no crank torque
+    CHECK(m.accel_long_g.present);          // every car has a chassis
     CHECK_FALSE(m.throttle_command.present);
     CHECK_FALSE(m.engine_load.present);
     CHECK_FALSE(m.clutch_engaged.present);
@@ -186,6 +209,7 @@ TEST_CASE("telemetry model: a field the car does not have is absent", "[telemetr
     REQUIRE(wm.wheels.size() == 1);
     CHECK_FALSE(wm.wheels[0].rim_speed_mps.present);
     CHECK_FALSE(wm.wheels[0].travel_share.present);
+    CHECK_FALSE(wm.wheels[0].full_bump); // unknown travel range: never reported as full bump
     CHECK(wm.wheels[0].surface.empty());
     CHECK(wm.wheels[0].load_n.present);
 }

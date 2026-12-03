@@ -57,10 +57,14 @@ struct TelemetryWheel {
     TelemetryValue slip_ratio;
     TelemetryValue slip_angle_deg;
     TelemetryValue load_n;
+    TelemetryValue grip_factor;       // the surface-condition grip multiplier applied to this wheel (1 = dry class level)
+    TelemetryValue brake_torque_nm;   // pad torque actually applied after ABS / ESC / regen blend
     std::string surface;              // "" = no surface under the wheel
     // Suspension
     TelemetryValue travel_m;
     TelemetryValue travel_share;      // travel / the wheel's travel range, 0 = full droop, 1 = full bump
+    bool full_bump = false;           // travel == the wheel's travel_max (the suspension is at its end of travel)
+    TelemetryValue steer_angle_deg;   // the wheel's own steer angle actually applied (after Ackermann and steering assist)
 };
 
 // What the builder needs besides the snapshot: constant for a vehicle, built once per vehicle.
@@ -83,6 +87,7 @@ struct TelemetryModel {
     TelemetryValue speedo_mps;   // the car's own speedometer (gearbox-output derived)
     TelemetryValue gps_mps;      // true ground speed, |chassis velocity|
     TelemetryValue airspeed_mps; // wind-relative speed along the car (physics' body airspeed where the car has aero)
+    TelemetryValue accel_long_g, accel_lat_g; // car-frame acceleration in g (physics: VehicleSnapshot::chassis)
 
     // ---- General: inputs, raw (the channels) next to what the car applies
     TelemetryRawInputs raw;
@@ -95,6 +100,7 @@ struct TelemetryModel {
     TelemetryValue rpm;
     TelemetryValue gear;
     TelemetryValue crank_power_w;
+    TelemetryValue crank_torque_nm;
     TelemetryValue boost_bar;
     TelemetryValue fuel_flow_g_s;
     TelemetryValue fuel_kg;

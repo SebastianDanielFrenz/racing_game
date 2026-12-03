@@ -66,11 +66,6 @@ TelemetryStatic telemetry_static(const ps::vehicle::VehicleDesc& desc, const ps:
 
 const std::vector<std::string>& telemetry_missing_fields() {
     static const std::vector<std::string> fields = {
-        "longitudinal and lateral acceleration (g): the snapshot has velocity only",
-        "crank torque: PowertrainSnapshot has drive_power_w but no torque",
-        "applied brake and applied steering after ABS/ESC/steering assist: only the per-wheel hidden PowertrainDebug has them",
-        "suspension bump-stop contact flag: WheelState has travel, no stop state",
-        "per-wheel surface condition factor: physics publishes wheel 0's only, so the column is hidden",
         "tyre temperature, wear and the live wear multiplier (P2, tyre wear is not in physics yet)",
     };
     return fields;
@@ -86,6 +81,8 @@ TelemetryModel build_telemetry(const FrameSnapshot& snap, const TelemetryStatic&
     // ---- speeds
     m.speedo_mps.set(p.speedo_mps);
     m.gps_mps.set(snap.chassis_motion.linear.length());
+    m.accel_long_g.set(snap.chassis.accel_long_g);
+    m.accel_lat_g.set(snap.chassis.accel_lat_g);
     if (snap.aero.enabled) {
         m.airspeed_mps.set(snap.aero.airspeed_m_s);
     } else {
@@ -101,6 +98,7 @@ TelemetryModel build_telemetry(const FrameSnapshot& snap, const TelemetryStatic&
         m.engine_load.set(e.load);
         m.rpm.set(p.engine_rpm);
         m.crank_power_w.set(p.drive_power_w);
+        m.crank_torque_nm.set(p.crank_torque_nm);
         if (e.compressor_pressure_ratio > 0.0) m.boost_bar.set(e.boost_bar);
         if (e.fuel_flow_g_s > 0.0 || p.fuel_mass_kg > 0.0) m.fuel_flow_g_s.set(e.fuel_flow_g_s);
         m.clutch_engaged.set(p.clutch_engagement);
@@ -145,6 +143,11 @@ TelemetryModel build_telemetry(const FrameSnapshot& snap, const TelemetryStatic&
         t.slip_ratio.set(w.state.slip_ratio);
         t.slip_angle_deg.set(w.state.slip_angle * kRadToDeg);
         t.load_n.set(w.state.load);
+        t.grip_factor.set(w.state.grip_factor);
+        t.brake_torque_nm.set(w.state.brake_torque);
+        t.steer_angle_deg.set(w.state.steer_angle * kRadToDeg);
+        t.full_bump = i < vehicle.wheel_travel_max_m.size() && vehicle.wheel_travel_max_m[i] > 0.0 &&
+                      w.state.suspension_travel >= vehicle.wheel_travel_max_m[i];
         if (w.state.surface != ps::kInvalidSurfaceId && static_cast<std::size_t>(w.state.surface) < vehicle.surface_names.size())
             t.surface = vehicle.surface_names[w.state.surface];
         t.travel_m.set(w.state.suspension_travel);

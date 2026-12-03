@@ -1224,6 +1224,8 @@ godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const 
     put(d, "speedo_mps", m.speedo_mps);
     put(d, "gps_mps", m.gps_mps);
     put(d, "airspeed_mps", m.airspeed_mps);
+    put(d, "accel_long_g", m.accel_long_g);
+    put(d, "accel_lat_g", m.accel_lat_g);
     godot::Dictionary r;
     r["steer"] = m.raw.steer; r["throttle"] = m.raw.throttle; r["brake"] = m.raw.brake;
     r["clutch"] = m.raw.clutch; r["handbrake"] = m.raw.handbrake;
@@ -1234,6 +1236,7 @@ godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const 
     put(d, "rpm", m.rpm);
     put(d, "gear", m.gear);
     put(d, "crank_power_w", m.crank_power_w);
+    put(d, "crank_torque_nm", m.crank_torque_nm);
     put(d, "boost_bar", m.boost_bar);
     put(d, "fuel_flow_g_s", m.fuel_flow_g_s);
     put(d, "fuel_kg", m.fuel_kg);
@@ -1262,6 +1265,10 @@ godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const 
         put(e, "slip_ratio", w.slip_ratio);
         put(e, "slip_angle_deg", w.slip_angle_deg);
         put(e, "load_n", w.load_n);
+        put(e, "grip_factor", w.grip_factor);
+        put(e, "brake_torque_nm", w.brake_torque_nm);
+        put(e, "steer_angle_deg", w.steer_angle_deg);
+        e["full_bump"] = w.full_bump;
         if (!w.surface.empty()) e["surface"] = String(w.surface.c_str());
         put(e, "travel_m", w.travel_m);
         put(e, "travel_share", w.travel_share);

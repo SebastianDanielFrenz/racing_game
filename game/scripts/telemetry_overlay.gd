@@ -157,6 +157,8 @@ func _show_general(d: Dictionary) -> void:
 	if d.has("speedo_mps"): left.append(_row("speedo", "Speedo", _kmh(d["speedo_mps"])))
 	if d.has("gps_mps"): left.append(_row("gps", "GPS", _kmh(d["gps_mps"])))
 	if d.has("airspeed_mps"): left.append(_row("air", "Air", _kmh(d["airspeed_mps"])))
+	if d.has("accel_long_g"): left.append(_row("g_long", "Long. accel", "%+.2f g" % d["accel_long_g"]))
+	if d.has("accel_lat_g"): left.append(_row("g_lat", "Lat. accel", "%+.2f g" % d["accel_lat_g"]))
 	var raw: Dictionary = d["raw"]
 	left.append(_sec("Inputs"))
 	left.append(_row("in_throttle", "Throttle pedal", _pct(raw["throttle"]), raw["throttle"], &"pedal_throttle"))
@@ -179,6 +181,7 @@ func _show_general(d: Dictionary) -> void:
 	if d.has("rpm"): right.append(_row("rpm", "Engine", "%.0f rpm" % d["rpm"]))
 	if d.has("gear"): right.append(_row("gear", "Gear", _gear_text(int(d["gear"]))))
 	if d.has("crank_power_w"): right.append(_row("power", "Crank power", "%.0f kW" % (float(d["crank_power_w"]) / 1000.0)))
+	if d.has("crank_torque_nm"): right.append(_row("crank_torque", "Crank torque", "%.0f Nm" % d["crank_torque_nm"]))
 	if d.has("boost_bar"): right.append(_row("boost", "Boost", "%.2f bar" % d["boost_bar"]))
 	if d.has("fuel_flow_g_s"): right.append(_row("fuel_flow", "Fuel flow", "%.1f g/s" % d["fuel_flow_g_s"]))
 	if d.has("fuel_kg"): right.append(_row("fuel_kg", "Fuel", "%.1f kg" % d["fuel_kg"]))
@@ -209,10 +212,14 @@ func _show_wheels(d: Dictionary, tyres: bool) -> void:
 		_wheel_row(rows, wheels, "slip_ratio", "Slip ratio", func(v): return "%.1f %%" % (float(v) * 100.0))
 		_wheel_row(rows, wheels, "slip_angle_deg", "Slip angle", func(v): return "%.1f deg" % v)
 		_wheel_row(rows, wheels, "load_n", "Load", func(v): return "%.0f N" % v)
+		_wheel_row(rows, wheels, "grip_factor", "Grip factor", func(v): return "%.2f" % v)
+		_wheel_row(rows, wheels, "brake_torque_nm", "Brake torque", func(v): return "%.0f Nm" % v)
 		_wheel_row(rows, wheels, "surface", "Surface", func(v): return str(v))
 	else:
 		_wheel_row(rows, wheels, "travel_m", "Travel", func(v): return "%.0f mm" % (float(v) * 1000.0))
 		_wheel_row(rows, wheels, "travel_share", "Range used", func(v): return _pct(v), true)
+		_wheel_row(rows, wheels, "full_bump", "Full bump", func(v): return "yes" if bool(v) else "-")
+		_wheel_row(rows, wheels, "steer_angle_deg", "Steer angle", func(v): return "%+.1f deg" % v)
 		_wheel_row(rows, wheels, "load_n", "Load", func(v): return "%.0f N" % v)
 	_apply_grid(rows, wheels.size() + 1)
 

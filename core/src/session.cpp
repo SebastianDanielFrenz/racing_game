@@ -1527,6 +1527,11 @@ FrameSnapshot Session::capture_frame_snapshot() const {
     snap.chassis_pose = world_->get_pose(chassis_body_);
     snap.chassis_motion = world_->get_motion(chassis_body_);
     snap.powertrain = world_->powertrain_state(vehicle_id_);
+    {   // The chassis g comes from the tick the world just published (the stepping thread is the snapshot buffer's only reader).
+        const ps::WorldSnapshot& published = world_->snapshots().read();
+        if (static_cast<std::size_t>(vehicle_id_.index) < published.vehicles.size())
+            snap.chassis = published.vehicles[static_cast<std::size_t>(vehicle_id_.index)].chassis;
+    }
     snap.traffic.config=traffic_config_;snap.traffic.target=traffic_population_target_;snap.traffic.queued=static_cast<int>(traffic_ready_.trips.size());snap.traffic.loading=traffic_loading_;snap.traffic.message=traffic_message_;
     for(const auto& actor:traffic_actors_)snap.traffic.actors.push_back({actor.id,actor.trip.truck,world_->get_pose(actor.body),actor.speed,actor.trip.destination});
     snap.truck=truck_state_;

@@ -59,6 +59,7 @@
 #include "ps/drivetrain/powertrain_state.h"
 #include "ps/io/surface_table.h"
 #include "ps/vehicle/vehicle_desc.h"
+#include "ps/vehicle/chassis_telemetry.h"
 #include "ps/vehicle/wheel_state.h"
 #include "ps/world/ids.h"
 #include "ps/world/world.h"
@@ -312,6 +313,8 @@ struct FrameSnapshot {
     ps::Motion chassis_motion{};
     std::vector<WheelSnapshot> wheels;
     ps::drivetrain::PowertrainSnapshot powertrain{};
+    // Car-frame acceleration in g (physics_sim VehicleSnapshot::chassis, unhashed telemetry).
+    ps::vehicle::ChassisTelemetry chassis{};
     AeroSnapshot aero;
     WeatherSnapshot weather;
     TruckSnapshot truck;
