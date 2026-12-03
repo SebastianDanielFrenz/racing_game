@@ -58,7 +58,6 @@ struct TelemetryWheel {
     TelemetryValue slip_angle_deg;
     TelemetryValue load_n;
     std::string surface;              // "" = no surface under the wheel
-    TelemetryValue condition_factor;  // only where physics publishes it (wheel 0, see telemetry_missing_fields)
     // Suspension
     TelemetryValue travel_m;
     TelemetryValue travel_share;      // travel / the wheel's travel range, 0 = full droop, 1 = full bump

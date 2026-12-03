@@ -48,8 +48,8 @@ var _cells: Dictionary = {}  # key -> {"label": Label, "bar": Bar or null}
 var _accum := REFRESH_S
 
 func _ready() -> void:
-	layer = 14
-	_panel = UiPanel.new(&"surface_panel", &"accent")
+	layer = 25 # above the HUD, minimap and dials
+	_panel = UiPanel.new(&"surface_panel_solid", &"accent")
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -210,7 +210,6 @@ func _show_wheels(d: Dictionary, tyres: bool) -> void:
 		_wheel_row(rows, wheels, "slip_angle_deg", "Slip angle", func(v): return "%.1f deg" % v)
 		_wheel_row(rows, wheels, "load_n", "Load", func(v): return "%.0f N" % v)
 		_wheel_row(rows, wheels, "surface", "Surface", func(v): return str(v))
-		_wheel_row(rows, wheels, "condition_factor", "Condition", func(v): return "%.2f" % v)
 	else:
 		_wheel_row(rows, wheels, "travel_m", "Travel", func(v): return "%.0f mm" % (float(v) * 1000.0))
 		_wheel_row(rows, wheels, "travel_share", "Range used", func(v): return _pct(v), true)

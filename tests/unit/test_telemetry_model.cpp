@@ -60,8 +60,6 @@ rg::FrameSnapshot make_full() {
     p.assist_active_bits = (1u << 3) | (1u << 8);
     p.traction_control_intervening = true;
     p.abs_active = false;
-    f.weather.installed = true;
-    f.weather.wheel_condition_factor = 0.7;
     f.wheels.push_back(make_wheel("FL", 100.0, 29.0, 0.05, 0.1, 4000.0, 1, 0.05));
     f.wheels.push_back(make_wheel("FR", 90.0, 30.0, -0.02, -0.05, 3500.0, 0, 0.10));
     return f;
@@ -127,14 +125,11 @@ TEST_CASE("telemetry model: Tyres and Suspension rows per wheel", "[telemetry]")
     CHECK(fl.slip_angle_deg.value == Approx(0.1 * 57.29577951308232));
     CHECK(fl.load_n.value == Approx(4000.0));
     CHECK(fl.surface == "dirt");
-    CHECK(fl.condition_factor.present);
-    CHECK(fl.condition_factor.value == Approx(0.7));
     CHECK(fl.travel_m.value == Approx(0.05));
     CHECK(fl.travel_share.value == Approx(0.5));
     const rg::TelemetryWheel& fr = m.wheels[1];
     CHECK(fr.rim_speed_mps.value == Approx(90.0 * 0.32));
     CHECK(fr.surface == "asphalt");
-    CHECK_FALSE(fr.condition_factor.present); // physics publishes the condition under wheel 0 only
     CHECK(fr.travel_share.value == Approx(0.5)); // 0.10 of a 0.20 range
 }
 
@@ -191,7 +186,6 @@ TEST_CASE("telemetry model: a field the car does not have is absent", "[telemetr
     REQUIRE(wm.wheels.size() == 1);
     CHECK_FALSE(wm.wheels[0].rim_speed_mps.present);
     CHECK_FALSE(wm.wheels[0].travel_share.present);
-    CHECK_FALSE(wm.wheels[0].condition_factor.present);
     CHECK(wm.wheels[0].surface.empty());
     CHECK(wm.wheels[0].load_n.present);
 }

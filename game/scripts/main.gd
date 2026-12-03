@@ -810,6 +810,14 @@ func _build_scene(user_args: PackedStringArray) -> void:
 		controls_shots.main = self
 		controls_shots.out_dir = user_args[controls_shots_index + 1]
 		add_child(controls_shots)
+	var telemetry_shots_index := user_args.find("--telemetry-shots")
+	if telemetry_shots_index >= 0 and telemetry_shots_index + 1 < user_args.size():
+		var telemetry_shots := Node.new()
+		telemetry_shots.name = "TelemetryShots"
+		telemetry_shots.set_script(load("res://scripts/telemetry_shots.gd"))
+		telemetry_shots.main = self
+		telemetry_shots.out_dir = user_args[telemetry_shots_index + 1]
+		add_child(telemetry_shots)
 	var palette_shots_index := user_args.find("--ui-palette-shots")
 	if palette_shots_index >= 0 and palette_shots_index + 1 < user_args.size():
 		var palette_shots := Node.new()
@@ -2070,6 +2078,9 @@ func _free_thumbs() -> void:
 	remove_child(_thumbs)
 	_thumbs.queue_free()
 	_thumbs = null
+
+func get_telemetry() -> CanvasLayer:
+	return _telemetry
 
 func get_thumbnails() -> Node:
 	return _thumbs

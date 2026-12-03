@@ -70,7 +70,7 @@ const std::vector<std::string>& telemetry_missing_fields() {
         "crank torque: PowertrainSnapshot has drive_power_w but no torque",
         "applied brake and applied steering after ABS/ESC/steering assist: only the per-wheel hidden PowertrainDebug has them",
         "suspension bump-stop contact flag: WheelState has travel, no stop state",
-        "per-wheel surface condition factor: only wheel 0's is published (WeatherSnapshot)",
+        "per-wheel surface condition factor: physics publishes wheel 0's only, so the column is hidden",
         "tyre temperature, wear and the live wear multiplier (P2, tyre wear is not in physics yet)",
     };
     return fields;
@@ -147,7 +147,6 @@ TelemetryModel build_telemetry(const FrameSnapshot& snap, const TelemetryStatic&
         t.load_n.set(w.state.load);
         if (w.state.surface != ps::kInvalidSurfaceId && static_cast<std::size_t>(w.state.surface) < vehicle.surface_names.size())
             t.surface = vehicle.surface_names[w.state.surface];
-        if (i == 0 && snap.weather.installed) t.condition_factor.set(snap.weather.wheel_condition_factor);
         t.travel_m.set(w.state.suspension_travel);
         if (i < vehicle.wheel_travel_max_m.size() && vehicle.wheel_travel_max_m[i] > 0.0)
             t.travel_share.set(w.state.suspension_travel / vehicle.wheel_travel_max_m[i]);

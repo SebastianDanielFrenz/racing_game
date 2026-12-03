@@ -1263,7 +1263,6 @@ godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const 
         put(e, "slip_angle_deg", w.slip_angle_deg);
         put(e, "load_n", w.load_n);
         if (!w.surface.empty()) e["surface"] = String(w.surface.c_str());
-        put(e, "condition_factor", w.condition_factor);
         put(e, "travel_m", w.travel_m);
         put(e, "travel_share", w.travel_share);
         wheels.push_back(e);
