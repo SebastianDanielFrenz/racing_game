@@ -146,6 +146,22 @@ TelemetryModel build_telemetry(const FrameSnapshot& snap, const TelemetryStatic&
         t.grip_factor.set(w.state.grip_factor);
         t.brake_torque_nm.set(w.state.brake_torque);
         t.steer_angle_deg.set(w.state.steer_angle * kRadToDeg);
+        if (i < snap.tyres.size() && snap.tyres[i].valid) {
+            const ps::vehicle::TyreSnapshot& ty = snap.tyres[i];
+            t.tread_mm.set(ty.tread_mm);
+            t.wear_rate_real_mm_h.set(ty.wear_rate_real_mm_h);
+            t.wear_rate_applied_mm_h.set(ty.wear_rate_applied_mm_h);
+            t.wear_rate_visual_mm_h.set(ty.wear_rate_visual_mm_h);
+            t.wear_multiplier.set(snap.tyre_wear_scale);
+            t.live_multiplier.set(ty.live_multiplier);
+            t.visual_scale.set(snap.tyre_visual_scale);
+            t.slip_speed_mps.set(ty.slip_speed_mps);
+            t.burst.set(ty.burst ? 1.0 : 0.0);
+            t.surface_c.set(ty.surface_c);
+            t.bulk_c.set(ty.bulk_c);
+            t.pressure_kpa.set(ty.pressure_kpa);
+            t.cold_pressure_kpa.set(ty.cold_pressure_kpa);
+        }
         t.full_bump = i < vehicle.wheel_travel_max_m.size() && vehicle.wheel_travel_max_m[i] > 0.0 &&
                       w.state.suspension_travel >= vehicle.wheel_travel_max_m[i];
         if (w.state.surface != ps::kInvalidSurfaceId && static_cast<std::size_t>(w.state.surface) < vehicle.surface_names.size())

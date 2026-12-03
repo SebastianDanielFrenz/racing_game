@@ -55,6 +55,9 @@ void configure_vehicle_chassis(rg::SessionConfig& config, const VehicleOverrides
     // vehicle the file was materialised from; the filename special case below stays for
     // callers that do not (the old --vehicle-less direct-start path).
     if (!overrides.engine_map_cache_dir.empty()) config.engine_map_cache_dir = overrides.engine_map_cache_dir;
+    config.tyre_wear = overrides.tyre_wear;
+    config.tyre_wear_multiplier = overrides.tyre_wear_multiplier;
+    config.tyre_wear_visual_scale = overrides.tyre_wear_visual_scale;
     if (!overrides.turbo_map_extension_path.empty()) {
         std::string err;
         if (auto ext = rg::load_turbo_map_extension_config(overrides.turbo_map_extension_path, &err))
@@ -1269,6 +1272,19 @@ godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const 
         put(e, "brake_torque_nm", w.brake_torque_nm);
         put(e, "steer_angle_deg", w.steer_angle_deg);
         e["full_bump"] = w.full_bump;
+        put(e, "tread_mm", w.tread_mm);
+        put(e, "wear_rate_real_mm_h", w.wear_rate_real_mm_h);
+        put(e, "wear_rate_applied_mm_h", w.wear_rate_applied_mm_h);
+        put(e, "wear_rate_visual_mm_h", w.wear_rate_visual_mm_h);
+        put(e, "wear_multiplier", w.wear_multiplier);
+        put(e, "live_multiplier", w.live_multiplier);
+        put(e, "visual_scale", w.visual_scale);
+        put(e, "slip_speed_mps", w.slip_speed_mps);
+        put(e, "burst", w.burst);
+        put(e, "surface_c", w.surface_c);
+        put(e, "bulk_c", w.bulk_c);
+        put(e, "pressure_kpa", w.pressure_kpa);
+        put(e, "cold_pressure_kpa", w.cold_pressure_kpa);
         if (!w.surface.empty()) e["surface"] = String(w.surface.c_str());
         put(e, "travel_m", w.travel_m);
         put(e, "travel_share", w.travel_share);
@@ -1713,6 +1729,7 @@ void RgSimulation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("repair_damage", "state_path"), &RgSimulation::repair_damage);
     godot::ClassDB::bind_method(D_METHOD("set_damage_enabled", "enabled"), &RgSimulation::set_damage_enabled);
     godot::ClassDB::bind_method(D_METHOD("is_damage_enabled"), &RgSimulation::is_damage_enabled);
+    godot::ClassDB::bind_method(D_METHOD("set_tyre_wear", "enabled", "multiplier", "visual_scale"), &RgSimulation::set_tyre_wear);
     godot::ClassDB::bind_method(D_METHOD("get_vehicle_thermal", "vehicle_name"), &RgSimulation::get_vehicle_thermal);
     godot::ClassDB::bind_method(D_METHOD("get_telemetry", "vehicle_name"), &RgSimulation::get_telemetry);
     godot::ClassDB::bind_method(D_METHOD("get_telemetry_tab_names"), &RgSimulation::get_telemetry_tab_names);

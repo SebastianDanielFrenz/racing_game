@@ -133,6 +133,25 @@ TEST_CASE("Session nitrous_arm channel is pre-seeded and reaches the World", "[s
     CHECK(session.get_control("nitrous_arm") == 0.0);
 }
 
+TEST_CASE("Session builds the World with the tyre wear settings", "[session][tyre_wear]") {
+    {   // The library default is off: no wear state at all.
+        rg::Session off(make_test_config());
+        CHECK_FALSE(off.world().tyre_wear_enabled());
+        CHECK_FALSE(off.world().tyre_state(off.vehicle_id(), 0).valid);
+    }
+    rg::SessionConfig config = make_test_config();
+    config.tyre_wear = true;
+    config.tyre_wear_multiplier = 20.0;
+    config.tyre_wear_visual_scale = 1.5;
+    rg::Session on(config);
+    CHECK(on.world().tyre_wear_enabled());
+    CHECK(on.world().tyre_wear_scale() == 20.0);
+    CHECK(on.world().tyre_visual_scale() == 1.5);
+    for (int i = 0; i < 20; ++i) on.step();
+    CHECK(on.world().tyre_state(on.vehicle_id(), 0).valid);
+    CHECK(on.world().tyre_state(on.vehicle_id(), 0).tread_mm > 0.0);
+}
+
 TEST_CASE("Session snapshot captures wheel and powertrain state", "[session]") {
     rg::Session session(make_test_config());
     for (int i = 0; i < 10; ++i) session.step();

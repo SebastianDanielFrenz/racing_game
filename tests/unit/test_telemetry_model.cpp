@@ -154,6 +154,55 @@ TEST_CASE("telemetry model: Tyres and Suspension rows per wheel", "[telemetry]")
     CHECK(fr.steer_angle_deg.value == Approx(-0.05 * 57.29577951308232));
 }
 
+TEST_CASE("telemetry model: tyre wear rows are copied per wheel, and absent without a wear model", "[telemetry]") {
+    rg::FrameSnapshot f = make_full();
+    // No tyre rows at all (wear off): every wear field is absent, nothing zero-filled.
+    rg::TelemetryModel off = rg::build_telemetry(f, make_static(), {});
+    REQUIRE(off.wheels.size() == 2);
+    CHECK_FALSE(off.wheels[0].tread_mm.present);
+    CHECK_FALSE(off.wheels[0].surface_c.present);
+    CHECK_FALSE(off.wheels[0].pressure_kpa.present);
+    CHECK_FALSE(off.wheels[0].wear_multiplier.present);
+
+    f.tyre_wear_scale = 20.0;
+    f.tyre_visual_scale = 1.5;
+    f.tyres.resize(2);
+    ps::vehicle::TyreSnapshot& a = f.tyres[0];
+    a.valid = true;
+    a.tread_mm = 6.5;
+    a.wear_rate_real_mm_h = 0.2;
+    a.wear_rate_applied_mm_h = 4.4;
+    a.wear_rate_visual_mm_h = 0.3;
+    a.live_multiplier = 22.0;
+    a.slip_speed_mps = 1.25;
+    a.burst = false;
+    a.surface_c = 88.0;
+    a.bulk_c = 61.0;
+    a.pressure_kpa = 245.0;
+    a.cold_pressure_kpa = 220.0;
+    f.tyres[1].valid = false; // the second wheel has no wear model
+    const rg::TelemetryModel m = rg::build_telemetry(f, make_static(), {});
+    const rg::TelemetryWheel& w = m.wheels[0];
+    CHECK(w.tread_mm.value == Approx(6.5));
+    CHECK(w.wear_rate_real_mm_h.value == Approx(0.2));
+    CHECK(w.wear_rate_applied_mm_h.value == Approx(4.4));
+    CHECK(w.wear_rate_visual_mm_h.value == Approx(0.3));
+    CHECK(w.wear_multiplier.value == Approx(20.0));
+    CHECK(w.live_multiplier.value == Approx(22.0));
+    CHECK(w.visual_scale.value == Approx(1.5));
+    CHECK(w.slip_speed_mps.value == Approx(1.25));
+    REQUIRE(w.burst.present);
+    CHECK(w.burst.value == Approx(0.0));
+    CHECK(w.surface_c.value == Approx(88.0));
+    CHECK(w.bulk_c.value == Approx(61.0));
+    CHECK(w.pressure_kpa.value == Approx(245.0));
+    CHECK(w.cold_pressure_kpa.value == Approx(220.0));
+    CHECK_FALSE(m.wheels[1].tread_mm.present);  // a wheel without a wear model shows no tyre rows
+    CHECK_FALSE(m.wheels[1].burst.present);
+    f.tyres[0].burst = true;
+    CHECK(rg::build_telemetry(f, make_static(), {}).wheels[0].burst.value == Approx(1.0));
+}
+
 TEST_CASE("telemetry model: a field the car does not have is absent", "[telemetry]") {
     // A bare snapshot: no engine, no thermal model, no assists, no drive modes, no weather, no wheels.
     const rg::FrameSnapshot bare;

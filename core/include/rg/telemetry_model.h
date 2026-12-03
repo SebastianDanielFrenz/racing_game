@@ -59,6 +59,16 @@ struct TelemetryWheel {
     TelemetryValue load_n;
     TelemetryValue grip_factor;       // the surface-condition grip multiplier applied to this wheel (1 = dry class level)
     TelemetryValue brake_torque_nm;   // pad torque actually applied after ABS / ESC / regen blend
+    // Tyre wear (RACE-14): present only for a wheel with a wear model (physics: TyreSnapshot::valid), straight copies.
+    TelemetryValue tread_mm;
+    TelemetryValue wear_rate_real_mm_h, wear_rate_applied_mm_h, wear_rate_visual_mm_h;
+    TelemetryValue wear_multiplier;   // the World's game multiplier (VehicleSnapshot::tyre_wear_scale)
+    TelemetryValue live_multiplier;   // this tyre's live multiplier (TyreSnapshot::live_multiplier)
+    TelemetryValue visual_scale;      // the World's visual scale (VehicleSnapshot::tyre_visual_scale)
+    TelemetryValue slip_speed_mps;
+    TelemetryValue burst;             // 0 / 1
+    TelemetryValue surface_c, bulk_c; // tread skin temperature, carcass temperature
+    TelemetryValue pressure_kpa, cold_pressure_kpa; // hot (gauge) and cold (set) pressure
     std::string surface;              // "" = no surface under the wheel
     // Suspension
     TelemetryValue travel_m;

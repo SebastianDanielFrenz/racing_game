@@ -60,6 +60,7 @@
 #include "ps/io/surface_table.h"
 #include "ps/vehicle/vehicle_desc.h"
 #include "ps/vehicle/chassis_telemetry.h"
+#include "ps/vehicle/tyre_wear.h"
 #include "ps/vehicle/wheel_state.h"
 #include "ps/world/ids.h"
 #include "ps/world/world.h"
@@ -134,6 +135,11 @@ struct SessionConfig {
     ps::Vec3 gravity{0.0, 0.0, -9.81};
     EnvironmentConfig environment;
     unsigned job_workers = 0; // 0 = ps::World's own auto (WorldConfig::job_workers)
+    // Tyre wear (physics_sim WorldConfig::tyre_wear). Off by default here (tests, tools); the game turns it on from the
+    // difficulty.tyre_wear* settings through RgSimulation's vehicle overrides.
+    bool tyre_wear = false;
+    double tyre_wear_multiplier = 20.0; // the game multiplier m, [0, 1000]
+    double tyre_wear_visual_scale = 1.0; // display only (TyreSnapshot::wear_rate_visual_mm_h)
     // Reference/measurement switch (S1): install road decks the pre-S1 way - the mesh shape built on the sim thread inside
     // create_body(desc), one deck per tick attempt, only decks in range. false = DeckInstaller (shapes built on own
     // threads, prefetched, strict key-order install).
@@ -315,6 +321,10 @@ struct FrameSnapshot {
     ps::drivetrain::PowertrainSnapshot powertrain{};
     // Car-frame acceleration in g (physics_sim VehicleSnapshot::chassis, unhashed telemetry).
     ps::vehicle::ChassisTelemetry chassis{};
+    // Tyre wear (parallel to `wheels`; empty with wear off, valid == false for a wheel without a wear model) and the
+    // World's scales (1, 1, 1 with wear off).
+    std::vector<ps::vehicle::TyreSnapshot> tyres;
+    double tyre_wear_scale = 1.0, tyre_aging_scale = 1.0, tyre_visual_scale = 1.0;
     AeroSnapshot aero;
     WeatherSnapshot weather;
     TruckSnapshot truck;

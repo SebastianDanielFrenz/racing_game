@@ -276,6 +276,12 @@ bool RgSimulation::repair_damage(const godot::String& state_path) {
     return true;
 }
 
+void RgSimulation::set_tyre_wear(bool enabled, double multiplier, double visual_scale) {
+    vehicle_overrides_.tyre_wear = enabled;
+    vehicle_overrides_.tyre_wear_multiplier = multiplier;
+    vehicle_overrides_.tyre_wear_visual_scale = visual_scale;
+}
+
 void RgSimulation::set_damage_enabled(bool enabled) {
     vehicle_overrides_.damage_enabled = enabled;
     if (session_) session_->set_damage_enabled(enabled);
