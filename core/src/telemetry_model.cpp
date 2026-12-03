@@ -4,6 +4,7 @@
 #include "rg/assist_info.h"
 
 #include <cmath>
+#include <cstdio>
 
 namespace rg {
 
@@ -36,6 +37,21 @@ bool intervening(const ps::drivetrain::PowertrainSnapshot& p, int bit) {
 }
 
 } // namespace
+
+std::string telemetry_format_number(double value, int decimals, bool plus) {
+    if (!std::isfinite(value)) return "-";
+    decimals = decimals < 0 ? 0 : (decimals > 6 ? 6 : decimals);
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%.*f", decimals, value);
+    std::string text = buf;
+    const bool zero = text.find_first_of("123456789") == std::string::npos;
+    if (zero) {
+        if (!text.empty() && text[0] == '-') text.erase(0, 1);
+    } else if (plus && value > 0.0) {
+        text.insert(0, "+");
+    }
+    return text;
+}
 
 const char* telemetry_tab_name(int tab) {
     switch (tab) {
