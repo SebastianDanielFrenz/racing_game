@@ -35,6 +35,10 @@ struct TelemetryValue {
 enum class TelemetryTab : int { General = 0, Tyres = 1, Suspension = 2 };
 inline constexpr int kTelemetryTabCount = 3;
 
+// A number for display: `decimals` places (clamped to 0..6), never "-0" / "-0.0" (a value that rounds to zero prints as
+// zero without a sign, also with `plus`), "+" for positive values when `plus`, "-" for a non-finite value.
+[[nodiscard]] std::string telemetry_format_number(double value, int decimals, bool plus = false);
+
 [[nodiscard]] const char* telemetry_tab_name(int tab);
 // The tab `delta` steps from `tab`, wrapping both ways. An out-of-range `tab` counts as the first.
 [[nodiscard]] int telemetry_step_tab(int tab, int delta);

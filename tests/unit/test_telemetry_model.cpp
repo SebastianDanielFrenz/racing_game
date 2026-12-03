@@ -263,6 +263,28 @@ TEST_CASE("telemetry model: a field the car does not have is absent", "[telemetr
     CHECK(wm.wheels[0].load_n.present);
 }
 
+TEST_CASE("telemetry model: numbers never print as -0", "[telemetry]") {
+    using rg::telemetry_format_number;
+    CHECK(telemetry_format_number(-0.0, 0) == "0");
+    CHECK(telemetry_format_number(-0.4, 0) == "0");        // rounds to zero: no sign
+    CHECK(telemetry_format_number(-0.04, 1) == "0.0");
+    CHECK(telemetry_format_number(-0.0004, 3) == "0.000");
+    CHECK(telemetry_format_number(-0.06, 1) == "-0.1");    // a real negative keeps its sign
+    CHECK(telemetry_format_number(-12.6, 0) == "-13");
+    CHECK(telemetry_format_number(3.14159, 2) == "3.14");
+    CHECK(telemetry_format_number(0.3, 1, true) == "+0.3");
+    CHECK(telemetry_format_number(-0.3, 1, true) == "-0.3");
+    CHECK(telemetry_format_number(-0.001, 1, true) == "0.0"); // zero carries no sign, also with plus
+    CHECK(telemetry_format_number(0.0, 2, true) == "0.00");
+    CHECK(telemetry_format_number(1.0, 99) == "1.000000");    // decimals clamp to 0..6
+    CHECK(telemetry_format_number(1.6, -3) == "2");
+    CHECK(telemetry_format_number(std::nan(""), 1) == "-");
+    // The same value in every wheel unit the overlay prints (wheel speed km/h, slip ratio %, slip angle deg).
+    CHECK(telemetry_format_number(-0.2 * 3.6, 0) == "-1");
+    CHECK(telemetry_format_number(-0.1 * 3.6, 0) == "0");
+    CHECK(telemetry_format_number(-0.0004 * 100.0, 1) == "0.0");
+}
+
 TEST_CASE("telemetry model: tab stepping wraps and bad values fall back", "[telemetry]") {
     CHECK(rg::telemetry_step_tab(0, 1) == 1);
     CHECK(rg::telemetry_step_tab(2, 1) == 0);

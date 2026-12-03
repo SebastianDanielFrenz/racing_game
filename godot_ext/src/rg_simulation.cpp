@@ -1294,6 +1294,10 @@ godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const 
     return d;
 }
 
+godot::String RgSimulation::format_number(double value, std::int64_t decimals, bool plus) const {
+    return String(rg::telemetry_format_number(value, static_cast<int>(decimals), plus).c_str());
+}
+
 godot::PackedStringArray RgSimulation::get_telemetry_tab_names() const {
     godot::PackedStringArray out;
     for (int i = 0; i < rg::kTelemetryTabCount; ++i) out.push_back(String(rg::telemetry_tab_name(i)));
@@ -1732,6 +1736,7 @@ void RgSimulation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("set_tyre_wear", "enabled", "multiplier", "visual_scale"), &RgSimulation::set_tyre_wear);
     godot::ClassDB::bind_method(D_METHOD("get_vehicle_thermal", "vehicle_name"), &RgSimulation::get_vehicle_thermal);
     godot::ClassDB::bind_method(D_METHOD("get_telemetry", "vehicle_name"), &RgSimulation::get_telemetry);
+    godot::ClassDB::bind_method(D_METHOD("format_number", "value", "decimals", "plus"), &RgSimulation::format_number);
     godot::ClassDB::bind_method(D_METHOD("get_telemetry_tab_names"), &RgSimulation::get_telemetry_tab_names);
     godot::ClassDB::bind_method(D_METHOD("step_telemetry_tab", "tab", "delta"), &RgSimulation::step_telemetry_tab);
     godot::ClassDB::bind_method(D_METHOD("get_vehicle_ground_speed_mps", "vehicle_name"), &RgSimulation::get_vehicle_ground_speed_mps);

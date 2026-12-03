@@ -431,6 +431,8 @@ public:
     // missing}: a field the car does not have is a MISSING KEY, never a zero. {} without a Session or for another vehicle.
     [[nodiscard]] godot::Dictionary get_telemetry(const godot::String& vehicle_name) const;
     [[nodiscard]] godot::PackedStringArray get_telemetry_tab_names() const;
+    // rg::telemetry_format_number: the overlay's number formatting (no "-0").
+    [[nodiscard]] godot::String format_number(double value, std::int64_t decimals, bool plus) const;
     [[nodiscard]] std::int64_t step_telemetry_tab(std::int64_t tab, std::int64_t delta) const; // wraps, a bad tab = the first
     // --- Towing (rg/trailer.h, data/trailers/trailers.json). The logic is rg_core's; this is the thin binding.
     // set_trailer_config: absolute path of trailers.json ("" = no trailer rig) plus the file the player's trailer is kept in

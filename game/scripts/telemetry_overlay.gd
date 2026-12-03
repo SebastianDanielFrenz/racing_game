@@ -43,6 +43,7 @@ var tab := 0
 var _panel: PanelContainer
 var _tabs: UiTabStrip
 var _body: Control
+var _scroll: ScrollContainer # the body scrolls when a tab is taller than the screen allows (mouse wheel over the panel)
 var _signature := ""
 var _cells: Dictionary = {}  # key -> {"label": Label, "bar": Bar or null}
 var _accum := REFRESH_S
@@ -70,9 +71,14 @@ func _ready() -> void:
 		button.focus_mode = Control.FOCUS_NONE
 		button.add_theme_font_size_override(&"font_size", int(UiTheme.token(&"type.small")))
 	_tabs.select(StringName("tab%d" % tab))
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	column.add_child(_scroll)
 	_body = VBoxContainer.new()
 	_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_child(_body)
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_body)
 	_apply_active()
 
 func _set_enabled(value: bool) -> void:
@@ -128,25 +134,39 @@ func refresh() -> void:
 			_show_wheels(d, true)
 		_:
 			_show_wheels(d, false)
+	_fit_height()
+
+# The panel never grows past the screen: the body's height is capped to what is left under the panel's top edge and tab
+# strip, and the body scrolls inside it (so a tab with more rows later - three-zone temperatures - cannot clip).
+func _fit_height() -> void:
+	var avail := get_viewport().get_visible_rect().size.y - _panel.offset_top - _tabs.size.y - UiTheme.token(&"space.xl") * 3.0
+	var wanted := _body.get_combined_minimum_size().y
+	_scroll.custom_minimum_size.y = maxf(minf(wanted, avail), 0.0)
+	_scroll.custom_minimum_size.x = _body.get_combined_minimum_size().x + (UiTheme.token(&"space.l") if wanted > avail else 0.0)
 
 # ---- formatting (no physics: units and labels) ------------------------------------------------------------------------
 
-static func _kmh(mps: float) -> String:
-	return "%.0f km/h" % (mps * MPS_TO_KMH)
+func _kmh(mps: float) -> String:
+	return _n(mps * MPS_TO_KMH, 0, " km/h")
 
-static func _pct(unit: float) -> String:
-	return "%.0f %%" % (unit * 100.0)
+# One number, rounded to `decimals`, never "-0" (rg::telemetry_format_number, unit-tested); `plus` shows a sign.
+func _n(v, decimals: int, suffix: String, plus := false) -> String:
+	var text: String = simulation.format_number(float(v), decimals, plus) if simulation != null else String.num(float(v), decimals)
+	return text + suffix
+
+func _pct(unit: float) -> String:
+	return _n((unit * 100.0), 0, " %")
 
 static func _gear_text(gear: int) -> String:
 	if gear < 0:
 		return "R"
 	return "N" if gear == 0 else str(gear)
 
-static func _steer_text(value: float) -> String:
+func _steer_text(value: float) -> String:
 	# The steer channel is ISO 8855: positive = left.
 	if absf(value) < 0.005:
 		return "0 %"
-	return "%s %.0f %%" % ["L" if value > 0.0 else "R", absf(value) * 100.0]
+	return "%s %s" % ["L" if value > 0.0 else "R", _n(absf(value) * 100.0, 0, " %")]
 
 # ---- General ----------------------------------------------------------------------------------------------------------
 
@@ -157,8 +177,8 @@ func _show_general(d: Dictionary) -> void:
 	if d.has("speedo_mps"): left.append(_row("speedo", "Speedo", _kmh(d["speedo_mps"])))
 	if d.has("gps_mps"): left.append(_row("gps", "GPS", _kmh(d["gps_mps"])))
 	if d.has("airspeed_mps"): left.append(_row("air", "Air", _kmh(d["airspeed_mps"])))
-	if d.has("accel_long_g"): left.append(_row("g_long", "Long. accel", "%+.2f g" % d["accel_long_g"]))
-	if d.has("accel_lat_g"): left.append(_row("g_lat", "Lat. accel", "%+.2f g" % d["accel_lat_g"]))
+	if d.has("accel_long_g"): left.append(_row("g_long", "Long. accel", _n(d["accel_long_g"], 2, " g", true)))
+	if d.has("accel_lat_g"): left.append(_row("g_lat", "Lat. accel", _n(d["accel_lat_g"], 2, " g", true)))
 	var raw: Dictionary = d["raw"]
 	left.append(_sec("Inputs"))
 	left.append(_row("in_throttle", "Throttle pedal", _pct(raw["throttle"]), raw["throttle"], &"pedal_throttle"))
@@ -178,20 +198,20 @@ func _show_general(d: Dictionary) -> void:
 			var role: StringName = &"text_muted" if state <= 1 else (&"good_text" if state == 2 else &"warning_text")
 			right.append(_row("assist_" + str(a["id"]), str(a["label"]), word, -1.0, &"", role))
 	right.append(_sec("Powertrain"))
-	if d.has("rpm"): right.append(_row("rpm", "Engine", "%.0f rpm" % d["rpm"]))
+	if d.has("rpm"): right.append(_row("rpm", "Engine", _n(d["rpm"], 0, " rpm")))
 	if d.has("gear"): right.append(_row("gear", "Gear", _gear_text(int(d["gear"]))))
-	if d.has("crank_power_w"): right.append(_row("power", "Crank power", "%.0f kW" % (float(d["crank_power_w"]) / 1000.0)))
-	if d.has("crank_torque_nm"): right.append(_row("crank_torque", "Crank torque", "%.0f Nm" % d["crank_torque_nm"]))
-	if d.has("boost_bar"): right.append(_row("boost", "Boost", "%.2f bar" % d["boost_bar"]))
-	if d.has("fuel_flow_g_s"): right.append(_row("fuel_flow", "Fuel flow", "%.1f g/s" % d["fuel_flow_g_s"]))
-	if d.has("fuel_kg"): right.append(_row("fuel_kg", "Fuel", "%.1f kg" % d["fuel_kg"]))
-	if d.has("motor_rpm"): right.append(_row("motor_rpm", "Motor", "%.0f rpm" % d["motor_rpm"]))
-	if d.has("motor_torque_nm"): right.append(_row("motor_torque", "Motor torque", "%.0f Nm" % d["motor_torque_nm"]))
-	if d.has("electric_power_w"): right.append(_row("electric_power", "Electric power", "%.0f kW" % (float(d["electric_power_w"]) / 1000.0)))
+	if d.has("crank_power_w"): right.append(_row("power", "Crank power", _n((float(d["crank_power_w"]) / 1000.0), 0, " kW")))
+	if d.has("crank_torque_nm"): right.append(_row("crank_torque", "Crank torque", _n(d["crank_torque_nm"], 0, " Nm")))
+	if d.has("boost_bar"): right.append(_row("boost", "Boost", _n(d["boost_bar"], 2, " bar")))
+	if d.has("fuel_flow_g_s"): right.append(_row("fuel_flow", "Fuel flow", _n(d["fuel_flow_g_s"], 1, " g/s")))
+	if d.has("fuel_kg"): right.append(_row("fuel_kg", "Fuel", _n(d["fuel_kg"], 1, " kg")))
+	if d.has("motor_rpm"): right.append(_row("motor_rpm", "Motor", _n(d["motor_rpm"], 0, " rpm")))
+	if d.has("motor_torque_nm"): right.append(_row("motor_torque", "Motor torque", _n(d["motor_torque_nm"], 0, " Nm")))
+	if d.has("electric_power_w"): right.append(_row("electric_power", "Electric power", _n((float(d["electric_power_w"]) / 1000.0), 0, " kW")))
 	if d.has("battery_soc"): right.append(_row("battery", "Battery", _pct(d["battery_soc"]), d["battery_soc"], &"gauge_fill"))
 	if d.has("drive_mode"): right.append(_row("drive_mode", "Drive mode", str(d["drive_mode"])))
-	if d.has("coolant_c"): right.append(_row("coolant", "Coolant", "%.0f C" % d["coolant_c"]))
-	if d.has("oil_c"): right.append(_row("oil", "Oil", "%.0f C" % d["oil_c"]))
+	if d.has("coolant_c"): right.append(_row("coolant", "Coolant", _n(d["coolant_c"], 0, " C")))
+	if d.has("oil_c"): right.append(_row("oil", "Oil", _n(d["oil_c"], 0, " C")))
 	_apply_columns([left, right])
 
 # ---- Tyres and Suspension ---------------------------------------------------------------------------------------------
@@ -209,32 +229,32 @@ func _show_wheels(d: Dictionary, tyres: bool) -> void:
 	if tyres:
 		_wheel_row(rows, wheels, "rim_speed_mps", "Wheel speed", func(v): return _kmh(v))
 		_wheel_row(rows, wheels, "ground_speed_mps", "Ground speed", func(v): return _kmh(v))
-		_wheel_row(rows, wheels, "slip_ratio", "Slip ratio", func(v): return "%.1f %%" % (float(v) * 100.0))
-		_wheel_row(rows, wheels, "slip_angle_deg", "Slip angle", func(v): return "%.1f deg" % v)
-		_wheel_row(rows, wheels, "load_n", "Load", func(v): return "%.0f N" % v)
-		_wheel_row(rows, wheels, "grip_factor", "Grip factor", func(v): return "%.2f" % v)
-		_wheel_row(rows, wheels, "brake_torque_nm", "Brake torque", func(v): return "%.0f Nm" % v)
+		_wheel_row(rows, wheels, "slip_ratio", "Slip ratio", func(v): return _n((float(v) * 100.0), 1, " %"))
+		_wheel_row(rows, wheels, "slip_angle_deg", "Slip angle", func(v): return _n(v, 1, " deg"))
+		_wheel_row(rows, wheels, "load_n", "Load", func(v): return _n(v, 0, " N"))
+		_wheel_row(rows, wheels, "grip_factor", "Grip factor", func(v): return _n(v, 2, ""))
+		_wheel_row(rows, wheels, "brake_torque_nm", "Brake torque", func(v): return _n(v, 0, " Nm"))
 		_wheel_row(rows, wheels, "surface", "Surface", func(v): return str(v))
 		# Tyre wear (RACE-14): the rows only exist while a wheel has a wear model.
-		_wheel_row(rows, wheels, "tread_mm", "Tread", func(v): return "%.2f mm" % v)
-		_wheel_row(rows, wheels, "wear_rate_real_mm_h", "Wear real", func(v): return "%.3f mm/h" % v)
-		_wheel_row(rows, wheels, "wear_rate_applied_mm_h", "Wear applied", func(v): return "%.2f mm/h" % v)
-		_wheel_row(rows, wheels, "wear_rate_visual_mm_h", "Wear visual", func(v): return "%.3f mm/h" % v)
-		_wheel_row(rows, wheels, "wear_multiplier", "Wear x", func(v): return "x%.1f" % v)
-		_wheel_row(rows, wheels, "live_multiplier", "Live x", func(v): return "x%.2f" % v)
-		_wheel_row(rows, wheels, "visual_scale", "Visual scale", func(v): return "%.2f" % v)
-		_wheel_row(rows, wheels, "slip_speed_mps", "Slip speed", func(v): return "%.2f m/s" % v)
+		_wheel_row(rows, wheels, "tread_mm", "Tread", func(v): return _n(v, 2, " mm"))
+		_wheel_row(rows, wheels, "wear_rate_real_mm_h", "Wear real", func(v): return _n(v, 3, " mm/h"))
+		_wheel_row(rows, wheels, "wear_rate_applied_mm_h", "Wear applied", func(v): return _n(v, 3, " mm/h"))
+		_wheel_row(rows, wheels, "wear_rate_visual_mm_h", "Wear visual", func(v): return _n(v, 3, " mm/h"))
+		_wheel_row(rows, wheels, "wear_multiplier", "Wear x", func(v): return "x" + _n(v, 1, ""))
+		_wheel_row(rows, wheels, "live_multiplier", "Live x", func(v): return "x" + _n(v, 2, ""))
+		_wheel_row(rows, wheels, "visual_scale", "Visual scale", func(v): return _n(v, 2, ""))
+		_wheel_row(rows, wheels, "slip_speed_mps", "Slip speed", func(v): return _n(v, 2, " m/s"))
 		_wheel_row(rows, wheels, "burst", "Burst", func(v): return "yes" if float(v) >= 0.5 else "no")
-		_wheel_row(rows, wheels, "surface_c", "Tread temp", func(v): return "%.0f C" % v)
-		_wheel_row(rows, wheels, "bulk_c", "Carcass temp", func(v): return "%.0f C" % v)
-		_wheel_row(rows, wheels, "pressure_kpa", "Pressure hot", func(v): return "%.0f kPa" % v)
-		_wheel_row(rows, wheels, "cold_pressure_kpa", "Pressure cold", func(v): return "%.0f kPa" % v)
+		_wheel_row(rows, wheels, "surface_c", "Tread temp", func(v): return _n(v, 0, " C"))
+		_wheel_row(rows, wheels, "bulk_c", "Carcass temp", func(v): return _n(v, 0, " C"))
+		_wheel_row(rows, wheels, "pressure_kpa", "Pressure hot", func(v): return _n(v, 0, " kPa"))
+		_wheel_row(rows, wheels, "cold_pressure_kpa", "Pressure cold", func(v): return _n(v, 0, " kPa"))
 	else:
-		_wheel_row(rows, wheels, "travel_m", "Travel", func(v): return "%.0f mm" % (float(v) * 1000.0))
+		_wheel_row(rows, wheels, "travel_m", "Travel", func(v): return _n((float(v) * 1000.0), 0, " mm"))
 		_wheel_row(rows, wheels, "travel_share", "Range used", func(v): return _pct(v), true)
 		_wheel_row(rows, wheels, "full_bump", "Full bump", func(v): return "yes" if bool(v) else "-")
-		_wheel_row(rows, wheels, "steer_angle_deg", "Steer angle", func(v): return "%+.1f deg" % v)
-		_wheel_row(rows, wheels, "load_n", "Load", func(v): return "%.0f N" % v)
+		_wheel_row(rows, wheels, "steer_angle_deg", "Steer angle", func(v): return _n(v, 1, " deg", true))
+		_wheel_row(rows, wheels, "load_n", "Load", func(v): return _n(v, 0, " N"))
 	_apply_grid(rows, wheels.size() + 1)
 
 func _wheel_row(rows: Array, wheels: Array, field: String, label: String, fmt: Callable, bar := false) -> void:
