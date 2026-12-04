@@ -246,6 +246,7 @@ std::unique_ptr<ps::World> Session::make_world(const SessionConfig& config) {
     world_config.tyre_wear.enabled = config.tyre_wear;
     world_config.tyre_wear.wear_rate_scale = config.tyre_wear_multiplier;
     world_config.tyre_wear.visual_scale = config.tyre_wear_visual_scale;
+    world_config.tyre_wear.zones = config.tyre_wear && config.tyre_wear_zones;
     return std::make_unique<ps::World>(world_config);
 }
 

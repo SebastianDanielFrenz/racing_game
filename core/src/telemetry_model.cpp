@@ -165,6 +165,13 @@ TelemetryModel build_telemetry(const FrameSnapshot& snap, const TelemetryStatic&
         if (i < snap.tyres.size() && snap.tyres[i].valid) {
             const ps::vehicle::TyreSnapshot& ty = snap.tyres[i];
             t.tread_mm.set(ty.tread_mm);
+            if (ty.surface_zone_count == 3) {
+                t.tread_mean_mm.set(ty.tread_mean_mm);
+                for (int z = 0; z < 3; ++z) {
+                    t.zone_tread_mm[z].set(ty.zone_tread_mm[z]);
+                    t.surface_zone_c[z].set(ty.surface_zone_c[z]);
+                }
+            }
             t.wear_rate_real_mm_h.set(ty.wear_rate_real_mm_h);
             t.wear_rate_applied_mm_h.set(ty.wear_rate_applied_mm_h);
             t.wear_rate_visual_mm_h.set(ty.wear_rate_visual_mm_h);
