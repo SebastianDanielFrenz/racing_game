@@ -80,6 +80,7 @@ add_executable(rg_unit_tests
   test_rail_meshes.cpp
   test_session_weather.cpp
   test_weather_authority.cpp
+  test_weather_cheat.cpp
   test_crops.cpp
   test_field_index.cpp
   test_field_looks.cpp

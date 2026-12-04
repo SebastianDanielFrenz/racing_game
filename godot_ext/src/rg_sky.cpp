@@ -141,6 +141,7 @@ void RgSky::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_date", "year", "month", "day"), &RgSky::set_date);
     ClassDB::bind_method(D_METHOD("get_state"), &RgSky::get_state);
     ClassDB::bind_method(D_METHOD("get_menu"), &RgSky::get_menu);
+    ClassDB::bind_method(D_METHOD("is_server_authoritative"), &RgSky::is_server_authoritative);
     ClassDB::bind_method(D_METHOD("choose", "id"), &RgSky::choose);
     ClassDB::bind_method(D_METHOD("get_climate_error"), &RgSky::get_climate_error);
     ClassDB::bind_static_method("RgSky", D_METHOD("format_temperature_c", "kelvin"), &RgSky::format_temperature_c);

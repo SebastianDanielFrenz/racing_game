@@ -808,6 +808,54 @@ godot::Dictionary RgSimulation::get_wet_look(double dt_s) {
     return d;
 }
 
+namespace {
+godot::String cheat_blocked(const rg::Session* session, const godot::Ref<RgSky>& sky) {
+    if (!session) return "no session";
+    if (!session->weather_installed()) return "no physics weather";
+    if (sky.is_valid() && sky->is_server_authoritative()) return "the world server decides the weather";
+    return {};
+}
+double dict_number(const godot::Dictionary& d, const char* key, double fallback) {
+    const godot::String k(key);
+    return d.has(k) ? static_cast<double>(d[k]) : fallback;
+}
+} // namespace
+
+godot::String RgSimulation::apply_weather_cheat(const godot::Dictionary& v) {
+    if (const godot::String why = cheat_blocked(session_.get(), weather_sky_); !why.is_empty()) return why;
+    rg::CustomWeather c;
+    c.rain_mm_h = dict_number(v, "rain_mm_h", c.rain_mm_h);
+    if (v.has("type")) c.type = std::string(godot::String(v["type"]).utf8().get_data());
+    c.air_temp_c = dict_number(v, "air_temp_c", c.air_temp_c);
+    c.visibility_m = dict_number(v, "visibility_m", c.visibility_m);
+    c.wind_m_s = dict_number(v, "wind_m_s", c.wind_m_s);
+    c.wind_dir_deg = dict_number(v, "wind_dir_deg", c.wind_dir_deg);
+    c.gust_factor = dict_number(v, "gust_factor", c.gust_factor);
+    c.cloud_pct = dict_number(v, "cloud_pct", c.cloud_pct);
+    c.rh_pct = dict_number(v, "rh_pct", c.rh_pct);
+    c.lightning_per_min = dict_number(v, "lightning_per_min", c.lightning_per_min);
+    std::string err;
+    const auto preset = rg::custom_weather_preset(c, &err);
+    if (!preset) return godot::String::utf8(err.c_str());
+    session_->set_custom_weather(*preset);
+    return {};
+}
+
+godot::String RgSimulation::set_snow_depth_cm(double depth_cm) {
+    if (const godot::String why = cheat_blocked(session_.get(), weather_sky_); !why.is_empty()) return why;
+    std::string err;
+    const auto m = rg::snow_depth_m(depth_cm, &err);
+    if (!m) return godot::String::utf8(err.c_str());
+    session_->set_snow_depth_m(*m);
+    return {};
+}
+
+godot::String RgSimulation::normal_weather() {
+    if (const godot::String why = cheat_blocked(session_.get(), weather_sky_); !why.is_empty()) return why;
+    session_->restore_normal_weather();
+    return {};
+}
+
 godot::Dictionary RgSimulation::get_weather_state() const {
     godot::Dictionary d;
     if (!session_) return d;
@@ -819,6 +867,8 @@ godot::Dictionary RgSimulation::get_weather_state() const {
     d["cloud_cover"] = w.cloud_cover;
     d["rh"] = w.rh;
     d["lightning_per_min"] = w.lightning_per_min;
+    d["visibility_m"] = w.visibility_m;
+    d["cheat_active"] = session_->weather_cheat_active();
     d["wheel_surface"] = String(w.wheel_surface.c_str());
     d["wheel_water_mm"] = w.wheel_water_mm;
     d["wheel_snow_mm"] = w.wheel_snow_mm;
@@ -1692,6 +1742,9 @@ void RgSimulation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("set_weather_source", "sky"), &RgSimulation::set_weather_source);
     godot::ClassDB::bind_method(D_METHOD("sync_weather"), &RgSimulation::sync_weather);
     godot::ClassDB::bind_method(D_METHOD("get_weather_state"), &RgSimulation::get_weather_state);
+    godot::ClassDB::bind_method(D_METHOD("apply_weather_cheat", "values"), &RgSimulation::apply_weather_cheat);
+    godot::ClassDB::bind_method(D_METHOD("set_snow_depth_cm", "depth_cm"), &RgSimulation::set_snow_depth_cm);
+    godot::ClassDB::bind_method(D_METHOD("normal_weather"), &RgSimulation::normal_weather);
     godot::ClassDB::bind_method(D_METHOD("load_wet_look", "path"), &RgSimulation::load_wet_look);
     godot::ClassDB::bind_method(D_METHOD("get_wet_look", "dt_s"), &RgSimulation::get_wet_look);
     godot::ClassDB::bind_method(D_METHOD("configure_traffic","density","radius","minimum","grip","maximum"), &RgSimulation::configure_traffic);

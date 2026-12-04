@@ -21,6 +21,7 @@ var _info_label: Label
 var _server_label: Label
 var _menu: PanelContainer
 var _menu_box: VBoxContainer
+var _cheat: PanelContainer
 var _slider: HSlider
 var _slider_guard := false
 var _accum := 1.0
@@ -70,6 +71,16 @@ func _ready() -> void:
 	add_child(_menu)
 	_menu_box = VBoxContainer.new()
 	_menu.add_child(_menu_box)
+	# Weather cheat panel: opened from the menu, sits left of it.
+	_cheat = PanelContainer.new()
+	_cheat.set_script(load("res://scripts/weather_cheat_panel.gd"))
+	_cheat.simulation = simulation
+	_cheat.sky_getter = _sky
+	_top_right(_cheat, 76)
+	_cheat.offset_left = -(RIGHT_MARGIN + 316.0)
+	_cheat.offset_right = _cheat.offset_left
+	_cheat.visible = false
+	add_child(_cheat)
 
 # Anchored to the top-right corner, growing left and down with its content.
 func _top_right(control: Control, top: float) -> void:
@@ -86,6 +97,8 @@ func set_right_margin(margin: float) -> void:
 	for control: Control in [_panel, _menu]:
 		control.offset_left = -margin
 		control.offset_right = -margin
+	_cheat.offset_left = -(margin + 316.0)
+	_cheat.offset_right = _cheat.offset_left
 
 func _style() -> StyleBoxFlat:
 	var box := UiTheme.style(&"surface_widget")
@@ -153,8 +166,20 @@ func _on_panel_input(event: InputEvent) -> void:
 
 func toggle_menu() -> void:
 	_menu.visible = not _menu.visible
+	_cheat.visible = _cheat.visible and _menu.visible
 	if _menu.visible:
 		_rebuild_menu()
+
+func toggle_cheats() -> void:
+	if _cheat.visible:
+		_cheat.visible = false
+		return
+	_cheat.simulation = simulation
+	_cheat.fit_to_viewport()
+	_cheat.open()
+
+func cheat_panel() -> PanelContainer:
+	return _cheat
 
 func _rebuild_menu() -> void:
 	for child in _menu_box.get_children():
@@ -197,6 +222,11 @@ func _rebuild_menu() -> void:
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(_choose.bind(String(item["id"])))
 		groups[group].add_child(button)
+	var cheats := Button.new()
+	cheats.text = "Cheats"
+	cheats.focus_mode = Control.FOCUS_NONE
+	cheats.pressed.connect(toggle_cheats)
+	_menu_box.add_child(cheats)
 	var note := Label.new()
 	note.text = "Greyed out: " + _first_reason(sky.get_menu())
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD
