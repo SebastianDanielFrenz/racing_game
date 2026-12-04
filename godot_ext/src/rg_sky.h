@@ -26,6 +26,7 @@ public:
     [[nodiscard]] godot::String get_error() const { return error_; }
     void advance(double real_dt_s);
     void set_local_time_h(double hours);
+    void set_temperature_override_c(double celsius);
     void set_rate(double rate);
     // Jumps the clock to this local date (the time of day stays). Ignored while a server drives the clock.
     void set_date(std::int64_t year, std::int64_t month, std::int64_t day);
