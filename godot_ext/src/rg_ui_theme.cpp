@@ -91,6 +91,8 @@ Dictionary RgUiTheme::load_theme(const String& data_dir) {
     out["tokens"] = tokens;
     out["reference_height_px"] = theme->tokens.reference_height_px;
     out["min_scale"] = theme->tokens.min_scale;
+    out["screen_scale_base"] = theme->tokens.screen_scale_base;
+    out["screen_scale_divisor_px"] = theme->tokens.screen_scale_divisor_px;
     out["palette_setting_key"] = from_std(theme->game.palette_setting.key);
     return out;
 }

@@ -26,6 +26,11 @@ struct CustomWeather {
 // nullopt + *error ("weather cheat: <field> ...") for a non-finite or out-of-range value or an unknown type.
 std::optional<ps::environment::WeatherPresetDesc> custom_weather_preset(const CustomWeather& c, std::string* error);
 
+// The label the weather widget shows for the weather the physics actually has (not for a preset's regime name): rain bands
+// by rate (light < 2.5, rain < 7.6, heavy above, mm/h), snow at or below 0 C, sleet up to 2 C, else Clear / Partly cloudy /
+// Overcast by cloud cover (< 0.25, < 0.7).
+std::string physics_weather_label(double precip_mm_h, double air_temp_c, double cloud_cover);
+
 // Snow depth cm -> m for ps::World::set_surface_snow_depth; nullopt + *error outside [0, 300] cm.
 std::optional<double> snow_depth_m(double depth_cm, std::string* error);
 

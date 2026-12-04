@@ -63,6 +63,7 @@ func _run() -> void:
 	_check(bool(during.get("cheat_active", false)), "cheat active")
 	_check(absf(float(during.get("visibility_m", 0.0)) - 150.0) < 1.0, "visibility 150 m (%s)" % str(during.get("visibility_m")))
 	_check(float(during.get("precip_mm_h", 0.0)) > 5.0, "rain applied (%s mm/h)" % str(during.get("precip_mm_h")))
+	_check(str(during.get("label", "")) == "Heavy rain", "label follows the rain (%s)" % str(during.get("label")))
 	var env: Environment = main._sky.environment
 	_check(env.fog_enabled and absf(env.fog_density - 3.912 / 150.0) < 1e-3, "fog density 3.912 / V (%s)" % str(env.fog_density))
 	await _shot("weather_cheat_panel")

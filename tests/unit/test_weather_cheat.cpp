@@ -154,3 +154,14 @@ TEST_CASE("cheat: a natural weather change while a cheat holds is remembered, no
     for (int i = 0; i < 10; ++i) s.step();
     CHECK(s.weather_state().visibility_m == Catch::Approx(4000.0));
 }
+
+TEST_CASE("cheat: the weather label follows the real rain and cloud", "[weather][cheat]") {
+    CHECK(rg::physics_weather_label(0, 15, 0.0) == "Clear");
+    CHECK(rg::physics_weather_label(0, 15, 0.5) == "Partly cloudy");
+    CHECK(rg::physics_weather_label(0, 15, 0.9) == "Overcast");
+    CHECK(rg::physics_weather_label(1, 15, 1.0) == "Light rain");
+    CHECK(rg::physics_weather_label(12, 15, 0.0) == "Heavy rain");   // rain wins over a clear sky
+    CHECK(rg::physics_weather_label(4, 8, 1.0) == "Rain");
+    CHECK(rg::physics_weather_label(3, -2, 1.0) == "Snow");
+    CHECK(rg::physics_weather_label(3, 1, 1.0) == "Sleet");
+}

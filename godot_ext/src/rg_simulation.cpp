@@ -868,6 +868,7 @@ godot::Dictionary RgSimulation::get_weather_state() const {
     d["rh"] = w.rh;
     d["lightning_per_min"] = w.lightning_per_min;
     d["visibility_m"] = w.visibility_m;
+    d["label"] = godot::String::utf8(rg::physics_weather_label(w.precip_mm_h, w.air_temp_c, w.cloud_cover).c_str());
     d["cheat_active"] = session_->weather_cheat_active();
     d["wheel_surface"] = String(w.wheel_surface.c_str());
     d["wheel_water_mm"] = w.wheel_water_mm;

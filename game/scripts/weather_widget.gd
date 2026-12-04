@@ -136,7 +136,13 @@ func _process(delta: float) -> void:
 		temperature = sky.format_temperature_c(float(s["air_temp_c"]) + 273.15)
 	_time_label.text = "%s   %s" % [s["clock_text"], temperature]
 	var road := _road_text()
-	_info_label.text = "%s  %s" % [s["weather_label"], s["date_text"]] + ("\n" + road if road != "" else "")
+	var weather_label := str(s["weather_label"])
+	if simulation != null and simulation.has_method("get_weather_state"):
+		var physics: Dictionary = simulation.get_weather_state()
+		# A cheat has no sky.json weather id: the label follows the rain and cloud the physics really has.
+		if bool(physics.get("cheat_active", false)) and str(physics.get("label", "")) != "":
+			weather_label = str(physics["label"])
+	_info_label.text = "%s  %s" % [weather_label, s["date_text"]] + ("\n" + road if road != "" else "")
 	if _menu.visible and not _slider_guard and _slider != null:
 		_slider_guard = true
 		_slider.value = float(s["local_time_h"])

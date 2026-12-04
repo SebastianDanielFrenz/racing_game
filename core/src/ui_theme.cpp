@@ -311,6 +311,15 @@ double UiTokens::px(const std::string& name, double viewport_height) const {
     return *value * std::max(viewport_height / reference_height_px, min_scale);
 }
 
+double UiTokens::screen_scale(double viewport_height) const {
+    if (!(screen_scale_divisor_px > 0.0)) return std::max(viewport_height / reference_height_px, min_scale);
+    return std::max(screen_scale_base + viewport_height / screen_scale_divisor_px, min_scale);
+}
+
+double UiTokens::screen_units_wide(double viewport_width, double viewport_height) const {
+    return viewport_width / screen_scale(viewport_height);
+}
+
 std::optional<UiRoleContract> parse_ui_role_contract(const std::string& json_text, const std::string& origin, std::string* err) {
     const std::optional<json> root = detail::parse_json(json_text);
     if (!root || !root->is_object()) {
@@ -381,6 +390,13 @@ std::optional<UiTokens> parse_ui_tokens(const std::string& json_text, const std:
         !detail::get_number(*root, "min_scale", t.min_scale) || !(t.min_scale > 0.0)) {
         fail(err, origin, "needs \"reference_height_px\" and \"min_scale\" above 0");
         return std::nullopt;
+    }
+    if (const auto ss = root->find("screen_scale"); ss != root->end()) {
+        if (!ss->is_object() || !detail::get_number(*ss, "base", t.screen_scale_base) || !(t.screen_scale_base >= 0.0) ||
+            !detail::get_number(*ss, "divisor_px", t.screen_scale_divisor_px) || !(t.screen_scale_divisor_px > 0.0)) {
+            fail(err, origin, "\"screen_scale\" needs \"base\" (0 or more) and \"divisor_px\" above 0");
+            return std::nullopt;
+        }
     }
     const auto tokens = root->find("tokens");
     if (tokens == root->end() || !tokens->is_object() || tokens->empty()) {

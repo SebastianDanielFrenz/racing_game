@@ -51,6 +51,17 @@ std::optional<ps::environment::WeatherPresetDesc> custom_weather_preset(const Cu
     return p;
 }
 
+std::string physics_weather_label(double precip_mm_h, double air_temp_c, double cloud_cover) {
+    if (precip_mm_h >= 0.1) {
+        if (air_temp_c <= 0.0) return precip_mm_h >= 5.0 ? "Heavy snow" : "Snow";
+        if (air_temp_c < 2.0) return "Sleet";
+        if (precip_mm_h < 2.5) return "Light rain";
+        return precip_mm_h < 7.6 ? "Rain" : "Heavy rain";
+    }
+    if (cloud_cover < 0.25) return "Clear";
+    return cloud_cover < 0.7 ? "Partly cloudy" : "Overcast";
+}
+
 std::optional<double> snow_depth_m(double depth_cm, std::string* error) {
     if (bad(depth_cm, 0, 300)) {
         if (error) *error = "weather cheat: snow depth must be in [0, 300] cm";
