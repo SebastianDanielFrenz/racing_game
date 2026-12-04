@@ -7,7 +7,7 @@ extends CanvasLayer
 # main.gd owns the switch (key, pad button, setting) and the persisted tab; this script keeps no state of its own beyond them.
 
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
-const UiTabStrip := preload("res://scripts/ui/ui_tab_strip.gd")
+const UiWordTabs := preload("res://scripts/ui/ui_word_tabs.gd")
 
 signal tab_changed(tab: int)
 
@@ -99,7 +99,7 @@ var tab := 0
 
 var _tint: ColorRect
 var _root: MarginContainer
-var _tabs: UiTabStrip
+var _tabs: UiWordTabs
 var _body: Control
 var _scroll: ScrollContainer # only for screens lower than the layout needs (below 720p logical)
 var _signature := ""
@@ -114,6 +114,7 @@ func _ready() -> void:
 	_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.bind(_tint, &"color", &"surface_scrim")
 	_tint.modulate.a = TINT_ALPHA
+	_tint.visible = false # FARM-8: no box behind the numbers, they stand on the world with the HUD shadow
 	add_child(_tint)
 	_root = MarginContainer.new()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -125,7 +126,7 @@ func _ready() -> void:
 	var top := CenterContainer.new() # tab bar across the top centre
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	page.add_child(top)
-	_tabs = UiTabStrip.new()
+	_tabs = UiWordTabs.new()
 	_tabs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(_tabs)
 	var names: PackedStringArray = simulation.get_telemetry_tab_names() if simulation != null else PackedStringArray(["General", "Tyres", "Suspension"])
@@ -133,8 +134,6 @@ func _ready() -> void:
 		var button := _tabs.add_tab(StringName("tab%d" % i), null, names[i])
 		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size.y = UiTheme.token(&"space.xxl") # a slim bar, the screen is for the numbers
-		button.add_theme_font_size_override(&"font_size", int(UiTheme.token(&"type.small")))
 	_tabs.select(StringName("tab%d" % tab))
 	_scroll = ScrollContainer.new()
 	_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -319,7 +318,7 @@ func _build_general(left: Array, right: Array, strip: Array, with_g: bool) -> vo
 	cols.add_child(gap)
 	var rbox := _column(right)
 	if with_g:
-		rbox.add_child(_text("Acceleration", &"type.small", true, &"accent"))
+		rbox.add_child(_text("Acceleration", &"type.lead", false))
 		_gcircle = GCircle.new(UiTheme.token(&"space.xxl") * 3.0)
 		_gcircle.full_g = G_FULL
 		rbox.add_child(_gcircle)
@@ -328,7 +327,7 @@ func _build_general(left: Array, right: Array, strip: Array, with_g: bool) -> vo
 		var flow := HFlowContainer.new()
 		flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		flow.add_theme_constant_override(&"h_separation", int(UiTheme.token(&"space.xl")))
-		flow.add_child(_text("Assists", &"type.small", true, &"accent"))
+		flow.add_child(_text("Assists", &"type.small", true))
 		for item: Dictionary in strip:
 			var pair := HBoxContainer.new()
 			pair.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -346,7 +345,7 @@ func _column(items: Array) -> VBoxContainer:
 	box.add_theme_constant_override(&"separation", int(UiTheme.token(&"space.hair")))
 	for item: Dictionary in items:
 		if item.has("section"):
-			box.add_child(_text(str(item["section"]), &"type.body", false, &"accent"))
+			box.add_child(_text(str(item["section"]), &"type.lead", false))
 			continue
 		var line := HBoxContainer.new()
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -516,7 +515,7 @@ func _wheel_block(i: int, w: Dictionary, tyres: bool) -> Control:
 	grid.add_theme_constant_override(&"h_separation", int(UiTheme.token(&"space.s")))
 	grid.add_theme_constant_override(&"v_separation", int(UiTheme.token(&"space.xs")))
 	block.add_child(grid)
-	var title := _text(str(w["name"]), &"type.title", false, &"accent") # the wheel's name fills the first cell
+	var title := _text(str(w["name"]), &"type.title", false) # the wheel's name fills the first cell
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	grid.add_child(title)
 	for pair: Array in (TYRE_STATS if tyres else SUSPENSION_STATS):
@@ -636,7 +635,7 @@ func _text(text: String, size_token: StringName, muted := false, role: StringNam
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_size_override(&"font_size", int(UiTheme.token(size_token)))
 	UiTheme.bind_font(l, role)
-	UiTheme.bind_font(l, &"text_outline", [&"font_outline_color"])
+	UiTheme.bind_font(l, &"hud_shadow", [&"font_outline_color"])
 	l.add_theme_constant_override(&"outline_size", 4)
 	if muted:
 		l.modulate.a = 0.75
