@@ -332,6 +332,9 @@ struct FrameSnapshot {
     WeatherSnapshot weather;
     TruckSnapshot truck;
     TrafficSnapshot traffic;
+    // Wake sources (position, velocity, WakeDesc) of this tick: the player's car first, then the sources handed to
+    // World::set_aero_wakes (truck, traffic within 200 m). The tyre smoke's wake trails (rg/wake_trail.h) read this.
+    std::vector<ps::aero::WakeSource> wakes;
     g2m::RoadSpeedMatch road_speed_limit{};
     WalkerSnapshot walker;
     // The FPV drone (state.active false = none). Positions session metres.
@@ -916,6 +919,7 @@ private:
     double traffic_stuck_summary_time_=0;
     void note_stuck_events(const std::vector<std::uint64_t>& declared,double now);
     std::vector<TrafficActor> traffic_actors_;
+    std::vector<ps::aero::WakeSource> published_wakes_; // what set_aero_wakes was last given (sim thread), copied into the snapshot
     std::thread traffic_worker_;
     std::atomic<bool> traffic_cancel_{false},traffic_done_{false};
     std::mutex traffic_mutex_;

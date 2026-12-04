@@ -696,3 +696,22 @@ TEST_CASE("Session reserves cockpit transmission channels without requesting neu
     session.set_control("gear_request", 2);
     CHECK(session.get_control("gear_request") == 2);
 }
+
+// Tyre smoke S1: the snapshot carries the wake sources of the tick (the player's car first, then what the world was given).
+TEST_CASE("Session snapshot publishes the wake sources for the tyre smoke", "[session][tyre_smoke]") {
+    rg::SessionConfig config = make_test_config();
+    config.job_workers = 1;
+    rg::Session session(config);
+    ps::Pose pose;
+    pose.position = ps::Vec3{30.0, 4.0, 0.8};
+    session.add_test_traffic_actor(pose, 8.0);
+    session.start();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (session.snapshot().tick < 30 && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    const rg::FrameSnapshot snap = session.snapshot();
+    session.stop();
+    REQUIRE(snap.tick >= 30);
+    REQUIRE_FALSE(snap.wakes.empty());
+    CHECK(snap.wakes.front().owner.valid()); // the player's own source first
+    CHECK(snap.wakes.front().desc.length_m >= 0.0);
+}

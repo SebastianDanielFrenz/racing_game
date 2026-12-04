@@ -91,6 +91,42 @@ struct TyreSmokeConfig {
     double collision_bounce = 0, collision_friction = 0;  // against the car's volume
     // ---- burst
     double burst_particles = 0, burst_size_m = 0, burst_opacity = 0;
+    // ---- puff simulation, wake trail, collision, density grid (rg/smoke_sim.h, wake_trail.h, smoke_collision.h, smoke_grid.h)
+    double puff_mass_per_opacity = 0;
+    double buoyancy_decay_s = 0;
+    double curl_amplitude_mps = 0;
+    double curl_scale_m = 0;
+    double curl_time_s = 0;
+    double curl_base_turbulence = 0;
+    double fade_out_s = 0;
+    double collision_radius_fraction = 0;
+    double collision_radius_max_m = 0;
+    double max_puff_speed_mps = 0;
+    double cabin_margin_m = 0;
+    double trail_spacing_m = 0;
+    double trail_max_samples = 0;
+    double trail_max_cars = 0;
+    double collider_max_cars = 0;
+    double hull_directions = 0;
+    double sdf_cell_m = 0;
+    double sdf_cells_x = 0;
+    double sdf_cells_y = 0;
+    double sdf_cells_z = 0;
+    double sdf_rebuild_interval_s = 0;
+    double sdf_probe_radius_fraction = 0;
+    double sdf_max_distance_m = 0;
+    double sdf_ground_tolerance_m = 0;
+    double grid_cells_x = 0;
+    double grid_cells_y = 0;
+    double grid_cells_z = 0;
+    double grid_cell_min_m = 0;
+    double grid_cell_max_m = 0;
+    double grid_lod_distance_m = 0;
+    double grid_max_grids = 0;
+    double grid_sigma_fraction = 0;
+    double grid_density_full = 0;
+    double grid_kernel_max_radius_cells = 0;
+    double sdf_probes_per_step = 0;
     // ---- tread zones: lateral position of the zone centres across the tread (-1 inner .. +1 outer, half-width units)
     std::array<double, 3> zone_offset{-0.667, 0.0, 0.667};
     double zone_half_width = 0.333;                       // half width of one zone, same units

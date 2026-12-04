@@ -1546,6 +1546,14 @@ FrameSnapshot Session::capture_frame_snapshot() const {
     snap.traffic.config=traffic_config_;snap.traffic.target=traffic_population_target_;snap.traffic.queued=static_cast<int>(traffic_ready_.trips.size());snap.traffic.loading=traffic_loading_;snap.traffic.message=traffic_message_;
     for(const auto& actor:traffic_actors_)snap.traffic.actors.push_back({actor.id,actor.trip.truck,world_->get_pose(actor.body),actor.speed,actor.trip.destination});
     snap.truck=truck_state_;
+    // The wake sources of this tick for the tyre smoke (rg/wake_trail.h): the player's car, then the truck and the traffic sources
+    // the world was given. Copied, so the render thread never reads sim state.
+    snap.wakes.clear();
+    {
+        const auto pose=world_->get_pose(chassis_body_);
+        snap.wakes.push_back(ps::aero::WakeSource{chassis_body_,pose.position,world_->get_motion(chassis_body_).linear,vehicle_desc_.aero.wake});
+        snap.wakes.insert(snap.wakes.end(),published_wakes_.begin(),published_wakes_.end());
+    }
     if(truck_state_.active)snap.truck.pose=world_->get_pose(truck_body_);
     if(trailer_rig_)snap.trailer=trailer_rig_->snapshot(*world_,trailer_car());
     if(walker_&&walker_->active()) {
@@ -1687,7 +1695,7 @@ void Session::update_npc_truck() {
  const int request=truck_request_.exchange(0);
  if(request) {
   if(truck_state_.active){world_->destroy_body(truck_body_);truck_state_.active=false;}
-  world_->set_aero_wakes({});truck_cancel_.store(true);truck_state_.message="Truck removed";
+  world_->set_aero_wakes({});published_wakes_.clear();truck_cancel_.store(true);truck_state_.message="Truck removed";
   if(request>0) {
    if(truck_worker_.joinable()&&!truck_done_.load()){truck_request_.store(request);return;}
    if(truck_worker_.joinable())truck_worker_.join();
@@ -1753,7 +1761,8 @@ void Session::update_npc_truck() {
  const double sine=axis.length();
  if(sine>1e-12)motion.angular=axis*(2*std::atan2(sine,delta_rotation.w)/(sine*dt));
  world_->backend().set_motion(truck_body_,motion);
- world_->set_aero_wakes({ps::aero::WakeSource{truck_body_,pose.position,motion.linear,{60,2,.15,.45,.2}}});
+ published_wakes_.assign(1,ps::aero::WakeSource{truck_body_,pose.position,motion.linear,{60,2,.15,.45,.2}});
+ world_->set_aero_wakes(published_wakes_);
  truck_station_=next_station;truck_state_.speed_m_s=truck_speed_;
 }
 }
@@ -2198,6 +2207,7 @@ void Session::update_traffic(bool clear){
   world_->backend().set_motion(a.body,motion);if((pose.position-anchor).length()<200)wakes.push_back({a.body,pose.position,motion.linear,a.trip.truck?ps::aero::WakeDesc{60,2,.15,.45,.2}:ps::aero::WakeDesc{25,1.2,.12,.3,.12}});
   ++it;
  }
+ published_wakes_=wakes;
  world_->set_aero_wakes(std::move(wakes));
  traffic_stuck_.set_active(stuck_active);
  note_stuck_events(stuck_declared,now);
