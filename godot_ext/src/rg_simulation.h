@@ -19,6 +19,7 @@
 #include "rg/player_mode.h"
 #include "rg/session.h"
 #include "rg/telemetry_model.h"
+#include "rg/tyre_smoke.h"
 #include "rg/world_config.h"
 #include "rg/world_terrain.h"
 #include "rg/weather_cheat.h"
@@ -352,6 +353,19 @@ public:
     // clearing tiers T1..T6 (rg/road_tiers.h), unsmoothed (it is the physics value), zeros without road tiers.
     godot::String load_wet_look(const godot::String& path);
     godot::Dictionary get_wet_look(double dt_s);
+    // Tyre smoke (rg/tyre_smoke.h, RACE-17): load_tyre_smoke(data/world/tyre_smoke.json) -> "" or the error;
+    // get_tyre_smoke_config() -> the render constants {lifetime_s, pool, size_start_m, size_end_m, rise_mps2, drag_per_s,
+    // scene_particle_budget, ...}; update_tyre_smoke(vehicle, wetness, dt, ratio_cap, size_boost) -> one Dictionary per wheel
+    // {intensity, rate_per_s, amount_ratio, opacity, size_scale, rgb (Color), exit_speed_mps, lateral_centre, lateral_half,
+    // puff, puff_particles, puff_size_m, puff_opacity} (empty without a vehicle or config); allocate_tyre_smoke_budget(cars
+    // [{emitters, distance_m, visible, player}]) -> [{ratio_cap, size_boost}]; get_tyre_smoke_cabin(model_id, aabb_min,
+    // aabb_max) -> {centre, half} in the model's axes.
+    godot::Vector3 get_wind_godot() const; // the air's wind in Godot axes (m/s)
+    godot::String load_tyre_smoke(const godot::String& path);
+    godot::Dictionary get_tyre_smoke_config() const;
+    godot::Array update_tyre_smoke(const godot::String& vehicle_name, double wetness, double dt_s, double ratio_cap, double size_boost);
+    godot::Array allocate_tyre_smoke_budget(const godot::Array& cars) const;
+    godot::Dictionary get_tyre_smoke_cabin(const godot::String& model_id, const godot::Vector3& aabb_min, const godot::Vector3& aabb_max) const;
     void configure_traffic(double density,double radius,double minimum,double grip,int maximum);
     void set_visible_traffic(const godot::Array& ids);
     godot::Dictionary get_traffic_state() const;
@@ -472,6 +486,9 @@ private:
     rg::WeatherSync weather_sync_;
     rg::DashboardConfig dashboard_config_;
     rg::WetLookFilter wet_look_;
+    std::optional<rg::TyreSmokeConfig> tyre_smoke_cfg_;
+    std::vector<rg::TyreSmokeWheel> tyre_smoke_wheels_;
+    const void* tyre_smoke_owner_ = nullptr;
     void prepare_weather();
     mutable std::optional<rg::FrameSnapshot> render_snapshot_;
     mutable rg::TelemetryStatic telemetry_static_; // per vehicle, rebuilt when the session or its vehicle changes

@@ -75,6 +75,7 @@ struct TelemetryWheel {
     TelemetryValue live_multiplier;   // this tyre's live multiplier (TyreSnapshot::live_multiplier)
     TelemetryValue visual_scale;      // the World's visual scale (VehicleSnapshot::tyre_visual_scale)
     TelemetryValue slip_speed_mps;
+    TelemetryValue slip_power_w;      // tick mean of the contact patch's sliding power P_x + P_y (tyre smoke's input)
     TelemetryValue burst;             // 0 / 1
     TelemetryValue surface_c, bulk_c; // tread skin temperature, carcass temperature
     TelemetryValue pressure_kpa, cold_pressure_kpa; // hot (gauge) and cold (set) pressure

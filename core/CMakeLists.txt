@@ -120,6 +120,7 @@ add_library(rg_core STATIC
     src/exposure.cpp
     src/climate.cpp
     src/wet_look.cpp
+    src/tyre_smoke.cpp
     src/rail_meshes.cpp
     src/weather_sync.cpp
     src/world_service_client.cpp

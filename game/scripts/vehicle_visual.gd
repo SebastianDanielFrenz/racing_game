@@ -83,6 +83,13 @@ func get_cockpit_mouse() -> Node:
 	var mouse = common.get("mouse") if common != null else null
 	return mouse if mouse != null and is_instance_valid(mouse) else null
 
+# Wheel nodes (entries {susp, steer, wheel, ...}) and the model root, for tyre_smoke.gd.
+func get_wheel_entries() -> Array:
+	return _wheel_nodes
+
+func get_model_root() -> Node3D:
+	return _model_root
+
 func model_loaded() -> bool:
 	return _load_ok
 

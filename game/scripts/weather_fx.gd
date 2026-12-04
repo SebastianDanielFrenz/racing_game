@@ -70,23 +70,21 @@ func _make_particles(snow: bool) -> GPUParticles3D:
 		m.particle_flag_align_y = true
 	p.process_material = m
 	var mesh := QuadMesh.new()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.vertex_color_use_as_albedo = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# A shader (shaders/rain_snow.gdshader) instead of a StandardMaterial3D: the same unshaded billboards plus the car's cabin
+	# cull (cabin_cull.gdshaderinc), so rain and snow never fall into the interior (RACE-17).
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/rain_snow.gdshader")
 	var col: Array = _vec("flake_color" if snow else "drop_color", [1.0, 1.0, 1.0, 0.5])
-	mat.albedo_color = Color(col[0], col[1], col[2], col[3])
+	mat.set_shader_parameter("albedo", Color(col[0], col[1], col[2], col[3]))
 	if snow:
 		var s := float(_cfg.get("flake_size_m", 0.035))
 		mesh.size = Vector2(s, s)
-		mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		mat.set_shader_parameter("fixed_y", false)
 	else:
 		var size: Array = _vec("drop_size_m", [0.012, 0.55])
 		mesh.size = Vector2(size[0], size[1])
 		# Streak faces the camera about its own (velocity-aligned) axis.
-		mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
-		mat.billboard_keep_scale = true
+		mat.set_shader_parameter("fixed_y", true)
 	mesh.material = mat
 	p.draw_pass_1 = mesh
 	add_child(p)

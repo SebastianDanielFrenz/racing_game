@@ -179,6 +179,7 @@ TelemetryModel build_telemetry(const FrameSnapshot& snap, const TelemetryStatic&
             t.live_multiplier.set(ty.live_multiplier);
             t.visual_scale.set(snap.tyre_visual_scale);
             t.slip_speed_mps.set(ty.slip_speed_mps);
+            t.slip_power_w.set(ty.slip_power_w);
             t.burst.set(ty.burst ? 1.0 : 0.0);
             t.surface_c.set(ty.surface_c);
             t.bulk_c.set(ty.bulk_c);

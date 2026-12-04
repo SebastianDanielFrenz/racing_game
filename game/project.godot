@@ -70,6 +70,14 @@ rg_snow_t6={
 "type": "float",
 "value": 0.0
 }
+rg_cabin_xf={
+"type": "transform",
+"value": Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+}
+rg_cabin_half={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
 
 field_region_on={
 "type": "int",

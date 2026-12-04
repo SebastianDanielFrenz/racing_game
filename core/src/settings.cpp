@@ -126,6 +126,8 @@ std::vector<SettingDef> build_schema() {
     s.push_back(make_float("graphics", "rain_density", "Rain drops",
                            "Density of the falling rain and snow around the camera. 0 = none (the road still gets wet).",
                            1.0, 0.0, 1.0, 0.1));
+    s.push_back(make_float("graphics", "smoke_density", "Tyre smoke",
+                           "How much tyre smoke is drawn (0 = none, 1 = the full particle budget).", 1.0, 0.0, 1.0, 0.1));
     s.push_back(make_float("camera", "fov_deg", "Field of view",
                            "Vertical field of view of the driving cameras, in degrees.", 70.0, 50.0, 110.0, 1.0));
     s.push_back(make_float("camera", "body_motion", "Driver body motion",

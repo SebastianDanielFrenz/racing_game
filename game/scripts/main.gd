@@ -117,6 +117,7 @@ var _server_env_override := OS.get_environment("RG_SERVER_URL")
 var _sky: Node            # sky_controller.gd
 var _weather_widget: CanvasLayer # weather_widget.gd (top right)
 var _telemetry: CanvasLayer # telemetry_overlay.gd (RACE-13; off by default, drawn from RgSimulation.get_telemetry)
+var _tyre_smoke: Node3D        # tyre_smoke.gd (RACE-17)
 var _weather_fx: Node3D          # weather_fx.gd (wet look, rain / snow)
 var _overlay: Node
 var _visuals: Node
@@ -545,6 +546,15 @@ func _add_sun_and_sky() -> void:
 		_weather_fx.name = "WeatherFx"
 		_weather_fx.simulation = _simulation
 		add_child(_weather_fx)
+		# Tyre smoke (tyre_smoke.gd, rg/tyre_smoke.h): lit, in world space, never inside the car.
+		if _simulation.has_method("load_tyre_smoke"):
+			_tyre_smoke = load("res://scripts/tyre_smoke.gd").new()
+			_tyre_smoke.name = "TyreSmoke"
+			_tyre_smoke.simulation = _simulation
+			_tyre_smoke.main = self
+			_tyre_smoke.weather_fx = _weather_fx
+			_tyre_smoke.vehicle_name = VEHICLE_NAME
+			add_child(_tyre_smoke)
 
 func get_sky_controller() -> Node:
 	return _sky
@@ -818,6 +828,17 @@ func _build_scene(user_args: PackedStringArray) -> void:
 		weather_cheat_shots.main = self
 		weather_cheat_shots.out_dir = user_args[weather_cheat_index + 1]
 		add_child(weather_cheat_shots)
+	var smoke_shots_index := user_args.find("--tyre-smoke-shots")
+	if smoke_shots_index >= 0 and smoke_shots_index + 1 < user_args.size():
+		var smoke_shots := Node.new()
+		smoke_shots.name = "TyreSmokeShots"
+		smoke_shots.set_script(load("res://scripts/tyre_smoke_shots.gd"))
+		smoke_shots.main = self
+		smoke_shots.out_dir = user_args[smoke_shots_index + 1]
+		var only_index := user_args.find("--tyre-smoke-shots-only")
+		if only_index >= 0 and only_index + 1 < user_args.size():
+			smoke_shots.only = user_args[only_index + 1].split(",")
+		add_child(smoke_shots)
 	var telemetry_shots_index := user_args.find("--telemetry-shots")
 	if telemetry_shots_index >= 0 and telemetry_shots_index + 1 < user_args.size():
 		var telemetry_shots := Node.new()
@@ -2728,6 +2749,9 @@ func _apply_setting(key: String) -> void:
 		"graphics.rain_density":
 			if _weather_fx != null:
 				_weather_fx.density = float(value)
+		"graphics.smoke_density":
+			if _tyre_smoke != null:
+				_tyre_smoke.density = float(value)
 		"difficulty.tyre_wear", "difficulty.tyre_wear_multiplier", "difficulty.tyre_wear_visual_scale", "difficulty.tyre_wear_zones":
 			# Read when the next world loads (the physics World is built with it).
 			_apply_tyre_wear_settings()
