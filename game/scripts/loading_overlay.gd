@@ -39,13 +39,20 @@ func _ready() -> void:
 	_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_panel)
 
+	# Column: the centred content above the attribution, so the two never overlap.
+	var column := VBoxContainer.new()
+	column.set_anchors_preset(Control.PRESET_FULL_RECT)
+	column.offset_left = 24
+	column.offset_right = -24
+	column.offset_bottom = -14
+	_panel.add_child(column)
+	var centre := CenterContainer.new()
+	centre.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(centre)
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	box.grow_vertical = Control.GROW_DIRECTION_BOTH
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_theme_constant_override("separation", 10)
-	_panel.add_child(box)
+	centre.add_child(box)
 
 	_title = Label.new()
 	_title.add_theme_font_size_override("font_size", 34)
@@ -106,13 +113,8 @@ func _ready() -> void:
 	_attribution.add_theme_font_size_override("font_size", 13)
 	_attribution.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_attribution.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_attribution.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_attribution.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_attribution.offset_left = 24
-	_attribution.offset_right = -24
-	_attribution.offset_bottom = -14
 	UiTheme.text(_attribution, &"text_muted")
-	_panel.add_child(_attribution)
+	column.add_child(_attribution)
 	visible = false
 
 var _engine_stage_started_s := -1.0 # when the engine-map stage began (time-left estimate)
