@@ -6,19 +6,43 @@ extends CanvasLayer
 # attaches while a real world runs and releases as soon as it does not, so
 # main.gd only creates it. A destination comes from the F10 address search
 # ("Set as route destination") or set_destination().
+# FARM-8 look: a round minimap top-right (188 layout units at 720p, scaled by the farm curve), a thin white ring with a red
+# north tick, and the guidance as a caption under it: thin white text with the HUD shadow, no box.
 
-const WEATHER_CLEARANCE := 244.0 # weather_widget.gd moves this far from the screen edge, left of the minimap
+const UiTheme := preload("res://scripts/ui/ui_theme.gd")
+const MAP_UNITS := 188.0
+const MARGIN_RIGHT := 24.0
+const MARGIN_TOP := 20.0
+const CAPTION_PX := 14.0
+
+# The frame: a white ring (82 %) just outside the clip and the north tick at its edge.
+class _MapRing extends Control:
+	var map: Control
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UiTheme.follow(self)
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5
+		var w := maxf(1.9, size.x / 200.0 * 2.0)
+		draw_arc(c + Vector2(0, 1), r - w * 0.5, 0.0, TAU, 96, UiTheme.role(&"hud_shadow"), w + 2.0, true)
+		draw_arc(c, r - w * 0.5, 0.0, TAU, 96, UiTheme.faded(&"text_on_scene", 0.82), w, true)
+		var north := deg_to_rad(map.north_screen_deg() if map != null else 0.0)
+		var dir := Vector2(sin(north), -cos(north))
+		draw_line(c + dir * (r - size.x / 200.0 * 9.0), c + dir * r, UiTheme.role(&"danger"), maxf(2.0, size.x / 200.0 * 3.0), true)
 
 var main: Node
 var config_path := ""
 var _nav: Node
 var _minimap: Control
+var _ring: Control
 var _label: Label
 var _attached := false
 var _failed := false
 var _lod_choice: Dictionary = {}
 var _destination: Variant = null
 var _destination_label := ""
+var _k := 0.0
 
 func _ready() -> void:
 	layer = 15
@@ -27,24 +51,41 @@ func _ready() -> void:
 	add_child(_nav)
 	_minimap = Control.new()
 	_minimap.set_script(load("res://scripts/minimap.gd"))
-	_minimap.anchor_left = 1.0
-	_minimap.anchor_right = 1.0
-	_minimap.offset_left = -236.0
-	_minimap.offset_right = -16.0
-	_minimap.offset_top = 16.0
-	_minimap.offset_bottom = 236.0
 	add_child(_minimap)
+	_ring = _MapRing.new()
+	_ring.map = _minimap
+	add_child(_ring)
 	_label = Label.new()
-	_label.anchor_left = 1.0
-	_label.anchor_right = 1.0
-	_label.offset_left = -236.0
-	_label.offset_right = -16.0
-	_label.offset_top = 240.0
+	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UiTheme.text(_label, &"text_on_scene")
+	_label.add_theme_color_override(&"font_shadow_color", UiTheme.role(&"hud_shadow"))
+	_label.add_theme_constant_override(&"shadow_offset_x", 0)
+	_label.add_theme_constant_override(&"shadow_offset_y", 1)
+	_label.add_theme_constant_override(&"shadow_outline_size", 3)
+	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_label)
+	_layout()
 	_set_shown(false)
 	if main != null and main.get("_teleport_dialog") != null and main._teleport_dialog.has_signal("destination_chosen"):
 		main._teleport_dialog.destination_chosen.connect(set_destination)
+
+# Sizes and places from the viewport: the farm curve turns the 720p units into pixels.
+func _layout() -> void:
+	var size := get_viewport().get_visible_rect().size
+	var k := UiTheme.screen_scale(size.y)
+	if is_equal_approx(k, _k) and _minimap.size.x > 0.0:
+		return
+	_k = k
+	var d := MAP_UNITS * k
+	var left := size.x - MARGIN_RIGHT * k - d
+	var top := MARGIN_TOP * k
+	for control: Control in [_minimap, _ring]:
+		control.position = Vector2(left, top)
+		control.size = Vector2(d, d)
+	_label.add_theme_font_size_override(&"font_size", int(round(CAPTION_PX * k)))
+	_label.position = Vector2(left - 60.0 * k, top + d + 4.0 * k)
+	_label.size = Vector2(d + 60.0 * k, 0.0)
 
 func set_view_lod(choice: Dictionary) -> void:
 	_lod_choice = choice
@@ -59,9 +100,8 @@ func set_destination(point: Vector2, label: String = "") -> void:
 
 func _set_shown(shown: bool) -> void:
 	_minimap.visible = shown
+	_ring.visible = shown
 	_label.visible = shown
-	if main != null and main.get("_weather_widget") != null:
-		main._weather_widget.set_right_margin(WEATHER_CLEARANCE if shown else main._weather_widget.RIGHT_MARGIN)
 
 func _plan() -> void:
 	if not _attached or _destination == null:
@@ -76,6 +116,8 @@ func _plan() -> void:
 var _guidance_wait_s := 0.0 # guidance text and map requests at 10 Hz (perf, 2026-10-15); the car marker every frame
 
 func _process(delta: float) -> void:
+	_layout()
+	_ring.queue_redraw()
 	var running: bool = main != null and main.world_state == "running" and main.world_kind == "real_world"
 	if not running:
 		if _attached or _failed:

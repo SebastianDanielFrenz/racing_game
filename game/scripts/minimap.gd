@@ -58,7 +58,10 @@ class _FieldLayer extends Node2D:
 # The car, drawn over the lines. At the centre pointing up, except while flying.
 class _CarMarker extends Node2D:
 	func _draw() -> void:
-		draw_colored_polygon(PackedVector2Array([Vector2(0, -8), Vector2(6, 6), Vector2(-6, 6)]), UiTheme.role(&"map_self"))
+		var tri := PackedVector2Array([Vector2(0, -8), Vector2(6, 6), Vector2(-6, 6)])
+		draw_colored_polygon(tri, UiTheme.role(&"map_self"))
+		tri.append(tri[0])
+		draw_polyline(tri, UiTheme.role(&"text_on_scene"), 1.5, true)
 
 # The drone from above, at the centre with its nose up, only while flying.
 class _DroneMarker extends Node2D:
@@ -71,6 +74,7 @@ class _DroneMarker extends Node2D:
 
 func _ready() -> void:
 	clip_contents = true
+	clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layer = _MapLayer.new()
 	_layer.map = self
@@ -137,7 +141,8 @@ func set_drone(session_xy: Vector2, yaw_deg: float, car_xy: Vector2, car_yaw_deg
 	_place_layer()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), UiTheme.role(&"surface_map"))
+	# Round (FARM-8): the ground disc is the mask the children are clipped to (clip_children draws the parent, then clips them to it).
+	draw_circle(size * 0.5, minf(size.x, size.y) * 0.5, UiTheme.faded(&"surface_map", 0.82))
 
 func _on_resized() -> void:
 	_redraw_layers()
@@ -176,14 +181,16 @@ func _place_markers() -> void:
 	if not _flying:
 		_marker.position = middle
 		_marker.rotation = 0.0
+		_marker.scale = Vector2.ONE * _marker_scale()
 		_marker.modulate.a = 1.0
 		return
 	var offset: Vector2 = _layer.transform.basis_xform(_car - _centre)
-	var room := (middle - Vector2(EDGE_MARGIN_PX, EDGE_MARGIN_PX)).max(Vector2.ZERO)
-	var fit: float = min(room.x / max(abs(offset.x), 1e-6), room.y / max(abs(offset.y), 1e-6))
+	var room_r: float = maxf(minf(middle.x, middle.y) - EDGE_MARGIN_PX, 0.0)
+	var fit: float = room_r / maxf(offset.length(), 1e-6)
 	var pinned := fit < 1.0
 	_marker.position = middle + (offset * fit if pinned else offset)
 	_marker.modulate.a = PINNED_ALPHA if pinned else 1.0
+	_marker.scale = Vector2.ONE * _marker_scale()
 	_marker.rotation = _layer.transform.basis_xform(Vector2(cos(_car_yaw_rad), sin(_car_yaw_rad))).angle() + PI * 0.5
 
 # Called by _MapLayer._draw: widths are in session metres, so they come out in pixels after the layer's scale.
@@ -273,3 +280,13 @@ static func _edge_offset(dir: Vector2, prev_dir: Vector2) -> Vector2:
 	if bisector.is_zero_approx():
 		bisector = dir.orthogonal()
 	return bisector * length
+
+# The own-vehicle icon is 25 of the 200 design units: about 1.6x the 14 px triangle at the 188 unit size.
+func _marker_scale() -> float:
+	return maxf(size.x / 200.0 * 1.6, 0.5)
+
+# Where north points on the minimap, in degrees clockwise from the top (the map is heading-up).
+func north_screen_deg() -> float:
+	if _layer == null:
+		return 0.0
+	return rad_to_deg(Vector2.UP.angle_to(_layer.transform.y))
