@@ -234,7 +234,8 @@ func _rebuild_menu() -> void:
 	if sky == null:
 		return
 	var s: Dictionary = sky.get_state()
-	_menu_box.add_child(_heading("Time of day"))
+	var time_head := _heading("Time of day  %s" % _hhmm(float(s["local_time_h"])))
+	_menu_box.add_child(time_head)
 	_slider = HSlider.new()
 	_slider.editable = not bool(s.get("server_authoritative", false))
 	_slider.min_value = 0.0
@@ -243,25 +244,25 @@ func _rebuild_menu() -> void:
 	_slider.value = float(s["local_time_h"])
 	_slider.custom_minimum_size = Vector2(260, 20)
 	_slider.value_changed.connect(_on_slider)
+	_slider.value_changed.connect(func(v: float) -> void: time_head.text = "Time of day  %s" % _hhmm(v))
 	_menu_box.add_child(_slider)
-	var groups := {"time": null, "rate": null, "temp": null, "weather": null}
-	for item in sky.get_menu():
+	var authoritative := bool(s.get("server_authoritative", false))
+	var menu: Array = sky.get_menu()
+	_add_rate_slider(menu, authoritative)
+	_add_temp_slider(s, authoritative)
+	var groups := {"weather": null}
+	for item in menu:
 		var group: String = item["group"]
 		if not groups.has(group):
 			continue
 		if groups[group] == null:
-			if group == "rate":
-				_menu_box.add_child(_heading("Time speed (also road drying, snow melt)"))
-			elif group == "temp":
-				_menu_box.add_child(_heading("Temperature"))
-			elif group == "weather":
-				_menu_box.add_child(_heading("Weather"))
+			_menu_box.add_child(_heading("Weather"))
 			var flow := HFlowContainer.new()
 			_menu_box.add_child(flow)
 			groups[group] = flow
 		var button := Button.new()
 		button.text = item["label"]
-		button.toggle_mode = group != "time"
+		button.toggle_mode = true
 		button.button_pressed = item["selected"]
 		button.disabled = not item["enabled"]
 		button.tooltip_text = item["reason"]
@@ -281,6 +282,92 @@ func _rebuild_menu() -> void:
 	UiTheme.text(note, &"text_muted")
 	note.visible = note.text != "Greyed out: "
 	_menu_box.add_child(note)
+
+# Time speed: one slider stop per menu rate ("rate:<i>"), the label shows the chosen one.
+func _add_rate_slider(menu: Array, authoritative: bool) -> void:
+	var rates: Array = []
+	var current := 0
+	for item in menu:
+		if item["group"] == "rate":
+			if item["selected"]:
+				current = rates.size()
+			rates.append(item)
+	if rates.is_empty():
+		return
+	var head := _heading("Time speed  %s" % rates[current]["label"])
+	_menu_box.add_child(head)
+	var slider := HSlider.new()
+	slider.min_value = 0
+	slider.max_value = rates.size() - 1
+	slider.step = 1
+	slider.tick_count = rates.size()
+	slider.ticks_on_borders = true
+	slider.value = current
+	slider.editable = not authoritative
+	slider.custom_minimum_size = Vector2(260, 20)
+	slider.value_changed.connect(func(v: float) -> void:
+		var item: Dictionary = rates[int(v)]
+		head.text = "Time speed  %s" % item["label"]
+		_choose_keep(String(item["id"])))
+	_menu_box.add_child(slider)
+
+# Temperature: "Climate" check box, else a slider in whole degrees.
+func _add_temp_slider(s: Dictionary, authoritative: bool) -> void:
+	if not bool(s.get("physics_weather", false)):
+		return
+	var fixed_c := float(s.get("temp_override_c", NAN))
+	var climate := is_nan(fixed_c)
+	var shown := roundf(float(s.get("air_temp_c", 15.0))) if climate else fixed_c
+	if is_nan(shown):
+		shown = 15.0
+	var head := _heading("Temperature  %s" % ("Climate" if climate else "%d °C" % int(shown)))
+	_menu_box.add_child(head)
+	var row := HBoxContainer.new()
+	var box := CheckBox.new()
+	box.text = "Climate"
+	box.button_pressed = climate
+	box.disabled = authoritative
+	box.focus_mode = Control.FOCUS_NONE
+	var slider := HSlider.new()
+	slider.min_value = -30.0
+	slider.max_value = 40.0
+	slider.step = 1.0
+	slider.value = shown
+	slider.editable = not authoritative and not climate
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.custom_minimum_size = Vector2(170, 20)
+	box.toggled.connect(func(on: bool) -> void:
+		slider.editable = not on
+		_set_temp(NAN if on else slider.value)
+		head.text = "Temperature  %s" % ("Climate" if on else "%d °C" % int(slider.value)))
+	slider.value_changed.connect(func(v: float) -> void:
+		if box.button_pressed:
+			return
+		head.text = "Temperature  %d °C" % int(v)
+		_set_temp(v))
+	row.add_child(box)
+	row.add_child(slider)
+	_menu_box.add_child(row)
+
+func _hhmm(h: float) -> String:
+	var m := int(roundf(fposmod(h, 24.0) * 60.0)) % 1440
+	return "%02d:%02d" % [floori(m / 60.0), m % 60]
+
+func _set_temp(c: float) -> void:
+	var sky = _sky()
+	if sky == null:
+		return
+	sky.set_temperature_override_c(c)
+	sky_controller.apply_now()
+	_accum = 1.0
+
+# Like _choose, but keeps the menu (a rebuild would drop the slider being dragged).
+func _choose_keep(id: String) -> void:
+	var sky = _sky()
+	if sky == null or not sky.choose(id):
+		return
+	sky_controller.apply_now()
+	_accum = 1.0
 
 func _first_reason(items: Array) -> String:
 	for item in items:

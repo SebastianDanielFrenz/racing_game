@@ -61,6 +61,8 @@ bool RgSky::initialize(const godot::String& sky_json_path, const godot::String& 
 void RgSky::advance(double dt) { if (tw_) { if (remote_) remote_->advance(*tw_, dt); else tw_->advance(dt); } }
 void RgSky::set_local_time_h(double h) { if (tw_ && !remote_) tw_->clock().set_local_time_h(h); }
 void RgSky::set_rate(double r) { if (tw_ && !remote_) tw_->clock().set_rate(r); }
+// A fixed air temperature for the menu slider; NaN = the climate.
+void RgSky::set_temperature_override_c(double c) { if (tw_ && !remote_) tw_->set_temperature_override_c(c); }
 void RgSky::set_date(std::int64_t year, std::int64_t month, std::int64_t day) {
     if (!tw_ || remote_) return;
     rg::CivilDate d;
@@ -100,6 +102,7 @@ godot::Dictionary RgSky::get_state() {
     d["weather_dynamic"] = s.weather_dynamic;
     d["weather_blend"] = s.weather_blend;
     d["air_temp_c"] = s.air_temp_c; // NaN without a climate
+    d["temp_override_c"] = tw_->temperature_override_c(); // NaN = the climate
     d["physics_weather"] = tw_->climate() != nullptr;
     d["illuminance_lux"] = s.lighting.illuminance_lux;
     d["exposure"] = s.exposure;
@@ -138,6 +141,7 @@ void RgSky::_bind_methods() {
     ClassDB::bind_method(D_METHOD("advance", "real_dt_s"), &RgSky::advance);
     ClassDB::bind_method(D_METHOD("set_local_time_h", "hours"), &RgSky::set_local_time_h);
     ClassDB::bind_method(D_METHOD("set_rate", "rate"), &RgSky::set_rate);
+    ClassDB::bind_method(D_METHOD("set_temperature_override_c", "celsius"), &RgSky::set_temperature_override_c);
     ClassDB::bind_method(D_METHOD("set_date", "year", "month", "day"), &RgSky::set_date);
     ClassDB::bind_method(D_METHOD("get_state"), &RgSky::get_state);
     ClassDB::bind_method(D_METHOD("get_menu"), &RgSky::get_menu);
