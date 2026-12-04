@@ -49,9 +49,9 @@
 .PARAMETER G2mCache     geo2map source/derived store root written to RG_G2M_CACHE in the
                         play scripts (default: $env:RG_G2M_CACHE, else S:\claude_code\geo2map_cache).
 .PARAMETER G2mHome      geo2map home-region cache written to RG_G2M_HOME (default: $env:RG_G2M_HOME,
-                        else the main checkout's S:\claude_code\racing_game\cache\g2m\home-r1).
+                        else S:\claude_code\_scratch\GAME-2-3\drive_home, baked for the current code).
 .PARAMETER WorldConfig  World config written to RG_WORLD_CONFIG in the play scripts, relative to the
-                        snapshot root (default data/world/world_config_rhein_main_hessen.json, the home region).
+                        snapshot root (default data/world/world_config.json, the home region drive_home was baked for).
 .PARAMETER DryRun       Write only the play*.cmd files into -DryRunDir (default: a new folder under
                         %TEMP%) and exit: no build, no copy, nothing written to -OutRoot.
 .PARAMETER DryRunDir    Target folder for -DryRun.
@@ -65,7 +65,7 @@ param(
     [string]$OutRoot = 'S:\claude_code\racing_game_releases',
     [string]$G2mCache,
     [string]$G2mHome,
-    [string]$WorldConfig = 'data/world/world_config_rhein_main_hessen.json',
+    [string]$WorldConfig = 'data/world/world_config.json',
     [switch]$DryRun,
     [string]$DryRunDir
 )
@@ -87,7 +87,7 @@ if ($Keep -lt 1) { throw "-Keep must be at least 1" }
 # that out/run_home_region.ps1 uses. Resolving relative to $repoRoot is wrong for a worktree at
 # another depth (it produced <parent>\geo2map_cache and <worktree>\cache\g2m\home-r1 before).
 $sharedG2mCache  = 'S:\claude_code\geo2map_cache'
-$mainG2mHome     = 'S:\claude_code\racing_game\cache\g2m\home-r1'
+$mainG2mHome     = 'S:\claude_code\_scratch\GAME-2-3\drive_home'
 $g2mCache = if ($G2mCache) { $G2mCache } elseif ($env:RG_G2M_CACHE) { $env:RG_G2M_CACHE } else { $sharedG2mCache }
 $g2mHome  = if ($G2mHome)  { $G2mHome }  elseif ($env:RG_G2M_HOME)  { $env:RG_G2M_HOME }  else { $mainG2mHome }
 if (-not (Test-Path -LiteralPath $g2mCache -PathType Container)) { throw "geo2map cache folder does not exist: $g2mCache (pass -G2mCache)" }
