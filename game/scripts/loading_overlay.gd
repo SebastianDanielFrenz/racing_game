@@ -147,7 +147,7 @@ func show_loading(world_label: String, st: Dictionary, elapsed_s: float, footer:
 		var mark: TextureRect = row["mark"]
 		label.text = STAGE_TEXT[STAGES[i]]
 		mark.modulate.a = 0.6 if done else 0.0 # the check keeps its width, so the words do not jump
-		label.modulate = Color(1, 1, 1, 0.55 if done else (1.0 if i == current else 0.4))
+		label.modulate.a = 0.55 if done else (1.0 if i == current else 0.4)
 	var total: int = int(st.get("prime_total", 0))
 	var gate_total: int = int(st.get("gate_total", 0))
 	var engine_total: int = int(st.get("engine_maps_total", 0))
