@@ -829,12 +829,16 @@ func _build_scene(user_args: PackedStringArray) -> void:
 		weather_cheat_shots.out_dir = user_args[weather_cheat_index + 1]
 		add_child(weather_cheat_shots)
 	var smoke_shots_index := user_args.find("--tyre-smoke-shots")
+	var smoke_day_index := user_args.find("--tyre-smoke-day-shots")
+	if smoke_day_index >= 0 and (smoke_shots_index < 0 or smoke_day_index < smoke_shots_index):
+		smoke_shots_index = smoke_day_index
 	if smoke_shots_index >= 0 and smoke_shots_index + 1 < user_args.size():
 		var smoke_shots := Node.new()
 		smoke_shots.name = "TyreSmokeShots"
 		smoke_shots.set_script(load("res://scripts/tyre_smoke_shots.gd"))
 		smoke_shots.main = self
 		smoke_shots.out_dir = user_args[smoke_shots_index + 1]
+		smoke_shots.day_only = smoke_day_index == smoke_shots_index
 		var only_index := user_args.find("--tyre-smoke-shots-only")
 		if only_index >= 0 and only_index + 1 < user_args.size():
 			smoke_shots.only = user_args[only_index + 1].split(",")

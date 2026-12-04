@@ -39,8 +39,10 @@ public:
     SmokeGrid(int nx, int ny, int nz);
     // Builds the grid of `car` (the emitter slot) from the sim's puffs. `camera_distance_m` picks the cell size; `yaw_rad` the alignment.
     // Allocation-free. Returns false (and an empty grid) when the car has no puffs.
+    // `focus`/`focus_radius_m` (optional): only puffs within this radius of the emitting car shape the box. A long
+    // high-speed trail otherwise pushes the fixed-size box far behind the car and the near smoke is clipped away.
     bool build(const SmokeSim& sim, const TyreSmokeConfig& cfg, std::uint16_t car, double yaw_rad, double camera_distance_m,
-               std::span<const SmokeCarCollider> cars);
+               std::span<const SmokeCarCollider> cars, const ps::Vec3& focus = {}, double focus_radius_m = 0.0);
     [[nodiscard]] const SmokeGridTransform& transform() const { return tf_; }
     [[nodiscard]] const SmokeGridStats& stats() const { return stats_; }
     // density (mass per m^3), x fastest, then y, then z.

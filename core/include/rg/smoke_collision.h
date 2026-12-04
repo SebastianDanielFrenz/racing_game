@@ -142,4 +142,34 @@ private:
     std::uint64_t queries_ = 0;
 };
 
+// Combined source: a cell is solid when EITHER source says so, a region empty only when BOTH are. Used to add the
+// buildings (loaded footprints, not in the physics world) next to PhysicsStaticSource.
+class CompositeStaticSource final : public ISmokeStaticSource {
+public:
+    CompositeStaticSource(ISmokeStaticSource& a, ISmokeStaticSource& b) : a_(a), b_(b) {}
+    bool region_empty(const ps::Vec3& centre, const ps::Vec3& half) override { return a_.region_empty(centre, half) && b_.region_empty(centre, half); }
+    bool cell_solid(const ps::Vec3& centre, double probe_radius) override { return a_.cell_solid(centre, probe_radius) || b_.cell_solid(centre, probe_radius); }
+
+private:
+    ISmokeStaticSource& a_;
+    ISmokeStaticSource& b_;
+};
+
+class BuildingFootprints;
+class BuildingObstacles;
+
+// The game's building footprints as a smoke SDF source (the physics world has no buildings). Outlines + height, already
+// used for the cinematic camera obstacles. A tile that has not loaded counts as empty, never as a wall.
+class BuildingsStaticSource final : public ISmokeStaticSource {
+public:
+    explicit BuildingsStaticSource(const BuildingFootprints& footprints) : footprints_(&footprints) {}
+    explicit BuildingsStaticSource(const BuildingObstacles& obstacles) : obstacles_(&obstacles) {}
+    bool region_empty(const ps::Vec3& centre, const ps::Vec3& half) override;
+    bool cell_solid(const ps::Vec3& centre, double probe_radius) override;
+
+private:
+    const BuildingFootprints* footprints_ = nullptr;
+    const BuildingObstacles* obstacles_ = nullptr;
+};
+
 } // namespace rg

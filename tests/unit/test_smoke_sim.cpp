@@ -12,7 +12,13 @@
 //  - smoke_grid.cpp: cabin zeroing without the half-cell margin                                   -> "grid sum ... cabin" failed (margin case)
 //  - smoke_sim.cpp: emit() ignoring the pool capacity (spawn without the alive_ >= size check)    -> "the budget holds" failed
 //  - smoke_sim.cpp: step() building a std::vector per frame                                       -> "no heap allocation" failed
+// S2 additions (recorded in progress_s2.md):
+//  - smoke_collision.cpp/smoke_runtime: BuildingsStaticSource::region_empty always true            -> "a puff does not pass through a building" failed
+//  - smoke_runtime.h: SmokeGridBuffer::read() returned write() (same slot)                        -> "a frame read is always complete" failed
+//  - smoke_grid.cpp: focus filter ignored and the z span centred again                            -> "a long trail keeps the fixed box on the near smoke" failed
+#include "rg/building_footprints.h"
 #include "rg/smoke_grid.h"
+#include "rg/smoke_runtime.h"
 #include "rg/smoke_sim.h"
 #include "rg/wake_trail.h"
 
@@ -28,6 +34,9 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <atomic>
+#include <array>
+#include <thread>
 
 namespace {
 
@@ -313,6 +322,30 @@ TEST_CASE("smoke grid: the grid sum equals the puff mass, minus what the cabin z
     CHECK_FALSE(grid.build(sim, cfg, 9, 0.0, 5.0, {}));
 }
 
+TEST_CASE("smoke grid: a long trail keeps the fixed box on the near smoke and above the ground", "[tyre_smoke][smoke_grid]") {
+    const auto cfg = shipped();
+    rg::SmokeSim sim(cfg, 1024);
+    // A 200 m high-speed trail (as at ~200 km/h) plus the fresh smoke around the car at the origin.
+    for (int i = 0; i < 400; ++i) sim.spawn(puff_at({-0.5 * i, 0.0, 0.4 + 0.002 * (i % 100)}, {0, 0, 0}, 1.0, 0));
+    for (int i = 0; i < 20; ++i) sim.spawn(puff_at({-0.3 * i, 0.1 * (i % 5), 0.4 + 0.03 * i}, {0, 0, 0}, 2.0, 0));
+    rg::SmokeGrid grid(static_cast<int>(cfg.grid_cells_x), static_cast<int>(cfg.grid_cells_y), static_cast<int>(cfg.grid_cells_z));
+    // Focused on the car at the origin: the box must stay there, not centre itself 100 m down the old trail.
+    REQUIRE(grid.build(sim, cfg, 0, 0.0, 10.0, {}, {0.0, 0.0, 0.4}, 12.0));
+    const auto& tf = grid.transform();
+    const double centre_x = tf.origin.x + 0.5 * tf.nx * tf.cell_m;
+    const double centre_y = tf.origin.y + 0.5 * tf.ny * tf.cell_m;
+    CHECK(std::abs(centre_x) < 12.0 + tf.nx * tf.cell_m); // within the focus radius plus one box length
+    CHECK(std::abs(centre_y) < 12.0);
+    // Bottom just below the lowest near puff (kernel margin), never half the box underground.
+    CHECK(tf.origin.z > -2.0);
+    CHECK(grid.stats().clipped_mass > 0.0); // the far tail is deliberately out of the fixed box
+    // Without a focus the same build centres its 12 m box on the whole 200 m cloud and covers almost none of the near smoke.
+    rg::SmokeGrid whole(static_cast<int>(cfg.grid_cells_x), static_cast<int>(cfg.grid_cells_y), static_cast<int>(cfg.grid_cells_z));
+    REQUIRE(whole.build(sim, cfg, 0, 0.0, 10.0, {}, {}, 0.0));
+    const double whole_centre_x = whole.transform().origin.x + 0.5 * whole.transform().nx * whole.transform().cell_m;
+    CHECK(whole_centre_x < -40.0); // the old behaviour: the box sat far down the trail
+}
+
 TEST_CASE("smoke sim: the budget holds", "[tyre_smoke][smoke_sim]") {
     const auto cfg = shipped();
     const std::size_t budget = static_cast<std::size_t>(cfg.scene_particle_budget);
@@ -436,6 +469,104 @@ TEST_CASE("smoke collision: an SDF built over several ticks equals the one built
     CHECK_FALSE(spread.building());
     for (double x = 0; x < 20; x += 0.7)
         for (double z = 0.2; z < 5; z += 0.9) CHECK(spread.sample({x, 1.0, z}, nullptr) == once.sample({x, 1.0, z}, nullptr));
+}
+
+TEST_CASE("smoke collision: a puff does not pass through a building", "[tyre_smoke][smoke_collision][buildings]") {
+    const auto cfg = shipped();
+    // A solid block, 10..16 x -6..6, ground to 20 m: the physics world has no buildings, so this is the game's footprint data.
+    rg::BuildingFootprints footprints;
+    footprints.add({{10.0, -6.0}, {16.0, -6.0}, {16.0, 6.0}, {10.0, 6.0}}, 0.0, 20.0);
+    CHECK_FALSE(footprints.region_empty(std::array<double, 3>{9.0, -1.0, 1.0}.data(), std::array<double, 3>{11.0, 1.0, 3.0}.data()));
+    CHECK(footprints.region_empty(std::array<double, 3>{-40.0, -1.0, 1.0}.data(), std::array<double, 3>{-30.0, 1.0, 3.0}.data()));
+    rg::BuildingsStaticSource source(footprints);
+    rg::SmokeSdf sdf(static_cast<int>(cfg.sdf_cells_x), static_cast<int>(cfg.sdf_cells_y), static_cast<int>(cfg.sdf_cells_z), cfg.sdf_cell_m,
+                     cfg.sdf_max_distance_m);
+    rg::SmokeSdfStats st;
+    sdf.build({8, 0, 3}, source, cfg.sdf_probe_radius_fraction, &st);
+    REQUIRE(sdf.valid());
+    CHECK(st.solid_cells > 0);
+    CHECK(sdf.sample({12.0, 0.0, 2.0}, nullptr) < 0.0); // inside the building is solid
+    CHECK(sdf.sample({7.0, 0.0, 2.0}, nullptr) > 0.3);  // in front of it is free
+
+    rg::SmokeSim sim(cfg, 256);
+    rg::SmokeStepInputs in;
+    in.ground = {flat_ground, nullptr};
+    in.sdf = &sdf;
+    in.wind = {9, 0, 0};
+    for (int i = 0; i < 60; ++i) sim.spawn(puff_at({3.0 + 0.05 * i, -2.0 + 0.07 * i, 2.0 + 0.03 * (i % 7)}, {8, 0, 0}, 1.0, 0));
+    bool touched = false;
+    for (int i = 0; i < 420; ++i) {
+        in.time_s = i / 60.0;
+        sim.step(1.0 / 60.0, in);
+        touched = touched || sim.stats().collided > 0;
+        for (const rg::SmokePuff& p : sim.puffs()) {
+            if (!p.alive) continue;
+            const bool inside = p.pos.x > 10.0 && p.pos.x < 16.0 && std::abs(p.pos.y) < 6.0 && p.pos.z > 0.0 && p.pos.z < 20.0;
+            REQUIRE_FALSE(inside); // a puff never gets into (or through) the building
+        }
+    }
+    CHECK(touched); // the SDF was actually hit, not merely avoided
+}
+
+TEST_CASE("smoke grid buffer: a frame read is always complete (no torn read)", "[tyre_smoke][smoke_runtime]") {
+    rg::SmokeGridBuffer buffer;
+    constexpr std::size_t kBytes = 4096;
+    // Seed all three slots so the very first read is a complete published frame.
+    for (int seed = 0; seed < 3; ++seed) {
+        rg::SmokeGridFrame& f = buffer.write();
+        f.tick = 0;
+        f.count = 1;
+        rg::SmokeGridSlot& s = f.grids[0];
+        s.valid = true;
+        s.empty = false;
+        s.tf.nx = 8;
+        s.tf.ny = 8;
+        s.tf.nz = 16;
+        if (s.rgba.size() != kBytes) s.rgba.assign(kBytes, 0);
+        for (auto& b : s.rgba) b = 0;
+        f.grids[1].valid = false;
+        buffer.publish();
+        (void)buffer.read();
+    }
+    std::atomic<bool> go{false};
+    std::atomic<bool> stop{false};
+    constexpr int kIterations = 60000;
+    std::thread writer([&] {
+        go.store(true, std::memory_order_release);
+        for (int i = 1; i <= kIterations; ++i) {
+            rg::SmokeGridFrame& f = buffer.write();
+            const std::uint8_t v = static_cast<std::uint8_t>(i * 37);
+            f.tick = static_cast<std::uint64_t>(i);
+            f.count = 1;
+            rg::SmokeGridSlot& s = f.grids[0];
+            s.valid = true;
+            s.tf.nx = 8;
+            s.tf.ny = 8;
+            s.tf.nz = 16;
+            if (s.rgba.size() != kBytes) s.rgba.assign(kBytes, 0);
+            for (auto& b : s.rgba) b = v;
+            f.grids[1].valid = false;
+            buffer.publish();
+        }
+        stop.store(true, std::memory_order_release);
+    });
+    while (!go.load(std::memory_order_acquire)) {}
+    int reads = 0;
+    while (!stop.load(std::memory_order_acquire)) {
+        const rg::SmokeGridFrame& f = buffer.read();
+        REQUIRE(f.count == 1);
+        REQUIRE(f.grids[0].valid);
+        REQUIRE(f.grids[0].rgba.size() == kBytes);
+        const std::uint8_t want = static_cast<std::uint8_t>(f.tick * 37);
+        for (const auto b : f.grids[0].rgba) {
+            if (b != want) {
+                FAIL("torn read: tick " << f.tick << " expected " << int(want) << " got " << int(b));
+            }
+        }
+        ++reads;
+    }
+    writer.join();
+    CHECK(reads > 100);
 }
 
 // Cost numbers (hidden; run with "[smoke_cost]"): sim + wake + splat per frame for one car with a full pool and for eight cars, and the SDF build.

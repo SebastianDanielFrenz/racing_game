@@ -18,6 +18,7 @@
 #include "rg/camera_math.h"
 #include "rg/player_mode.h"
 #include "rg/session.h"
+#include "rg/smoke_collision.h"
 #include "rg/telemetry_model.h"
 #include "rg/tyre_smoke.h"
 #include "rg/world_config.h"
@@ -366,6 +367,21 @@ public:
     godot::Array update_tyre_smoke(const godot::String& vehicle_name, double wetness, double dt_s, double ratio_cap, double size_boost);
     godot::Array allocate_tyre_smoke_budget(const godot::Array& cars) const;
     godot::Dictionary get_tyre_smoke_cabin(const godot::String& model_id, const godot::Vector3& aabb_min, const godot::Vector3& aabb_max) const;
+    // S2: the smoke runs on the session's stepping thread (rg/smoke_runtime.h). get_tyre_smoke_grids() returns one
+    // Dictionary per finished grid {empty, car, origin (Godot, origin-relative), x_axis, y_axis, cell_m, nx, ny, nz,
+    // rgba (PackedByteArray)}; the renderer only uploads them. get_tyre_smoke_cost() reports the sim-thread cost.
+    // set_tyre_smoke_wetness feeds the law's rain suppression. sync_tyre_smoke_world() keeps the building footprints
+    // loaded around the car so the static SDF has them (flat world: no-op).
+    godot::Array get_tyre_smoke_grids();
+    godot::Dictionary get_tyre_smoke_cost() const;
+    void set_tyre_smoke_wetness(double wetness);
+    void set_tyre_smoke_player_cabin(const godot::Vector3& centre, const godot::Vector3& half);
+    void clear_tyre_smoke();
+    void sync_tyre_smoke_world();
+    // Shots/bench only: a flat-world test building ahead of the car as a smoke obstacle (the physics world has none here).
+    // Returns {centre (Godot, origin-relative), size (Godot axes)} for a matching visible box, or {} without a session.
+    godot::Dictionary add_tyre_smoke_test_building(double ahead_m, double half_width_m, double half_length_m, double height_m);
+    void clear_tyre_smoke_test_building();
     void configure_traffic(double density,double radius,double minimum,double grip,int maximum);
     void set_visible_traffic(const godot::Array& ids);
     godot::Dictionary get_traffic_state() const;
@@ -489,6 +505,11 @@ private:
     std::optional<rg::TyreSmokeConfig> tyre_smoke_cfg_;
     std::vector<rg::TyreSmokeWheel> tyre_smoke_wheels_;
     const void* tyre_smoke_owner_ = nullptr;
+    std::string tyre_smoke_path_; // re-applied to every new Session (load_tyre_smoke runs before the world loads)
+    std::unique_ptr<rg::BuildingsStaticSource> smoke_buildings_source_; // wraps cinematic_obstacles_ for the smoke SDF
+    std::unique_ptr<rg::BuildingFootprints> smoke_test_footprints_;     // shots/bench test building in the flat world
+    std::unique_ptr<rg::BuildingsStaticSource> smoke_test_source_;
+    void apply_tyre_smoke_to_session();
     void prepare_weather();
     mutable std::optional<rg::FrameSnapshot> render_snapshot_;
     mutable rg::TelemetryStatic telemetry_static_; // per vehicle, rebuilt when the session or its vehicle changes

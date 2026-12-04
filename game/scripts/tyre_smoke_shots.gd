@@ -1,16 +1,16 @@
 extends Node
-# game/scripts/tyre_smoke_shots.gd - `--tyre-smoke-shots <dir>` (needs a real window; run it off screen). Drives the car through
-# a burnout, a drift and a hard-braking lock-up in daylight, then at night, and saves PNGs plus RG_SMOKE lines with the live
-# numbers (per wheel: slip power, intensity, emitting particles) and the frame cost. Shots:
-#   burnout_chase, burnout_cockpit (nothing inside the car), drift_chase, lockup_chase, rain_cockpit (cull on) and
-#   rain_cockpit_cull_off (what the cabin cull removes), night_burnout_rear (brake lights on), night_follower (a follower's
-#   headlights, emulated by two spots, into the cloud), night_dense_vs_thin (the same lamp behind a dense and a thin puff).
-# `--tyre-smoke-shots-only <name>[,<name>]` runs a subset.
+# game/scripts/tyre_smoke_shots.gd - `--tyre-smoke-shots <dir>` drives the car through burnouts, a drift and a lock-up and
+# saves PNGs plus RG_SMOKE lines with the simulation cost. `--tyre-smoke-day-shots <dir>` runs only the S2 daylight set
+# (burnout chase + cockpit, drift, lock-up, smoke near a test building). `--tyre-smoke-shots-only <name>[,<name>]` runs a
+# subset. Needs a real window; run it off screen.
+#
+# The smoke is the S2 own density-grid renderer (tyre_smoke.gd + shaders/tyre_smoke.gdshader), not GPUParticles3D.
 
-const TIMEOUT_S := 600.0
+const TIMEOUT_S := 900.0
 var main: Node
 var out_dir: String = ""
 var only: PackedStringArray = []
+var day_only := false
 
 func _ready() -> void:
 	_run.call_deferred()
@@ -30,6 +30,49 @@ func _shot(name: String) -> void:
 	var size := get_viewport().get_visible_rect().size
 	var path := out_dir.path_join("%s_%dx%d.png" % [name, int(size.x), int(size.y)])
 	print("RG_SMOKE SHOT %s err=%d" % [path, get_viewport().get_texture().get_image().save_png(path)])
+	_log_grids()
+
+# The same frame with and without the smoke boxes: a pixel difference proves the raymarch really drew (and where). The
+# physics is paused first so the car and camera are identical in both pictures.
+func _shot_pair(name: String) -> void:
+	var smoke: Node = main._tyre_smoke
+	var sim: Node = main.get_simulation()
+	sim.set_paused(true)
+	await _frames(12)
+	await RenderingServer.frame_post_draw
+	var size := get_viewport().get_visible_rect().size
+	var off := out_dir.path_join("%s_nosmoke_%dx%d.png" % [name, int(size.x), int(size.y)])
+	smoke.visible = false
+	await _frames(3)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(off)
+	smoke.visible = true
+	await _frames(3)
+	await RenderingServer.frame_post_draw
+	var path := out_dir.path_join("%s_%dx%d.png" % [name, int(size.x), int(size.y)])
+	print("RG_SMOKE SHOT %s err=%d" % [path, get_viewport().get_texture().get_image().save_png(path)])
+	_log_grids()
+	sim.set_paused(false)
+
+func _log_grids() -> void:
+	var sim: Node = main.get_simulation()
+	var gs: Array = sim.get_tyre_smoke_grids()
+	for gi in range(gs.size()):
+		var g: Dictionary = gs[gi]
+		var b: PackedByteArray = g["rgba"]
+		var max_a := 0
+		var sum_a := 0
+		var nz := 0
+		var i := 3
+		while i < b.size():
+			var a := int(b[i])
+			if a > max_a: max_a = a
+			if a > 0: nz += 1
+			sum_a += a
+			i += 4
+		print("RG_SMOKE GRID %d empty=%s dims=%dx%dx%d cell=%.2f origin=%s a_max=%d nz=%d mean=%.1f" % [
+			gi, str(g.get("empty", true)), int(g["nx"]), int(g["ny"]), int(g["nz"]), float(g["cell_m"]),
+			str(g["origin"]), max_a, nz, float(sum_a) / maxf(float(b.size() / 4), 1.0)])
 
 func _want(name: String) -> bool:
 	return only.is_empty() or name in only
@@ -41,27 +84,21 @@ func _controls(extra: Dictionary) -> void:
 	main.scripted_controls = c
 
 func _report(tag: String) -> void:
-	var smoke: Node = main._tyre_smoke
-	var parts: PackedStringArray = []
-	var live := 0
-	for e in smoke._emitters:
-		var n: GPUParticles3D = e["node"]
-		if n.emitting:
-			live += int(n.amount * n.amount_ratio)
-	for o in smoke.last:
-		parts.append("P=%.0fkW I=%.2f" % [float(o["slip_power_w"]) * 0.001, float(o["intensity"])])
 	var sim: Node = main.get_simulation()
+	var cost: Dictionary = sim.get_tyre_smoke_cost()
 	var tel: Dictionary = sim.get_telemetry(main.VEHICLE_NAME)
-	var ws: Array = tel.get("wheels", [])
-	var temps: PackedStringArray = []
-	for w in ws:
-		temps.append("%.0fC" % float(w.get("surface_c", 0.0)))
-	print("RG_SMOKE %s speed=%.1f live_pool=%d wheels[%s] tread[%s]" % [tag, float(tel.get("gps_mps", 0.0)), live, ", ".join(parts), ", ".join(temps)])
+	var p := PackedStringArray()
+	for w in tel.get("wheels", []):
+		p.append("P=%.0fkW" % (float(w.get("slip_power_w", 0.0)) * 0.001))
+	var up: Dictionary = main._tyre_smoke.upload_stats()
+	print("RG_SMOKE %s speed=%.1f alive=%d emitted=%d sim=%.2fms splat=%.2fms sdf=%.2fms upload=%.2f/%.2fms wheels[%s]" % [
+		tag, float(tel.get("gps_mps", 0.0)), int(cost.get("alive", 0)), int(cost.get("emitted", 0)),
+		float(cost.get("sim_ms", 0.0)), float(cost.get("splat_ms", 0.0)), float(cost.get("sdf_ms", 0.0)),
+		float(up.get("avg_ms", 0.0)), float(up.get("max_ms", 0.0)), ", ".join(p)])
 
-# Run the controls, report every half second, shoot once after `shoot_at` seconds.
 func _scene(name: String, controls: Dictionary, shoot_at: float, cam: String, seconds: float = -1.0) -> void:
 	var sim: Node = main.get_simulation()
-	main._drive_view = cam # main.gd picks the rig from it every frame
+	main._drive_view = cam
 	_controls(controls)
 	var t := 0.0
 	var total := seconds if seconds > 0.0 else shoot_at + 0.3
@@ -71,14 +108,111 @@ func _scene(name: String, controls: Dictionary, shoot_at: float, cam: String, se
 		t += 0.5
 		_report("%s t=%.1f" % [name, t])
 		if not shot_done and t >= shoot_at:
-			await _shot(name)
+			await _shot_pair(name)
 			shot_done = true
 
 func _reset_car(sim: Node) -> void:
+	main.scripted_controls = {}
+	sim.reset_vehicle_to_spawn()
+	await _wait_sim(sim, 1.5)
+	if sim.has_method("clear_tyre_smoke"):
+		sim.clear_tyre_smoke()
 	_controls({"brake": 1.0, "handbrake": 1.0})
-	await _wait_sim(sim, 4.0)
+	await _wait_sim(sim, 2.5)
 	_controls({})
 	await _wait_sim(sim, 0.5)
+
+# A rolling start then throttle + brake: a standing burnout did not launch in S0.
+func _rolling_burnout(name: String, cam: String) -> void:
+	var sim: Node = main.get_simulation()
+	main._drive_view = cam
+	_controls({"throttle": 1.0})
+	await _wait_sim(sim, 3.0)
+	_report("%s roll" % name)
+	_controls({"throttle": 1.0, "brake": 0.5})
+	var t := 0.0
+	var shot_done := false
+	while t < 3.0:
+		await _wait_sim(sim, 0.5)
+		t += 0.5
+		_report("%s burn t=%.1f" % [name, t])
+		if not shot_done and t >= 1.5:
+			await _shot_pair(name)
+			shot_done = true
+
+func _drift(name: String) -> void:
+	var sim: Node = main.get_simulation()
+	main._drive_view = "chase"
+	_controls({"throttle": 1.0})
+	await _wait_sim(sim, 4.0)
+	_report("%s entry" % name)
+	_controls({"throttle": 1.0, "steer": 0.7, "handbrake": 0.5})
+	await _wait_sim(sim, 1.0)
+	_controls({"throttle": 1.0, "steer": 0.65})
+	var t := 0.0
+	var shot_done := false
+	while t < 3.5:
+		await _wait_sim(sim, 0.5)
+		t += 0.5
+		_report("%s slide t=%.1f" % [name, t])
+		if not shot_done and t >= 1.5:
+			await _shot_pair(name)
+			shot_done = true
+
+func _building(name: String) -> void:
+	var sim: Node = main.get_simulation()
+	main._drive_view = "chase"
+	var info: Dictionary = sim.add_tyre_smoke_test_building(30.0, 4.0, 3.0, 9.0)
+	if info.is_empty():
+		print("RG_SMOKE %s skipped (no session)" % name)
+		return
+	# A visible box exactly where the smoke SDF sees the test building.
+	var box := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = info["size"]
+	box.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.55, 0.52, 0.48)
+	mat.roughness = 1.0
+	box.material_override = mat
+	box.position = info["centre"]
+	add_child(box)
+	_controls({"throttle": 1.0})
+	await _wait_sim(sim, 3.0)
+	_controls({"throttle": 1.0, "brake": 0.5})
+	var t := 0.0
+	var shot_done := false
+	while t < 3.5:
+		await _wait_sim(sim, 0.5)
+		t += 0.5
+		_report("%s burn t=%.1f" % [name, t])
+		if not shot_done and t >= 1.5:
+			await _shot_pair(name)
+			shot_done = true
+	sim.clear_tyre_smoke_test_building()
+	box.queue_free()
+
+# Frame time with the smoke boxes on and off in the same scene (the GPU timer is not exposed; vsync may cap both).
+func _cost_pass() -> void:
+	var smoke: Node = main._tyre_smoke
+	var old_fps := Engine.max_fps
+	Engine.max_fps = 0
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var on := await _frame_ms(2.0)
+	smoke.visible = false
+	var off := await _frame_ms(2.0)
+	smoke.visible = true
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+	Engine.max_fps = old_fps
+	print("RG_SMOKE COST frame_on=%.3fms frame_off=%.3fms delta=%.3fms" % [on, off, on - off])
+
+func _frame_ms(seconds: float) -> float:
+	var t0 := Time.get_ticks_usec()
+	var frames := 0
+	while float(Time.get_ticks_usec() - t0) < seconds * 1000000.0:
+		await get_tree().process_frame
+		frames += 1
+	return float(Time.get_ticks_usec() - t0) / 1000.0 / maxf(float(frames), 1.0)
 
 func _run() -> void:
 	var guard := get_tree().create_timer(TIMEOUT_S)
@@ -94,18 +228,36 @@ func _run() -> void:
 		if child is CanvasLayer:
 			child.visible = false # no HUD in the pictures
 	var smoke: Node = main._tyre_smoke
-	print("RG_SMOKE ready=%s pool_total=%d cfg_ok=%s" % [str(smoke.is_ready()), smoke.pool_total(), str(smoke._ok)])
-	var sky: Node = main.get_sky_controller()
+	print("RG_SMOKE ready=%s pool_total=%d cfg_ok=%s grids=%d" % [str(smoke.is_ready()), smoke.pool_total(), str(smoke._ok), sim.get_tyre_smoke_grids().size()])
+
+	# --- daylight (S2) ---
 	if _want("burnout_chase"):
-		await _scene("burnout_chase", {"throttle": 1.0}, 2.0, "chase", 3.0)
+		await _reset_car(sim)
+		await _rolling_burnout("burnout_chase", "chase")
+		if not day_only or only.is_empty():
+			await _cost_pass()
 	if _want("burnout_cockpit"):
-		await _scene("burnout_cockpit", {"throttle": 1.0}, 2.0, "cockpit", 3.0)
+		await _reset_car(sim)
+		await _rolling_burnout("burnout_cockpit", "cockpit")
 	if _want("drift_chase"):
-		await _scene("drift_chase", {"throttle": 1.0, "steer": 0.5}, 3.0, "chase", 4.0)
+		await _reset_car(sim)
+		await _drift("drift_chase")
 	if _want("lockup_chase"):
+		await _reset_car(sim)
 		_controls({"throttle": 1.0})
 		await _wait_sim(sim, 5.0)
-		await _scene("lockup_chase", {"brake": 1.0}, 1.0, "chase", 2.0)
+		await _scene("lockup_chase", {"brake": 1.0}, 0.8, "chase", 2.0)
+	if _want("building"):
+		await _reset_car(sim)
+		await _building("building")
+
+	if day_only:
+		print("RG_SMOKE done")
+		main.scripted_controls = {}
+		get_tree().quit(0)
+		return
+
+	var sky: Node = main.get_sky_controller()
 	if _want("rain_cockpit"):
 		sim.apply_weather_cheat({"rain_mm_h": 12.0})
 		await _scene("rain_cockpit", {}, 3.0, "cockpit", 3.5)
@@ -120,9 +272,11 @@ func _run() -> void:
 			sky.sky.set_rate(0.0)
 			sky.apply_now()
 	if _want("night_burnout_rear"):
+		await _reset_car(sim)
 		await _scene("night_burnout_rear", {"throttle": 1.0, "brake": 0.45}, 2.5, "chase", 3.5)
 	if _want("night_follower"):
 		var lamps := _follower_lamps()
+		await _reset_car(sim)
 		await _scene("night_follower", {"throttle": 1.0}, 2.5, "chase", 3.5)
 		lamps.queue_free()
 	if _want("night_dense_vs_thin"):
@@ -131,13 +285,11 @@ func _run() -> void:
 	main.scripted_controls = {}
 	get_tree().quit(0)
 
-# The direction behind the car, horizontal (the visual's x axis is the car's forward).
 func _back() -> Vector3:
 	var fwd: Vector3 = main.get_body_visuals().get_vehicle_visual().global_transform.basis.x
 	fwd.y = 0.0
 	return -fwd.normalized()
 
-# Two spots behind the car, aimed forward and slightly down, like a follower's low beams (a second real car is not in the scene).
 func _follower_lamps() -> Node3D:
 	var root := Node3D.new()
 	var body: Node3D = main.get_body_visuals().get_vehicle_visual()
@@ -155,15 +307,15 @@ func _follower_lamps() -> Node3D:
 		s.look_at(body.global_position + Vector3(0, 0.3, 0), Vector3.UP)
 	return root
 
-# The same lamp behind a dense and a thin puff: shows how deep the light gets.
+# The same lamp behind a dense and a thin puff (a billboard smoke shader kept for the S3 night lighting work).
 func _dense_vs_thin() -> void:
-	var smoke: Node = main._tyre_smoke
 	var base: Vector3 = main.get_body_visuals().get_vehicle_visual().global_position + Vector3(0, 0, 0)
 	var back := _back()
 	var side := Vector3.UP.cross(back).normalized()
 	var holder := Node3D.new()
 	add_child(holder)
-	var mat: ShaderMaterial = smoke._material
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/tyre_smoke_billboard.gdshader")
 	for k in range(2):
 		var dens := 0.9 if k == 0 else 0.12
 		var p := GPUParticles3D.new()
@@ -199,7 +351,6 @@ func _dense_vs_thin() -> void:
 	holder.add_child(lamp)
 	lamp.global_position = base + back * 16.0 + Vector3(0, 1.6, 0)
 	lamp.look_at(base + back * 9.0 + Vector3(0, 1.6, 0), Vector3.UP)
-	# The camera on the far side of the smoke from the lamp, looking toward it.
 	var cam := Camera3D.new()
 	holder.add_child(cam)
 	cam.global_position = base + back * 2.0 + Vector3(0, 1.8, 0)

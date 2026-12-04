@@ -1,53 +1,41 @@
 shader_type spatial;
-// Tyre smoke puff (RACE-17): a camera-facing billboard lit as a SPHERE of smoke. Every scene light (headlights, the red brake
-// spots, other cars, the sun, the moon) lights it in light(): the light enters the puff on its lit side and loses
-// exp(-sigma * density * path) on the way to the visible point, so a thin wisp glows all through while a dense puff glows on
-// its lit side only and stays dark in its core. Forward scattering (Henyey-Greenstein) makes a light BEHIND the smoke shining
-// toward the camera glow strongly. Particles are in world space (the car drives out of its own smoke); nothing is drawn inside
-// the car's cabin volume (cabin_cull.gdshaderinc).
-render_mode blend_mix, depth_draw_never, cull_disabled;
+// Tyre smoke, S2 (RACE-17): one box per smoking car's density grid, raymarched in the fragment shader. The simulation and
+// the splat run in the engine-neutral core on the session's stepping thread; this shader only reads the 3D texture the
+// renderer uploads (rgba: r,g,b = smoke tint, a = density / grid_density_full).
+//
+//   - extinction per step: exp(-sigma * density * step);
+//   - in-scattering: ambient + sun/moon (Henyey-Greenstein, g from the JSON), lit, never self-glowing;
+//   - short self-shadow march toward the sun through the same density;
+//   - stops at opaque scene geometry using the depth texture;
+//   - fewer steps for a far grid (steps near/far from the JSON);
+//   - works on Mobile, Forward+ and in stereo (CAMERA_POSITION_WORLD and the depth reconstruction are per eye).
+render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, fog_disabled;
 
-#include "res://shaders/cabin_cull.gdshaderinc"
-
+uniform sampler3D density_tex : filter_linear, repeat_disable;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
-uniform float sigma_per_m = 2.5;      // extinction per metre at density 1 (data: tyre_smoke.json light.sigma_per_m)
-uniform float g_forward = 0.6;        // Henyey-Greenstein asymmetry (light.g)
-uniform float light_gain = 1.0;       // overall strength of the scattered light (light.gain)
-uniform float soft_m = 0.5;           // fade near scene geometry (road, car body)
+uniform mat4 world_to_local;      // Godot world -> the grid box's local frame (metres, centred on the box)
+uniform vec3 box_size = vec3(1.0); // the box extent in metres (nx*cell, ny*cell, nz*cell)
+uniform vec3 grid_dims = vec3(1.0);
+uniform float cell_m = 0.2;
+uniform float density_scale = 1.0; // graphics.smoke_density
+uniform float density_full = 1.0;  // grid_density_full: the density byte 255 stands for
+uniform float sigma_per_m = 2.5;
+uniform float g_forward = 0.6;
+uniform float light_gain = 1.0;
+uniform vec3 sun_direction = vec3(0.0, 1.0, 0.0); // toward the sun/moon, world space
+uniform vec3 sun_color = vec3(1.0);
+uniform float sun_energy = 1.0;
+uniform vec3 ambient_color = vec3(0.35);
+uniform int steps_near = 48;
+uniform int steps_far = 20;
+uniform float far_distance_m = 35.0;
+uniform int shadow_steps = 6;
+uniform float shadow_distance_m = 3.0;
 
-varying vec3 v_rgb;
-varying float v_radius;
-varying float v_density;
+varying vec3 v_world;
 
 void vertex() {
-	float size = length(MODEL_MATRIX[0].xyz);
-	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
-	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(size, 0.0, 0.0, 0.0), vec4(0.0, size, 0.0, 0.0), vec4(0.0, 0.0, size, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
-	v_radius = 0.5 * size;
-	v_density = COLOR.a;
-	v_rgb = COLOR.rgb;
-}
-
-void fragment() {
-	vec2 q = UV * 2.0 - 1.0;
-	float r2 = dot(q, q);
-	if (r2 > 1.0) {
-		discard;
-	}
-	vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	if (rg_in_cabin(world)) {
-		discard;
-	}
-	// Soft edge of the puff and soft contact with the geometry behind it.
-	float depth = textureLod(depth_tex, SCREEN_UV, 0.0).r;
-	vec4 ndc = vec4(SCREEN_UV * 2.0 - 1.0, depth, 1.0);
-	vec4 scene = INV_PROJECTION_MATRIX * ndc;
-	float scene_z = scene.z / scene.w;               // view space, negative forward
-	float gap = VERTEX.z - scene_z;                  // > 0: the geometry is behind the puff
-	float soft = clamp(gap / soft_m, 0.0, 1.0);
-	float shape = (1.0 - r2);
-	ALBEDO = v_rgb;
-	ALPHA = clamp(v_density * shape * soft, 0.0, 1.0);
+	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 float hg_phase(float cos_t, float g) {
@@ -55,13 +43,102 @@ float hg_phase(float cos_t, float g) {
 	return (1.0 - g * g) / (4.0 * 3.14159265 * pow(max(d, 1e-4), 1.5));
 }
 
-void light() {
-	// Path of the light from the puff's surface to the point P: P is on the mid plane; L points to the light.
-	vec3 p = vec3((UV.x * 2.0 - 1.0) * v_radius, (1.0 - UV.y * 2.0) * v_radius, 0.0);
-	float pl = dot(p, LIGHT);
-	float s = -pl + sqrt(max(pl * pl - dot(p, p) + v_radius * v_radius, 0.0));
-	float transmit = exp(-sigma_per_m * v_density * s);
-	// Scattering angle between the light's travel direction (-LIGHT) and the way out to the eye (VIEW).
-	float phase = hg_phase(dot(-LIGHT, VIEW), g_forward) * 4.0 * 3.14159265; // 1 for isotropic
-	DIFFUSE_LIGHT += light_gain * ATTENUATION * LIGHT_COLOR * transmit * phase / 3.14159265;
+void fragment() {
+	vec3 cam = CAMERA_POSITION_WORLD;
+	vec3 ray = v_world - cam;
+	float ray_len = length(ray);
+	if (ray_len < 1e-5) {
+		discard;
+	}
+	vec3 rd = ray / ray_len;
+	// Move the ray into the grid box's local (metres, centred) frame.
+	vec3 ro = (world_to_local * vec4(cam, 1.0)).xyz;
+	vec3 rdl = (world_to_local * vec4(rd, 0.0)).xyz;
+	rdl = normalize(rdl);
+	vec3 half_box = box_size * 0.5;
+	// Draw the near face from outside and the far face from inside: the chase camera can end up inside a big cloud,
+	// and a single cull mode then loses the whole volume (the "smoke blips and vanishes" symptom).
+	bool inside = all(lessThan(abs(ro) - half_box, vec3(0.0)));
+	if (FRONT_FACING == inside) {
+		discard;
+	}
+	vec3 inv = 1.0 / rdl;
+	vec3 t0 = (-half_box - ro) * inv;
+	vec3 t1 = (half_box - ro) * inv;
+	vec3 tmin = min(t0, t1);
+	vec3 tmax = max(t0, t1);
+	float tn = max(max(tmin.x, tmin.y), tmin.z);
+	float tf = min(min(tmax.x, tmax.y), tmax.z);
+	if (tf < max(tn, 0.0)) {
+		discard;
+	}
+	tn = max(tn, 0.0);
+
+	// Opaque scene geometry stops the march.
+	float depth = textureLod(depth_tex, SCREEN_UV, 0.0).r;
+	vec4 ndc = vec4(SCREEN_UV * 2.0 - 1.0, depth, 1.0);
+	vec4 vpos = INV_PROJECTION_MATRIX * ndc;
+	vpos.xyz /= vpos.w;
+	vec3 scene_world = (INV_VIEW_MATRIX * vec4(vpos.xyz, 1.0)).xyz;
+	float t_scene = length(scene_world - cam);
+	tf = min(tf, t_scene - 0.01);
+	if (tf <= tn) {
+		discard;
+	}
+
+	float lod = clamp(ray_len / max(far_distance_m, 1.0), 0.0, 1.0);
+	int steps = int(mix(float(steps_near), float(steps_far), lod));
+	float step_len = (tf - tn) / float(max(steps, 1));
+
+	vec3 sun_dir = normalize(sun_direction);
+	vec3 pos = ro + rdl * tn;
+	vec3 scattered = vec3(0.0);
+	float transmittance = 1.0;
+	float ds = shadow_distance_m / float(max(shadow_steps, 1));
+
+	for (int i = 0; i < 128; i++) {
+		if (i >= steps || transmittance < 0.01) {
+			break;
+		}
+		vec3 cell = (pos + half_box) / cell_m;
+		if (any(lessThan(cell, vec3(0.0))) || any(greaterThan(cell, grid_dims))) {
+			pos += rdl * step_len;
+			continue;
+		}
+		vec4 s = texture(density_tex, (cell + 0.5) / grid_dims);
+		float density = s.a * density_full * density_scale;
+		if (density > 0.002) {
+			vec3 tint = s.rgb;
+			vec3 light = ambient_color;
+			if (sun_energy > 0.0) {
+				// Short shadow march toward the sun: the smoke shadows itself.
+				float shadow = 1.0;
+				vec3 lp = pos;
+				for (int j = 0; j < 32; j++) {
+					if (j >= shadow_steps) {
+						break;
+					}
+					lp += sun_dir * ds;
+					vec3 lcell = (lp + half_box) / cell_m;
+					if (any(lessThan(lcell, vec3(0.0))) || any(greaterThan(lcell, grid_dims))) {
+						break;
+					}
+					float ld = texture(density_tex, (lcell + 0.5) / grid_dims).a * density_full * density_scale;
+					shadow *= exp(-sigma_per_m * ld * ds);
+				}
+				float phase = hg_phase(dot(-rd, sun_dir), g_forward) * 4.0 * 3.14159265;
+				light += sun_color * (sun_energy * phase * shadow);
+			}
+			float ext = exp(-sigma_per_m * density * step_len);
+			scattered += transmittance * tint * light * (1.0 - ext) * light_gain;
+			transmittance *= ext;
+		}
+		pos += rdl * step_len;
+	}
+	float alpha = 1.0 - transmittance;
+	if (alpha < 0.004) {
+		discard;
+	}
+	ALBEDO = scattered / max(alpha, 1e-4);
+	ALPHA = alpha;
 }

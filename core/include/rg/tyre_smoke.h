@@ -127,6 +127,12 @@ struct TyreSmokeConfig {
     double grid_density_full = 0;
     double grid_kernel_max_radius_cells = 0;
     double sdf_probes_per_step = 0;
+    // ---- raymarch (S2 renderer): step budget and the short sun shadow march
+    double grid_raymarch_steps_near = 0;
+    double grid_raymarch_steps_far = 0;
+    double grid_raymarch_far_distance_m = 0;
+    double grid_shadow_steps = 0;
+    double grid_shadow_distance_m = 0;
     // ---- tread zones: lateral position of the zone centres across the tread (-1 inner .. +1 outer, half-width units)
     std::array<double, 3> zone_offset{-0.667, 0.0, 0.667};
     double zone_half_width = 0.333;                       // half width of one zone, same units

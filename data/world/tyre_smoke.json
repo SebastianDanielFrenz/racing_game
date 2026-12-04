@@ -112,9 +112,14 @@
   "grid_lod_distance_m": 30,
   "grid_max_grids": 8,
   "grid_sigma_fraction": 0.5,
-  "grid_density_full": 1.0,
+  "grid_density_full": 0.3,
   "grid_kernel_max_radius_cells": 4,
   "sdf_probes_per_step": 2000,
+  "grid_raymarch_steps_near": 48,
+  "grid_raymarch_steps_far": 20,
+  "grid_raymarch_far_distance_m": 35,
+  "grid_shadow_steps": 6,
+  "grid_shadow_distance_m": 3.0,
   "sources": {
     "slip_power_start_w": "[AS] per tyre, above what cornering and braking at the grip limit dissipate (a few kW to ~10 kW per tyre for a road car on dry asphalt, F_y 3 kN x 3 m/s slip speed) and below a burnout (F_x 5 kN x 10 m/s = 50 kW); to be checked against a measured drive (progress notes).",
     "slip_power_full_w": "[AS] a hard burnout of a 1500 kg rear-driven car, 5 kN x 8 m/s.",
@@ -192,8 +197,13 @@
     "grid_lod_distance_m": "[AS] camera distance at which the cell size has grown by half of the min-to-max range.",
     "grid_max_grids": "[AS] cars with their own density grid at once (nearest first).",
     "grid_sigma_fraction": "[AS] a puff is splatted as a Gaussian of this fraction of its radius.",
-    "grid_density_full": "[AS] density (mass per m^3) that reads as 255 in the byte buffer.",
+    "grid_density_full": "[AS] density (mass per m^3) that reads as 255 in the byte buffer; 0.3 measured in S2 so a real plume reads through the raymarch extinction (the S1 grid mean was ~0.05, which vanished at sigma 2.5).",
     "grid_kernel_max_radius_cells": "[AS] a puff's Gaussian is cut off at this many cells from its centre (and its sigma limited to fit), so one splat costs at most (2 x 4 + 2)^3 cells; measured: 14^3 cells per puff cost 10 ms per frame for 1680 puffs.",
-    "sdf_probes_per_step": "[AS] the SDF build is spread over sim ticks, at most this many cell probes (one backend overlap query each, about 0.4 us) per call of SmokeSdf::advance."
+    "sdf_probes_per_step": "[AS] the SDF build is spread over sim ticks, at most this many cell probes (one backend overlap query each, about 0.4 us) per call of SmokeSdf::advance.",
+    "grid_raymarch_steps_near": "[AS] raymarch samples through one density grid for a near car (48 x 24 x 48 cells): 48 steps is about one sample per cell along the long axis; the cost was measured in S2.",
+    "grid_raymarch_steps_far": "[AS] the same march for a far car, where a coarse grid and a small screen footprint do not need the fine steps.",
+    "grid_raymarch_far_distance_m": "[AS] camera distance at which the raymarch uses grid_raymarch_steps_far (linear blend between the two).",
+    "grid_shadow_steps": "[AS] samples of the short sun/moon shadow march inside a sample's own grid (self-shadowing).",
+    "grid_shadow_distance_m": "[AS] how far (metres of smoke) the shadow march looks toward the sun; dense smoke shadows within a couple of metres."
   }
 }

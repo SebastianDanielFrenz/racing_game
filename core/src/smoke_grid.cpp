@@ -28,7 +28,7 @@ double SmokeGrid::total_mass() const {
 }
 
 bool SmokeGrid::build(const SmokeSim& sim, const TyreSmokeConfig& cfg, std::uint16_t car, double yaw_rad, double camera_distance_m,
-                      std::span<const SmokeCarCollider> cars) {
+                      std::span<const SmokeCarCollider> cars, const ps::Vec3& focus, double focus_radius_m) {
     std::fill(density_.begin(), density_.end(), 0.f);
     std::fill(tint_.begin(), tint_.end(), 0.f);
     std::fill(rgba_.begin(), rgba_.end(), std::uint8_t{0});
@@ -42,19 +42,32 @@ bool SmokeGrid::build(const SmokeSim& sim, const TyreSmokeConfig& cfg, std::uint
     bool any = false;
     double lo[3] = {1e300, 1e300, 1e300}, hi[3] = {-1e300, -1e300, -1e300};
     const double c = tf_.cos_yaw, s = tf_.sin_yaw;
-    for (const SmokePuff& p : sim.puffs()) {
-        if (!p.alive || p.car != car) continue;
+    const double focus_r2 = focus_radius_m * focus_radius_m;
+    auto include = [&](const SmokePuff& p) {
+        if (!p.alive || p.car != car) return;
+        if (focus_radius_m > 0.0 && (p.pos - focus).length_squared() > focus_r2) return;
         any = true;
         const double gx = c * p.pos.x + s * p.pos.y, gy = -s * p.pos.x + c * p.pos.y, gz = p.pos.z;
         lo[0] = std::min(lo[0], gx); hi[0] = std::max(hi[0], gx);
         lo[1] = std::min(lo[1], gy); hi[1] = std::max(hi[1], gy);
         lo[2] = std::min(lo[2], gz); hi[2] = std::max(hi[2], gz);
+    };
+    for (const SmokePuff& p : sim.puffs()) include(p);
+    // A focus that finds no puff (the car already left its smoke) falls back to the whole cloud.
+    if (!any && focus_radius_m > 0.0) {
+        focus_radius_m = 0.0;
+        for (const SmokePuff& p : sim.puffs()) include(p);
     }
     if (!any) return false;
     const double cell = tf_.cell_m;
     const double ext[3] = {nx_ * cell, ny_ * cell, nz_ * cell};
     double o[3];
-    for (int a = 0; a < 3; ++a) o[a] = std::floor(0.5 * (lo[a] + hi[a]) / cell) * cell - 0.5 * ext[a]; // snapped so a still cloud does not shimmer
+    // x/y: centred on the (focused) cloud, snapped so a still cloud does not shimmer.
+    o[0] = std::floor(0.5 * (lo[0] + hi[0]) / cell) * cell - 0.5 * ext[0];
+    o[1] = std::floor(0.5 * (lo[1] + hi[1]) / cell) * cell - 0.5 * ext[1];
+    // z: the bottom sits a few cells below the lowest puff (room for the Gaussian kernel) instead of centring half the
+    // cells underground. rmax cells is the kernel cut-off, +1 for the half cell.
+    o[2] = std::floor((lo[2] - (static_cast<double>(std::max(1, static_cast<int>(cfg.grid_kernel_max_radius_cells))) + 1.0) * cell) / cell) * cell;
     // grid origin in world space: grid (gx, gy, gz) -> world
     tf_.origin = {0, 0, 0};
     tf_.origin = tf_.to_world(o[0], o[1], o[2]); // world position of grid coordinates (o0, o1, o2)

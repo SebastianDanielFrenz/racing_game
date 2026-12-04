@@ -1,12 +1,11 @@
 extends Node3D
-# Tyre smoke (RACE-17), presentation only. The law (how much, what colour, which surface, the shared particle budget, the
-# cabin box) is core's rg/tyre_smoke.h; this node only draws it: one GPUParticles3D per wheel in WORLD coordinates (the car
-# drives out of its own smoke), emitted at the contact patch, spread across the tread by the zone temperatures, drifting with
-# the wind, lit by the scene lights (shaders/tyre_smoke.gdshader), and never drawn inside the car: the cabin volume is a global
-# shader box (cabin_cull.gdshaderinc, also used by weather_fx.gd for rain and snow) plus a particle collision box around the body
-# so smoke slides over the car instead of through it.
-# Numbers: data/world/tyre_smoke.json (RgSimulation.get_tyre_smoke_config). Emitters have a fixed pool and are never resized
-# while running; the scene budget only changes how much of the pool emits (amount_ratio).
+# Tyre smoke (RACE-17), S2: the simulation and density splat run in the engine-neutral core on the session's stepping
+# thread (rg/smoke_runtime.h); this node only uploads each finished grid as an ImageTexture3D and draws one raymarched box
+# per smoking car (shaders/tyre_smoke.gdshader). The numbers are data/world/tyre_smoke.json (strict loader in core).
+#
+# Presentation only: no physics is touched. The grids are already free of every car's cabin (core smoke_grid.h), and the
+# rain/snow cabin cull (cabin_cull.gdshaderinc) keeps its global cabin box from this node. Nothing is allocated per frame in
+# the simulation; the renderer uploads one 3D texture per car and never blocks the simulation (lock-free triple buffer).
 const SurfaceMaterials := preload("res://scripts/surface_materials.gd")
 const FrameProbe := preload("res://scripts/frame_probe.gd")
 const CONFIG := "world/tyre_smoke.json"
@@ -19,19 +18,20 @@ var vehicle_name := ""
 var density := 1.0         # graphics.smoke_density
 var cull_enabled := true   # false: the cabin volume is not applied (shots compare with / without)
 var cfg: Dictionary = {}
-var last: Array = []       # the last per-wheel law output (diagnostics, shots)
 
 var _ok := false
 var _visual: Node3D
 var _wheels := 0
-var _emitters: Array = []
-var _burst: GPUParticles3D
-var _material: ShaderMaterial
+var _slots: Array = []     # {node: MeshInstance3D, mat: ShaderMaterial, tex: ImageTexture3D, slices: Array, dims: Vector3i}
 var _box_node: Node3D
-var _collider: GPUParticlesCollisionBox3D
 var _half := Vector3.ZERO
 var _last_origin := Vector3.ZERO
 var _model_id := ""
+var _sun: DirectionalLight3D
+var _sun_find_t := 0.0
+var upload_total_us := 0
+var upload_max_us := 0
+var upload_frames := 0
 
 func _ready() -> void:
 	process_priority = 60
@@ -43,93 +43,35 @@ func _ready() -> void:
 		push_warning("tyre_smoke: " + err)
 		return
 	cfg = simulation.get_tyre_smoke_config()
-	_material = ShaderMaterial.new()
-	_material.shader = load("res://shaders/tyre_smoke.gdshader")
-	_material.set_shader_parameter("sigma_per_m", float(cfg["sigma_per_m"]))
-	_material.set_shader_parameter("g_forward", float(cfg["g_forward"]))
-	_material.set_shader_parameter("light_gain", float(cfg["light_gain"]))
-	_material.set_shader_parameter("soft_m", float(cfg["soft_m"]))
 	_ok = true
 
-func _make_emitter(amount: int, one_shot: bool) -> Dictionary:
-	var p := GPUParticles3D.new()
-	p.amount = amount
-	p.lifetime = float(cfg["lifetime_s"])
-	p.local_coords = false
-	p.emitting = false
-	p.amount_ratio = 0.0
-	p.draw_order = GPUParticles3D.DRAW_ORDER_VIEW_DEPTH
-	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	p.visibility_aabb = AABB(Vector3(-150, -5, -150), Vector3(300, 40, 300))
-	p.collision_base_size = float(cfg["size_start_m"]) * 0.25
-	if one_shot:
-		p.one_shot = true
-		p.explosiveness = 1.0
-	var m := ParticleProcessMaterial.new()
-	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	m.emission_box_extents = Vector3(0.1, 0.02, 0.1)
-	m.spread = float(cfg["exit_spread_deg"])
-	m.damping_min = float(cfg["drag_per_s"])
-	m.damping_max = float(cfg["drag_per_s"])
-	m.gravity = Vector3(0, float(cfg["rise_mps2"]), 0)
-	m.collision_mode = ParticleProcessMaterial.COLLISION_RIGID
-	m.collision_bounce = float(cfg["collision_bounce"])
-	m.collision_friction = float(cfg["collision_friction"])
-	m.collision_use_scale = true
-	# Size: the puff grows from size_start_m to size_end_m over its life.
-	var growth := float(cfg["size_end_m"]) / maxf(float(cfg["size_start_m"]), 0.01)
-	var grow := Curve.new()
-	grow.min_value = 0.0
-	grow.max_value = maxf(growth, 1.0)
-	grow.add_point(Vector2(0.0, 1.0))
-	grow.add_point(Vector2(1.0, growth))
-	var grow_tex := CurveTexture.new()
-	grow_tex.curve = grow
-	m.scale_curve = grow_tex
-	# Opacity: rises over fade_in_s, then thins out to nothing at the end of its life.
-	var g := Gradient.new()
-	var rise := clampf(float(cfg["fade_in_s"]) / float(cfg["lifetime_s"]), 0.001, 0.5)
-	g.offsets = PackedFloat32Array([0.0, rise, 1.0])
-	g.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
-	var ramp := GradientTexture1D.new()
-	ramp.gradient = g
-	m.color_ramp = ramp
-	p.process_material = m
-	var mesh := QuadMesh.new()
-	mesh.size = Vector2(float(cfg["size_start_m"]), float(cfg["size_start_m"]))
-	mesh.material = _material
-	p.draw_pass_1 = mesh
-	add_child(p)
-	return {"node": p, "mat": m, "last_patch": Vector3.ZERO, "have_last": false, "dir": Vector3.ZERO}
+func _make_slot() -> Dictionary:
+	var node := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3.ONE
+	node.mesh = mesh
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.visible = false
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/tyre_smoke.gdshader")
+	_set_look_uniforms(mat)
+	node.material_override = mat
+	add_child(node)
+	return {"node": node, "mat": mat, "tex": null, "slices": [], "dims": Vector3i.ZERO}
 
-func _clear() -> void:
-	for e in _emitters:
-		e["node"].queue_free()
-	_emitters.clear()
-	if _burst != null:
-		_burst.queue_free()
-		_burst = null
-	if _box_node != null and is_instance_valid(_box_node):
-		_box_node.queue_free()
-	_box_node = null
-	_collider = null
-	RenderingServer.global_shader_parameter_set("rg_cabin_half", Vector3.ZERO)
+func _set_look_uniforms(mat: ShaderMaterial) -> void:
+	mat.set_shader_parameter("sigma_per_m", float(cfg.get("sigma_per_m", 2.5)))
+	mat.set_shader_parameter("g_forward", float(cfg.get("g_forward", 0.6)))
+	mat.set_shader_parameter("light_gain", float(cfg.get("light_gain", 1.0)))
+	mat.set_shader_parameter("steps_near", int(cfg.get("grid_raymarch_steps_near", 48)))
+	mat.set_shader_parameter("steps_far", int(cfg.get("grid_raymarch_steps_far", 20)))
+	mat.set_shader_parameter("far_distance_m", float(cfg.get("grid_raymarch_far_distance_m", 35.0)))
+	mat.set_shader_parameter("shadow_steps", int(cfg.get("grid_shadow_steps", 6)))
+	mat.set_shader_parameter("shadow_distance_m", float(cfg.get("grid_shadow_distance_m", 3.0)))
+	mat.set_shader_parameter("density_scale", maxf(density, 0.0))
 
-func _bind(v: Node3D) -> void:
-	_clear()
-	_visual = v
-	var entries: Array = v.get_wheel_entries()
-	_wheels = entries.size()
-	if _wheels == 0:
-		return
-	for _i in range(_wheels):
-		_emitters.append(_make_emitter(int(cfg["pool"]), false))
-	var b := _make_emitter(maxi(int(cfg["burst_particles"]), 1), true)
-	_burst = b["node"]
-	_burst.set_meta("mat", b["mat"])
-	_build_volume(v)
-
-# The body's bounding box in the model's axes (wheels, suspension and steering nodes left out) -> the cabin box.
+# The body's bounding box in the model's axes (wheels, suspension and steering nodes left out) -> the cabin box the rain and
+# snow shaders cull against (the smoke grids have their own cabin guard in core).
 func _build_volume(v: Node3D) -> void:
 	var root: Node3D = v.get_model_root()
 	if root == null:
@@ -161,20 +103,122 @@ func _build_volume(v: Node3D) -> void:
 	_model_id = v.model_absolute_path.get_file().get_basename()
 	var vol: Dictionary = simulation.get_tyre_smoke_cabin(_model_id, lo, hi)
 	_half = vol["half"]
+	# The same cabin for the core smoke grid/removal, in the body frame (x forward, y left, z up). The model axes are
+	# x across, y up, z forward, so swap them (a symmetric cabin makes the left/right sign irrelevant).
 	_box_node = Node3D.new()
 	_box_node.name = "SmokeCabinVolume"
 	_box_node.position = vol["centre"]
 	root.add_child(_box_node)
-	_collider = GPUParticlesCollisionBox3D.new()
-	_collider.size = _half * 2.0
-	_box_node.add_child(_collider)
 
 func is_ready() -> bool:
-	return _ok and _wheels > 0
+	return _ok
 
-# Total emitter pool of the car (all wheels): the particles it can hold at once.
 func pool_total() -> int:
-	return _wheels * int(cfg.get("pool", 0))
+	return int(cfg.get("scene_particle_budget", 0))
+
+func _clear() -> void:
+	for s in _slots:
+		(s["node"] as Node).queue_free()
+	_slots.clear()
+	if _box_node != null and is_instance_valid(_box_node):
+		_box_node.queue_free()
+	_box_node = null
+	RenderingServer.global_shader_parameter_set("rg_cabin_half", Vector3.ZERO)
+
+func _bind(v: Node3D) -> void:
+	_clear()
+	_visual = v
+	_wheels = v.get_wheel_entries().size()
+	_build_volume(v)
+
+func _find_sun() -> void:
+	_sun = null
+	var lights := get_tree().root.find_children("*", "DirectionalLight3D", true, false)
+	for l in lights:
+		if (l as DirectionalLight3D).visible:
+			_sun = l
+			break
+
+func _update_lighting(delta: float) -> void:
+	_sun_find_t -= delta
+	if _sun == null or not is_instance_valid(_sun) or _sun_find_t <= 0.0:
+		_find_sun()
+		_sun_find_t = 1.0
+	var sun_dir := Vector3.UP
+	var sun_col := Color(1, 1, 1)
+	var energy := 0.0
+	if _sun != null:
+		sun_dir = _sun.global_transform.basis.z.normalized()
+		sun_col = _sun.light_color
+		energy = maxf(_sun.light_energy, 0.0) * 0.25
+	var ambient := Color(0.35, 0.37, 0.42)
+	var world := get_viewport().world_3d
+	if world != null and world.environment != null:
+		var env: Environment = world.environment
+		ambient = env.ambient_light_color * maxf(env.ambient_light_energy, 0.0)
+		if ambient.r + ambient.g + ambient.b < 0.05:
+			ambient = Color(0.35, 0.37, 0.42)
+	for s in _slots:
+		var mat: ShaderMaterial = s["mat"]
+		mat.set_shader_parameter("sun_direction", sun_dir)
+		mat.set_shader_parameter("sun_color", Color(sun_col.r, sun_col.g, sun_col.b))
+		mat.set_shader_parameter("sun_energy", energy)
+		mat.set_shader_parameter("ambient_color", Color(ambient.r, ambient.g, ambient.b))
+		mat.set_shader_parameter("density_scale", maxf(density, 0.0))
+		mat.set_shader_parameter("density_full", float(cfg.get("grid_density_full", 1.0)))
+
+func _ensure_slot(i: int) -> Dictionary:
+	while _slots.size() <= i:
+		_slots.append(_make_slot())
+	return _slots[i]
+
+func _upload_grid(slot: Dictionary, g: Dictionary) -> bool:
+	var nx := int(g["nx"])
+	var ny := int(g["ny"])
+	var nz := int(g["nz"])
+	var cell := float(g["cell_m"])
+	if nx <= 0 or ny <= 0 or nz <= 0 or cell <= 0.0:
+		return false
+	var rgba: PackedByteArray = g["rgba"]
+	if rgba.size() < nx * ny * nz * 4:
+		return false
+	var dims := Vector3i(nx, ny, nz)
+	var slices: Array = slot["slices"]
+	if dims != slot["dims"]:
+		slices.clear()
+		var plane := nx * ny * 4
+		for z in range(nz):
+			var img := Image.create_empty(nx, ny, false, Image.FORMAT_RGBA8)
+			slices.append(img)
+		slot["slices"] = slices
+		slot["dims"] = dims
+		var tex := ImageTexture3D.new()
+		tex.create(Image.FORMAT_RGBA8, nx, ny, nz, false, slices)
+		slot["tex"] = tex
+	var plane := nx * ny * 4
+	for z in range(nz):
+		var img: Image = slices[z]
+		img.set_data(nx, ny, false, Image.FORMAT_RGBA8, rgba.slice(z * plane, (z + 1) * plane))
+	var tex: ImageTexture3D = slot["tex"]
+	tex.update(slices)
+	# The box: centred on the grid, local axes = the grid's own (forward, left, up).
+	var x_axis: Vector3 = (g["x_axis"] as Vector3).normalized()
+	var y_axis: Vector3 = (g["y_axis"] as Vector3).normalized()
+	var z_axis := Vector3.UP
+	var size := Vector3(nx * cell, ny * cell, nz * cell)
+	var origin: Vector3 = g["origin"]
+	var basis := Basis(x_axis, y_axis, z_axis)
+	var node: MeshInstance3D = slot["node"]
+	(node.mesh as BoxMesh).size = size
+	node.global_transform = Transform3D(basis, origin + x_axis * size.x * 0.5 + y_axis * size.y * 0.5 + z_axis * size.z * 0.5)
+	var mat: ShaderMaterial = slot["mat"]
+	mat.set_shader_parameter("density_tex", tex)
+	mat.set_shader_parameter("box_size", size)
+	mat.set_shader_parameter("grid_dims", Vector3(nx, ny, nz))
+	mat.set_shader_parameter("cell_m", cell)
+	mat.set_shader_parameter("world_to_local", node.global_transform.affine_inverse())
+	node.visible = true
+	return true
 
 func _process(delta: float) -> void:
 	if not _ok or delta <= 0.0:
@@ -189,12 +233,9 @@ func _process(delta: float) -> void:
 	var v: Node3D = visuals.get_vehicle_visual() if visuals.has_method("get_vehicle_visual") else null
 	if v == null or not v.model_loaded():
 		return
-	if v != _visual or v.get_wheel_entries().size() != _wheels or (_wheels == 0):
+	if v != _visual:
 		_bind(v)
-		if _wheels == 0:
-			return
 	var origin: Vector3 = simulation.get_render_origin_session()
-	var rebased := origin != _last_origin
 	_last_origin = origin
 	if _box_node != null:
 		RenderingServer.global_shader_parameter_set("rg_cabin_xf", _box_node.global_transform.affine_inverse())
@@ -202,76 +243,26 @@ func _process(delta: float) -> void:
 	var wet := 0.0
 	if weather_fx != null:
 		wet = float(weather_fx.wet_look.get("wetness", 0.0))
-	# The shared scene budget: the player's car is the only one with tyre telemetry so far, so it gets its full share.
-	var share: Array = simulation.allocate_tyre_smoke_budget([{"emitters": _wheels, "distance_m": 0.0, "visible": true, "player": true}])
-	var cap := float(share[0]["ratio_cap"]) if share.size() > 0 else 1.0
-	var boost := float(share[0]["size_boost"]) if share.size() > 0 else 1.0
-	var out: Array = simulation.update_tyre_smoke(vehicle_name, wet, delta, cap, boost)
-	last = out
-	var wind: Vector3 = simulation.get_wind_godot()
-	var entries: Array = v.get_wheel_entries()
-	var root: Node3D = v.get_model_root()
-	var lateral: Vector3 = root.global_transform.basis.x.normalized()
-	var drag := float(cfg["drag_per_s"])
-	for i in range(mini(_wheels, out.size())):
-		var e: Dictionary = _emitters[i]
-		var o: Dictionary = out[i]
-		var wn: Node3D = entries[i]["wheel"]
-		if wn == null:
+	simulation.set_tyre_smoke_wetness(wet)
+	simulation.sync_tyre_smoke_world()
+	_update_lighting(delta)
+	var frames: Array = simulation.get_tyre_smoke_grids()
+	var used := 0
+	for j in range(frames.size()):
+		var g: Dictionary = frames[j]
+		var slot := _ensure_slot(used)
+		if bool(g.get("empty", true)) or not _upload_grid(slot, g):
+			(slot["node"] as MeshInstance3D).visible = false
 			continue
-		var radius: float = simulation.get_wheel_radius(vehicle_name, i)
-		var centre: Vector3 = wn.global_position
-		var patch := centre - Vector3(0, radius, 0)
-		var vel := Vector3.ZERO
-		if e["have_last"] and not rebased:
-			vel = (patch - e["last_patch"]) / delta
-			vel.y = 0.0
-		e["last_patch"] = patch
-		e["have_last"] = true
-		var speed := vel.length()
-		if speed > 0.5:
-			e["dir"] = vel / speed
-		var node: GPUParticles3D = e["node"]
-		var m: ParticleProcessMaterial = e["mat"]
-		var outward := 1.0 if root.to_local(centre).x >= 0.0 else -1.0
-		var width: float = simulation.get_wheel_width(vehicle_name, i)
-		var side := lateral * outward * float(o["lateral_centre"]) * width * 0.5
-		var yaw_dir: Vector3 = e["dir"] if (e["dir"] as Vector3).length_squared() > 0.1 else -root.global_transform.basis.z
-		node.global_transform = Transform3D(Basis.looking_at(yaw_dir, Vector3.UP), patch + side + Vector3(0, 0.02, 0))
-		m.emission_box_extents = Vector3(maxf(width * 0.5 * float(o["lateral_half"]), 0.02), 0.02, 0.1)
-		var col: Color = o["rgb"]
-		m.color = Color(col.r, col.g, col.b, float(o["opacity"]))
-		var s := float(o["size_scale"])
-		m.scale_min = s * 0.8
-		m.scale_max = s * 1.2
-		var exit_speed := float(o["exit_speed_mps"])
-		m.direction = Vector3(0, 0, -1) # along the emitter's -Z, which points the way the patch travels
-		m.initial_velocity_min = exit_speed * 0.8
-		m.initial_velocity_max = exit_speed * 1.2
-		m.gravity = Vector3(0, float(cfg["rise_mps2"]), 0) + wind * drag
-		var ratio := clampf(float(o["amount_ratio"]) * density, 0.0, 1.0)
-		node.amount_ratio = ratio
-		var on := ratio > 0.001
-		if on != node.emitting:
-			node.emitting = on
-		if rebased and on:
-			node.restart()
-		if bool(o["puff"]) and _burst != null:
-			_burst_at(patch, o, wind)
-	FrameProbe.add("tyre_smoke", Time.get_ticks_usec() - t0)
+		used += 1
+	for i in range(used, _slots.size()):
+		(_slots[i]["node"] as MeshInstance3D).visible = false
+	var dt_us := Time.get_ticks_usec() - t0
+	upload_total_us += dt_us
+	upload_max_us = maxi(upload_max_us, dt_us)
+	upload_frames += 1
+	FrameProbe.add("tyre_smoke", dt_us)
 
-func _burst_at(patch: Vector3, o: Dictionary, wind: Vector3) -> void:
-	var m: ParticleProcessMaterial = _burst.get_meta("mat")
-	_burst.amount_ratio = 1.0
-	_burst.global_position = patch + Vector3(0, 0.1, 0)
-	m.color = Color((o["rgb"] as Color).r, (o["rgb"] as Color).g, (o["rgb"] as Color).b, float(o["puff_opacity"]))
-	var s := float(o["puff_size_m"]) / maxf(float(cfg["size_start_m"]), 0.01)
-	m.scale_min = s * 0.8
-	m.scale_max = s * 1.2
-	m.direction = Vector3.UP
-	m.spread = 180.0
-	m.initial_velocity_min = 0.5
-	m.initial_velocity_max = 2.0
-	m.gravity = Vector3(0, float(cfg["rise_mps2"]), 0) + wind * float(cfg["drag_per_s"])
-	_burst.restart()
-	_burst.emitting = true
+# Render-thread cost of the upload path (the only smoke work left on the render thread).
+func upload_stats() -> Dictionary:
+	return {"avg_ms": float(upload_total_us) / 1000.0 / maxf(float(upload_frames), 1.0), "max_ms": float(upload_max_us) / 1000.0, "frames": upload_frames}

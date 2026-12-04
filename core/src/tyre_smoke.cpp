@@ -161,6 +161,11 @@ std::optional<TyreSmokeConfig> parse_tyre_smoke_config(const std::string& text, 
         {"grid_density_full", &c.grid_density_full, 1e-09, 1000000000.0},
         {"grid_kernel_max_radius_cells", &c.grid_kernel_max_radius_cells, 1, 6},
         {"sdf_probes_per_step", &c.sdf_probes_per_step, 1, 1e7},
+        {"grid_raymarch_steps_near", &c.grid_raymarch_steps_near, 4, 128},
+        {"grid_raymarch_steps_far", &c.grid_raymarch_steps_far, 4, 128},
+        {"grid_raymarch_far_distance_m", &c.grid_raymarch_far_distance_m, 1, 500},
+        {"grid_shadow_steps", &c.grid_shadow_steps, 1, 32},
+        {"grid_shadow_distance_m", &c.grid_shadow_distance_m, 0.1, 50},
     };
     static const char* const kOther[] = {"format",   "_comment",  "sources", "base_rgb",  "hot_rgb",
                                          "zone_offset", "surface_factor", "cabin"};

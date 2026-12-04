@@ -35,6 +35,8 @@ public:
     [[nodiscard]] bool near_point(double x, double y, double z, double margin_m) const;
     // True when the segment a -> b passes through a prism (inside its outline at a height within its span).
     [[nodiscard]] bool blocks_segment(double ax, double ay, double az, double bx, double by, double bz) const;
+    // True when no prism may overlap the axis-aligned world box [lo, hi] (a conservative broad phase for an SDF build).
+    [[nodiscard]] bool region_empty(const double lo[3], const double hi[3]) const;
 
 private:
     struct Prism {
@@ -81,6 +83,11 @@ public:
     [[nodiscard]] bool building_covers(double x, double y, double z, double margin_m) const override;
     [[nodiscard]] bool building_blocks(double ax, double ay, double az, double bx, double by, double bz) const override;
     [[nodiscard]] bool ready(double x, double y) const override;
+    // Conservative broad phase across every loaded tile: true when no footprint prism may overlap [lo, hi].
+    [[nodiscard]] bool region_empty(const double lo[3], const double hi[3]) const;
+    // Solid at a point with a probe radius, across every loaded tile (a missing tile counts as empty, like the camera
+    // obstacle query: absent data is "no building", never a wall).
+    [[nodiscard]] bool solid_at(double x, double y, double z, double probe_radius) const;
 
 private:
     [[nodiscard]] std::pair<int, int> tile_of(double session_x, double session_y) const;

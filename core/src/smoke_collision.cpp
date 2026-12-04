@@ -1,6 +1,7 @@
 // smoke_collision.cpp - rg/smoke_collision.h.
 #include "rg/smoke_collision.h"
 
+#include "rg/building_footprints.h"
 #include "json_util.h"
 
 #include <algorithm>
@@ -360,6 +361,22 @@ bool PhysicsStaticSource::region_empty(const ps::Vec3& centre, const ps::Vec3& h
 
 bool PhysicsStaticSource::cell_solid(const ps::Vec3& centre, double probe_radius) {
     return any_solid(ps::SphereShape{probe_radius}, centre);
+}
+
+// ---------------------------------------------------------------- buildings
+
+bool BuildingsStaticSource::region_empty(const ps::Vec3& centre, const ps::Vec3& half) {
+    const double lo[3] = {centre.x - half.x, centre.y - half.y, centre.z - half.z};
+    const double hi[3] = {centre.x + half.x, centre.y + half.y, centre.z + half.z};
+    if (obstacles_) return obstacles_->region_empty(lo, hi);
+    if (footprints_) return footprints_->region_empty(lo, hi);
+    return true;
+}
+
+bool BuildingsStaticSource::cell_solid(const ps::Vec3& centre, double probe_radius) {
+    if (obstacles_) return obstacles_->solid_at(centre.x, centre.y, centre.z, probe_radius);
+    if (footprints_) return footprints_->near_point(centre.x, centre.y, centre.z, probe_radius);
+    return false;
 }
 
 } // namespace rg

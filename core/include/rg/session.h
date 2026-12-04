@@ -348,6 +348,27 @@ struct FrameSnapshot {
     std::vector<RoadPoint> road_ahead;
 };
 
+// One finished density grid handed to the renderer (tyre smoke S2, rg/smoke_runtime.h). The bytes live in the Session's
+// triple-buffered smoke frame and stay valid until the next read of the buffer; a caller must copy them before it reads
+// again. `origin` is in session coordinates; the renderer subtracts its floating origin.
+struct SmokeGridView {
+    bool valid = false, empty = true;
+    int car = 0;
+    double origin[3] = {0, 0, 0};
+    double cos_yaw = 1, sin_yaw = 0;
+    double cell_m = 0;
+    int nx = 0, ny = 0, nz = 0;
+    const std::uint8_t* rgba = nullptr; // nx*ny*nz*4, x fastest, then y, then z
+    std::size_t bytes = 0;
+};
+
+// Sim-thread cost of the last smoke tick (tyre smoke S2): the step, the splat/copy, and the SDF advance.
+struct TyreSmokeCost {
+    double sim_ms = 0, splat_ms = 0, sdf_ms = 0;
+    unsigned alive = 0, emitted = 0;
+    bool sdf_valid = false, sdf_building = false;
+};
+
 // Terrain streaming state (R2.2 R4), plain values. Each field is its own
 // relaxed atomic inside Session, so a reader on another thread sees every
 // field at most one tick attempt stale, but the fields are not one
@@ -419,6 +440,9 @@ struct StreamingStatus {
 // matters).
 extern const char* const kControlChannelNames[];
 extern const std::size_t kControlChannelCount;
+
+class ISmokeStaticSource;
+struct SmokeHost;
 
 class Session {
 public:
@@ -842,6 +866,25 @@ public:
     [[nodiscard]] const ps::vehicle::VehicleDesc& vehicle_desc() const { return vehicle_desc_; }
     [[nodiscard]] const ps::io::SurfaceTable& surface_table() const { return *surface_table_; }
 
+    // --- Tyre smoke (RACE-17, S2): the puff simulation and the splat run on the stepping thread, one render frame behind.
+    // load_tyre_smoke(data/world/tyre_smoke.json) loads the strict config and (re)builds the runtime; it returns "" or the
+    // loader error. set_tyre_smoke_external_source adds a static-world SDF source next to the physics world (the game's
+    // building footprints); any thread, consumed at the next smoke tick. set_tyre_smoke_wetness is the visual wetness the
+    // law suppresses smoke with (0..1). The renderer reads the finished grids through tyre_smoke_grid_count/view; those
+    // read the lock-free triple buffer and never block the stepping thread.
+    std::string load_tyre_smoke(const std::string& path);
+    void set_tyre_smoke_external_source(ISmokeStaticSource* source);
+    void set_tyre_smoke_wetness(double wetness);
+    // The car's cabin box in its body frame (x forward, y left, z up), measured by the renderer from the body's mesh
+    // bounds. Overrides the default cabin (the collision hull is lower than the roof, so it is not a safe substitute).
+    void set_tyre_smoke_player_cabin(const double centre[3], const double half[3]);
+    // Clears the puff pool and publishes an empty grid (a respawn / scenario change must not keep old smoke).
+    void clear_tyre_smoke();
+    [[nodiscard]] bool tyre_smoke_ready() const;
+    [[nodiscard]] TyreSmokeCost tyre_smoke_cost() const;
+    [[nodiscard]] int tyre_smoke_grid_count();
+    void tyre_smoke_grid_view(int index, SmokeGridView& out);
+
     // Owned by Session so godot_ext's chase-camera wrapper has somewhere to
     // keep it (PLAN.md 11.3: "only the active camera rebases") without
     // needing its own copy of the threshold/state logic - the camera script
@@ -907,6 +950,11 @@ private:
     void finish_relocation();     // stepping thread, gate ready at the target
     void post_step(bool from_loop);
     [[nodiscard]] FrameSnapshot capture_frame_snapshot() const;
+    // Tyre smoke S2: one smoke tick on the stepping thread, using the just-captured frame. No-op without a configured
+    // runtime or vehicle. Presentation only: reads the snapshot, never writes physics.
+    void update_tyre_smoke(const FrameSnapshot& frame);
+    [[nodiscard]] double sample_ground_height(double x, double y) const;
+    static double smoke_ground_height_cb(const void* ctx, double x, double y);
 
     void update_traffic(bool clear=false);
     // follow_id/obstacle_* record WHAT the cached caps came from (stuck detector, traffic_stuck.h); route_cap is the
@@ -1079,6 +1127,10 @@ private:
     bool in_freeze_ = false; // stepping thread only
 
     ps_godot::TripleBuffer<FrameSnapshot> snapshot_buffer_;
+    // Tyre smoke S2 (rg/smoke_runtime.h inside SmokeHost, session.cpp): the sim and splat run on this stepping thread.
+    std::unique_ptr<SmokeHost> smoke_host_;
+    std::atomic<ISmokeStaticSource*> smoke_external_source_{nullptr};
+    std::atomic<double> smoke_wetness_{0.0};
     ps_godot::PoseHistory pose_history_; // pushed by the loop thread (post_step), sampled by the render thread
     std::vector<ps::Pose> pose_history_scratch_{1};           // loop thread only
     std::vector<std::uint8_t> pose_history_teleport_{0};     // loop thread only

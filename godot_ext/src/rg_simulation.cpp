@@ -22,8 +22,10 @@
 #include <godot_cpp/variant/plane.hpp>
 #include <cmath>
 #include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 
 #include <chrono>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <utility>
@@ -198,6 +200,7 @@ void RgSimulation::reap_init_thread(bool wait) {
         session_ = std::move(pending_session_);
         origin_rebase_ = &session_->origin_rebase();
         apply_shell_flags_to_session();
+        apply_tyre_smoke_to_session();
         if (pending_flat_spawn_) {
             session_->request_relocate(pending_flat_spawn_->x, pending_flat_spawn_->y,
                                        pending_flat_spawn_->yaw_deg * (3.14159265358979323846 / 180.0));
@@ -833,7 +836,117 @@ godot::String RgSimulation::load_tyre_smoke(const godot::String& path) {
     if (!cfg) return godot::String::utf8(err.c_str());
     tyre_smoke_cfg_ = *cfg;
     tyre_smoke_wheels_.clear();
+    tyre_smoke_path_ = std::string(path.utf8().get_data());
+    if (session_) {
+        const std::string e = session_->load_tyre_smoke(tyre_smoke_path_);
+        if (!e.empty()) return godot::String::utf8(e.c_str());
+    }
     return godot::String();
+}
+
+void RgSimulation::apply_tyre_smoke_to_session() {
+    if (!session_) return;
+    if (!tyre_smoke_path_.empty()) {
+        const std::string e = session_->load_tyre_smoke(tyre_smoke_path_);
+        if (!e.empty()) godot::UtilityFunctions::push_warning(godot::String::utf8(e.c_str()));
+    }
+    rg::ISmokeStaticSource* src = smoke_test_source_ ? smoke_test_source_.get() : (smoke_buildings_source_ ? smoke_buildings_source_.get() : nullptr);
+    session_->set_tyre_smoke_external_source(src);
+}
+
+godot::Array RgSimulation::get_tyre_smoke_grids() {
+    godot::Array out;
+    if (!session_) return out;
+    const ps::Vec3 origin = origin_rebase_ ? origin_rebase_->origin() : ps::Vec3{};
+    const int count = session_->tyre_smoke_grid_count();
+    for (int i = 0; i < count; ++i) {
+        rg::SmokeGridView v;
+        session_->tyre_smoke_grid_view(i, v);
+        if (!v.valid) continue;
+        godot::Dictionary d;
+        d["empty"] = v.empty;
+        d["car"] = v.car;
+        const ps::Vec3 abs{v.origin[0], v.origin[1], v.origin[2]};
+        d["origin"] = rg_godot::iso_to_godot(abs, origin);
+        // The grid's own axes in Godot: iso (cos, sin, 0) and (-sin, cos, 0) through iso_to_godot_dir's map.
+        d["x_axis"] = godot::Vector3(static_cast<float>(-v.sin_yaw), 0.0f, static_cast<float>(-v.cos_yaw));
+        d["y_axis"] = godot::Vector3(static_cast<float>(-v.cos_yaw), 0.0f, static_cast<float>(v.sin_yaw));
+        d["cell_m"] = v.cell_m;
+        d["nx"] = v.nx;
+        d["ny"] = v.ny;
+        d["nz"] = v.nz;
+        godot::PackedByteArray bytes;
+        if (v.bytes && v.rgba) {
+            bytes.resize(static_cast<std::int64_t>(v.bytes));
+            std::memcpy(bytes.ptrw(), v.rgba, v.bytes);
+        }
+        d["rgba"] = bytes;
+        out.push_back(d);
+    }
+    return out;
+}
+
+godot::Dictionary RgSimulation::get_tyre_smoke_cost() const {
+    godot::Dictionary d;
+    if (!session_) return d;
+    const rg::TyreSmokeCost c = session_->tyre_smoke_cost();
+    d["sim_ms"] = c.sim_ms;
+    d["splat_ms"] = c.splat_ms;
+    d["sdf_ms"] = c.sdf_ms;
+    d["alive"] = static_cast<int>(c.alive);
+    d["emitted"] = static_cast<int>(c.emitted);
+    d["sdf_valid"] = c.sdf_valid;
+    d["sdf_building"] = c.sdf_building;
+    return d;
+}
+
+void RgSimulation::set_tyre_smoke_wetness(double wetness) {
+    if (session_) session_->set_tyre_smoke_wetness(wetness);
+}
+
+void RgSimulation::clear_tyre_smoke() {
+    if (session_) session_->clear_tyre_smoke();
+}
+
+void RgSimulation::set_tyre_smoke_player_cabin(const godot::Vector3& centre, const godot::Vector3& half) {
+    if (!session_) return;
+    const double c[3] = {centre.x, centre.y, centre.z};
+    const double h[3] = {half.x, half.y, half.z};
+    session_->set_tyre_smoke_player_cabin(c, h);
+}
+
+void RgSimulation::sync_tyre_smoke_world() {
+    if (!session_) return;
+    const rg::FrameSnapshot& f = frame_snapshot();
+    sync_cinematic_obstacles(f.chassis_pose.position.x, f.chassis_pose.position.y);
+}
+
+godot::Dictionary RgSimulation::add_tyre_smoke_test_building(double ahead_m, double half_width_m, double half_length_m, double height_m) {
+    godot::Dictionary out;
+    if (!session_) return out;
+    const rg::FrameSnapshot& f = frame_snapshot();
+    const ps::Vec3 fwd3 = f.chassis_pose.orientation.rotate(ps::Vec3::unit_x());
+    const double flat = std::sqrt(fwd3.x * fwd3.x + fwd3.y * fwd3.y);
+    const ps::Vec3 fwd = flat > 1e-6 ? ps::Vec3{fwd3.x / flat, fwd3.y / flat, 0.0} : ps::Vec3{1.0, 0.0, 0.0};
+    const ps::Vec3 car = f.chassis_pose.position;
+    const double cx = car.x + fwd.x * ahead_m, cy = car.y + fwd.y * ahead_m;
+    const double hw = std::max(half_width_m, 0.5), hl = std::max(half_length_m, 0.5), h = std::max(height_m, 1.0);
+    smoke_test_footprints_ = std::make_unique<rg::BuildingFootprints>();
+    smoke_test_footprints_->add({{cx - hw, cy - hl}, {cx + hw, cy - hl}, {cx + hw, cy + hl}, {cx - hw, cy + hl}}, car.z - 1.0, car.z - 1.0 + h);
+    smoke_test_source_ = std::make_unique<rg::BuildingsStaticSource>(*smoke_test_footprints_);
+    session_->set_tyre_smoke_external_source(smoke_test_source_.get());
+    const ps::Vec3 origin = origin_rebase_ ? origin_rebase_->origin() : ps::Vec3{};
+    const ps::Vec3 centre{cx, cy, car.z - 1.0 + h * 0.5};
+    out["centre"] = rg_godot::iso_to_godot(centre, origin);
+    // Godot axes: x = -session y, y = session z, z = -session x.
+    out["size"] = godot::Vector3(static_cast<float>(2.0 * hl), static_cast<float>(h), static_cast<float>(2.0 * hw));
+    return out;
+}
+
+void RgSimulation::clear_tyre_smoke_test_building() {
+    if (session_) session_->set_tyre_smoke_external_source(smoke_buildings_source_ ? smoke_buildings_source_.get() : nullptr);
+    smoke_test_source_.reset();
+    smoke_test_footprints_.reset();
 }
 
 godot::Dictionary RgSimulation::get_tyre_smoke_config() const {
@@ -859,6 +972,16 @@ godot::Dictionary RgSimulation::get_tyre_smoke_config() const {
     d["collision_friction"] = c.collision_friction;
     d["burst_particles"] = c.burst_particles;
     d["burst_size_m"] = c.burst_size_m;
+    d["grid_max_grids"] = c.grid_max_grids;
+    d["grid_cells_x"] = c.grid_cells_x;
+    d["grid_cells_y"] = c.grid_cells_y;
+    d["grid_cells_z"] = c.grid_cells_z;
+    d["grid_density_full"] = c.grid_density_full;
+    d["grid_raymarch_steps_near"] = c.grid_raymarch_steps_near;
+    d["grid_raymarch_steps_far"] = c.grid_raymarch_steps_far;
+    d["grid_raymarch_far_distance_m"] = c.grid_raymarch_far_distance_m;
+    d["grid_shadow_steps"] = c.grid_shadow_steps;
+    d["grid_shadow_distance_m"] = c.grid_shadow_distance_m;
     return d;
 }
 
@@ -1868,6 +1991,14 @@ void RgSimulation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("update_tyre_smoke", "vehicle_name", "wetness", "dt_s", "ratio_cap", "size_boost"), &RgSimulation::update_tyre_smoke);
     godot::ClassDB::bind_method(D_METHOD("allocate_tyre_smoke_budget", "cars"), &RgSimulation::allocate_tyre_smoke_budget);
     godot::ClassDB::bind_method(D_METHOD("get_tyre_smoke_cabin", "model_id", "aabb_min", "aabb_max"), &RgSimulation::get_tyre_smoke_cabin);
+    godot::ClassDB::bind_method(D_METHOD("get_tyre_smoke_grids"), &RgSimulation::get_tyre_smoke_grids);
+    godot::ClassDB::bind_method(D_METHOD("get_tyre_smoke_cost"), &RgSimulation::get_tyre_smoke_cost);
+    godot::ClassDB::bind_method(D_METHOD("set_tyre_smoke_wetness", "wetness"), &RgSimulation::set_tyre_smoke_wetness);
+    godot::ClassDB::bind_method(D_METHOD("set_tyre_smoke_player_cabin", "centre", "half"), &RgSimulation::set_tyre_smoke_player_cabin);
+    godot::ClassDB::bind_method(D_METHOD("clear_tyre_smoke"), &RgSimulation::clear_tyre_smoke);
+    godot::ClassDB::bind_method(D_METHOD("sync_tyre_smoke_world"), &RgSimulation::sync_tyre_smoke_world);
+    godot::ClassDB::bind_method(D_METHOD("add_tyre_smoke_test_building", "ahead_m", "half_width_m", "half_length_m", "height_m"), &RgSimulation::add_tyre_smoke_test_building);
+    godot::ClassDB::bind_method(D_METHOD("clear_tyre_smoke_test_building"), &RgSimulation::clear_tyre_smoke_test_building);
     godot::ClassDB::bind_method(D_METHOD("configure_traffic","density","radius","minimum","grip","maximum"), &RgSimulation::configure_traffic);
     godot::ClassDB::bind_method(D_METHOD("set_visible_traffic","ids"), &RgSimulation::set_visible_traffic);
     godot::ClassDB::bind_method(D_METHOD("update_traffic_render", "cars", "trucks", "planes", "report_visibility"), &RgSimulation::update_traffic_render);
