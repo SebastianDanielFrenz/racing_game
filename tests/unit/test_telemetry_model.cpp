@@ -203,6 +203,50 @@ TEST_CASE("telemetry model: tyre wear rows are copied per wheel, and absent with
     CHECK(rg::build_telemetry(f, make_static(), {}).wheels[0].burst.value == Approx(1.0));
 }
 
+TEST_CASE("telemetry model: tread zones appear only with three surface zones", "[telemetry]") {
+    rg::FrameSnapshot f = make_full();
+    f.tyres.resize(2);
+    for (int i = 0; i < 2; ++i) {
+        ps::vehicle::TyreSnapshot& t = f.tyres[i];
+        t.valid = true;
+        t.tread_mm = 6.5;
+        t.tread_mean_mm = 7.1;
+        t.surface_c = 80.0;
+        t.surface_zone_c[0] = 70.0;
+        t.surface_zone_c[1] = 80.0;
+        t.surface_zone_c[2] = 90.0;
+        t.zone_tread_mm[0] = 6.5;
+        t.zone_tread_mm[1] = 7.2;
+        t.zone_tread_mm[2] = 7.6;
+    }
+    f.tyres[0].surface_zone_count = 3;
+    f.tyres[1].surface_zone_count = 1; // one zone: the single values only, the zone arrays are ignored
+    const rg::TelemetryModel m = rg::build_telemetry(f, make_static(), {});
+    const rg::TelemetryWheel& z = m.wheels[0];
+    CHECK(z.tread_mm.value == Approx(6.5)); // the worst zone, a straight copy
+    REQUIRE(z.tread_mean_mm.present);
+    CHECK(z.tread_mean_mm.value == Approx(7.1));
+    for (int i = 0; i < 3; ++i) {
+        REQUIRE(z.zone_tread_mm[i].present);
+        REQUIRE(z.surface_zone_c[i].present);
+    }
+    CHECK(z.zone_tread_mm[0].value == Approx(6.5));
+    CHECK(z.zone_tread_mm[1].value == Approx(7.2));
+    CHECK(z.zone_tread_mm[2].value == Approx(7.6));
+    CHECK(z.surface_zone_c[0].value == Approx(70.0));
+    CHECK(z.surface_zone_c[2].value == Approx(90.0));
+    CHECK(z.surface_c.value == Approx(80.0));
+
+    const rg::TelemetryWheel& one = m.wheels[1];
+    CHECK(one.tread_mm.present);
+    CHECK(one.surface_c.present);
+    CHECK_FALSE(one.tread_mean_mm.present);
+    for (int i = 0; i < 3; ++i) {
+        CHECK_FALSE(one.zone_tread_mm[i].present);
+        CHECK_FALSE(one.surface_zone_c[i].present);
+    }
+}
+
 TEST_CASE("telemetry model: a field the car does not have is absent", "[telemetry]") {
     // A bare snapshot: no engine, no thermal model, no assists, no drive modes, no weather, no wheels.
     const rg::FrameSnapshot bare;

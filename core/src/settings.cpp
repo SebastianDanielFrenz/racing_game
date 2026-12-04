@@ -166,6 +166,12 @@ std::vector<SettingDef> build_schema() {
                                     1.0, 0.0, 100.0, 0.1);
         vis.applies_live = false;
         s.push_back(std::move(vis));
+        SettingDef zones = make_bool("difficulty", "tyre_wear_zones", "Tyre tread zones",
+                                     "Wear and heat each tyre in three zones (inner, middle, outer), so camber and cornering "
+                                     "wear one edge faster. Off = one tread zone. Takes effect when the next world loads.",
+                                     true);
+        zones.applies_live = false;
+        s.push_back(std::move(zones));
     }
     SettingDef store;
     store.section = "map_data";

@@ -150,6 +150,22 @@ TEST_CASE("Session builds the World with the tyre wear settings", "[session][tyr
     for (int i = 0; i < 20; ++i) on.step();
     CHECK(on.world().tyre_state(on.vehicle_id(), 0).valid);
     CHECK(on.world().tyre_state(on.vehicle_id(), 0).tread_mm > 0.0);
+    CHECK(on.world().tyre_state(on.vehicle_id(), 0).zone_count == 1); // zones are off unless asked for
+}
+
+TEST_CASE("Session builds three tread zones when asked, and only with tyre wear on", "[session][tyre_wear]") {
+    rg::SessionConfig config = make_test_config();
+    config.tyre_wear = true;
+    config.tyre_wear_zones = true;
+    rg::Session zoned(config);
+    for (int i = 0; i < 20; ++i) zoned.step();
+    const ps::vehicle::TyreState t = zoned.world().tyre_state(zoned.vehicle_id(), 0);
+    REQUIRE(t.valid);
+    CHECK(t.zone_count == 3);
+
+    config.tyre_wear = false; // zones without wear: nothing wears, no zone state
+    rg::Session off(config);
+    CHECK_FALSE(off.world().tyre_state(off.vehicle_id(), 0).valid);
 }
 
 TEST_CASE("Session snapshot captures wheel and powertrain state", "[session]") {

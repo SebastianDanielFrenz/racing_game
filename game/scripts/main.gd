@@ -2708,7 +2708,7 @@ func _apply_setting(key: String) -> void:
 		"graphics.rain_density":
 			if _weather_fx != null:
 				_weather_fx.density = float(value)
-		"difficulty.tyre_wear", "difficulty.tyre_wear_multiplier", "difficulty.tyre_wear_visual_scale":
+		"difficulty.tyre_wear", "difficulty.tyre_wear_multiplier", "difficulty.tyre_wear_visual_scale", "difficulty.tyre_wear_zones":
 			# Read when the next world loads (the physics World is built with it).
 			_apply_tyre_wear_settings()
 		"difficulty.mechanical_damage":
@@ -2739,7 +2739,7 @@ func _apply_setting(key: String) -> void:
 func _apply_tyre_wear_settings() -> void:
 	if _simulation == null or _shell == null or not _simulation.has_method("set_tyre_wear"):
 		return
-	_simulation.set_tyre_wear(bool(_shell.get_setting("difficulty.tyre_wear")), float(_shell.get_setting("difficulty.tyre_wear_multiplier")), float(_shell.get_setting("difficulty.tyre_wear_visual_scale")))
+	_simulation.set_tyre_wear(bool(_shell.get_setting("difficulty.tyre_wear")), float(_shell.get_setting("difficulty.tyre_wear_multiplier")), float(_shell.get_setting("difficulty.tyre_wear_visual_scale")), bool(_shell.get_setting("difficulty.tyre_wear_zones")))
 
 func _apply_audio_settings() -> void:
 	if _vehicle_audio == null:

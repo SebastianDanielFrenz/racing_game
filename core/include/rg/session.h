@@ -140,6 +140,7 @@ struct SessionConfig {
     bool tyre_wear = false;
     double tyre_wear_multiplier = 20.0; // the game multiplier m, [0, 1000]
     double tyre_wear_visual_scale = 1.0; // display only (TyreSnapshot::wear_rate_visual_mm_h)
+    bool tyre_wear_zones = false;        // three tread zones per wheel (WorldConfig::tyre_wear.zones), only with tyre_wear
     // Reference/measurement switch (S1): install road decks the pre-S1 way - the mesh shape built on the sim thread inside
     // create_body(desc), one deck per tick attempt, only decks in range. false = DeckInstaller (shapes built on own
     // threads, prefetched, strict key-order install).

@@ -58,6 +58,7 @@ void configure_vehicle_chassis(rg::SessionConfig& config, const VehicleOverrides
     config.tyre_wear = overrides.tyre_wear;
     config.tyre_wear_multiplier = overrides.tyre_wear_multiplier;
     config.tyre_wear_visual_scale = overrides.tyre_wear_visual_scale;
+    config.tyre_wear_zones = overrides.tyre_wear_zones;
     if (!overrides.turbo_map_extension_path.empty()) {
         std::string err;
         if (auto ext = rg::load_turbo_map_extension_config(overrides.turbo_map_extension_path, &err))
@@ -1273,6 +1274,13 @@ godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const 
         put(e, "steer_angle_deg", w.steer_angle_deg);
         e["full_bump"] = w.full_bump;
         put(e, "tread_mm", w.tread_mm);
+        put(e, "tread_mean_mm", w.tread_mean_mm);
+        put(e, "tread_inner_mm", w.zone_tread_mm[0]);
+        put(e, "tread_middle_mm", w.zone_tread_mm[1]);
+        put(e, "tread_outer_mm", w.zone_tread_mm[2]);
+        put(e, "surface_inner_c", w.surface_zone_c[0]);
+        put(e, "surface_middle_c", w.surface_zone_c[1]);
+        put(e, "surface_outer_c", w.surface_zone_c[2]);
         put(e, "wear_rate_real_mm_h", w.wear_rate_real_mm_h);
         put(e, "wear_rate_applied_mm_h", w.wear_rate_applied_mm_h);
         put(e, "wear_rate_visual_mm_h", w.wear_rate_visual_mm_h);
@@ -1733,7 +1741,7 @@ void RgSimulation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("repair_damage", "state_path"), &RgSimulation::repair_damage);
     godot::ClassDB::bind_method(D_METHOD("set_damage_enabled", "enabled"), &RgSimulation::set_damage_enabled);
     godot::ClassDB::bind_method(D_METHOD("is_damage_enabled"), &RgSimulation::is_damage_enabled);
-    godot::ClassDB::bind_method(D_METHOD("set_tyre_wear", "enabled", "multiplier", "visual_scale"), &RgSimulation::set_tyre_wear);
+    godot::ClassDB::bind_method(D_METHOD("set_tyre_wear", "enabled", "multiplier", "visual_scale", "zones"), &RgSimulation::set_tyre_wear);
     godot::ClassDB::bind_method(D_METHOD("get_vehicle_thermal", "vehicle_name"), &RgSimulation::get_vehicle_thermal);
     godot::ClassDB::bind_method(D_METHOD("get_telemetry", "vehicle_name"), &RgSimulation::get_telemetry);
     godot::ClassDB::bind_method(D_METHOD("format_number", "value", "decimals", "plus"), &RgSimulation::format_number);

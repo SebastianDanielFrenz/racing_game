@@ -237,6 +237,11 @@ func _show_wheels(d: Dictionary, tyres: bool) -> void:
 		_wheel_row(rows, wheels, "surface", "Surface", func(v): return str(v))
 		# Tyre wear (RACE-14): the rows only exist while a wheel has a wear model.
 		_wheel_row(rows, wheels, "tread_mm", "Tread", func(v): return _n(v, 2, " mm"))
+		# Tread zones: only for a wheel that reports three (inner / middle / outer, relative to the car).
+		_wheel_row(rows, wheels, "tread_mean_mm", "Tread mean", func(v): return _n(v, 2, " mm"))
+		_wheel_row(rows, wheels, "tread_inner_mm", "Tread inner", func(v): return _n(v, 2, " mm"))
+		_wheel_row(rows, wheels, "tread_middle_mm", "Tread middle", func(v): return _n(v, 2, " mm"))
+		_wheel_row(rows, wheels, "tread_outer_mm", "Tread outer", func(v): return _n(v, 2, " mm"))
 		_wheel_row(rows, wheels, "wear_rate_real_mm_h", "Wear real", func(v): return _n(v, 3, " mm/h"))
 		_wheel_row(rows, wheels, "wear_rate_applied_mm_h", "Wear applied", func(v): return _n(v, 3, " mm/h"))
 		_wheel_row(rows, wheels, "wear_rate_visual_mm_h", "Wear visual", func(v): return _n(v, 3, " mm/h"))
@@ -246,6 +251,9 @@ func _show_wheels(d: Dictionary, tyres: bool) -> void:
 		_wheel_row(rows, wheels, "slip_speed_mps", "Slip speed", func(v): return _n(v, 2, " m/s"))
 		_wheel_row(rows, wheels, "burst", "Burst", func(v): return "yes" if float(v) >= 0.5 else "no")
 		_wheel_row(rows, wheels, "surface_c", "Tread temp", func(v): return _n(v, 0, " C"))
+		_wheel_row(rows, wheels, "surface_inner_c", "Temp inner", func(v): return _n(v, 0, " C"))
+		_wheel_row(rows, wheels, "surface_middle_c", "Temp middle", func(v): return _n(v, 0, " C"))
+		_wheel_row(rows, wheels, "surface_outer_c", "Temp outer", func(v): return _n(v, 0, " C"))
 		_wheel_row(rows, wheels, "bulk_c", "Carcass temp", func(v): return _n(v, 0, " C"))
 		_wheel_row(rows, wheels, "pressure_kpa", "Pressure hot", func(v): return _n(v, 0, " kPa"))
 		_wheel_row(rows, wheels, "cold_pressure_kpa", "Pressure cold", func(v): return _n(v, 0, " kPa"))

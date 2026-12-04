@@ -62,6 +62,7 @@ struct VehicleOverrides {
     bool tyre_wear = true;                // difficulty.tyre_wear (RgSimulation::set_tyre_wear), read when the next world loads
     double tyre_wear_multiplier = 20.0;   // difficulty.tyre_wear_multiplier
     double tyre_wear_visual_scale = 1.0;  // difficulty.tyre_wear_visual_scale
+    bool tyre_wear_zones = true;          // difficulty.tyre_wear_zones
 };
 
 class RgSimulation : public godot::Node {
@@ -421,7 +422,7 @@ public:
     // the running car at its next tick and to every later load.
     void set_damage_enabled(bool enabled);
     // difficulty.tyre_wear / tyre_wear_multiplier / tyre_wear_visual_scale: stored, used when the next world loads.
-    void set_tyre_wear(bool enabled, double multiplier, double visual_scale);
+    void set_tyre_wear(bool enabled, double multiplier, double visual_scale, bool zones);
     [[nodiscard]] bool is_damage_enabled() const { return vehicle_overrides_.damage_enabled; }
     // Engine temperature for dashboards (rg::engine_thermal_hud); {present: false} for a car without a thermal model.
     [[nodiscard]] godot::Dictionary get_vehicle_thermal(const godot::String& vehicle_name) const;

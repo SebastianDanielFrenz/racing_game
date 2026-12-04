@@ -64,7 +64,12 @@ struct TelemetryWheel {
     TelemetryValue grip_factor;       // the surface-condition grip multiplier applied to this wheel (1 = dry class level)
     TelemetryValue brake_torque_nm;   // pad torque actually applied after ABS / ESC / regen blend
     // Tyre wear (RACE-14): present only for a wheel with a wear model (physics: TyreSnapshot::valid), straight copies.
-    TelemetryValue tread_mm;
+    TelemetryValue tread_mm;          // the worst zone when the tyre has tread zones
+    // Tread zones (physics: TyreSnapshot::surface_zone_count == 3): inner / middle / outer relative to the car. Present
+    // only then; with one zone only tread_mm / surface_c exist.
+    TelemetryValue tread_mean_mm;
+    TelemetryValue zone_tread_mm[3];
+    TelemetryValue surface_zone_c[3];
     TelemetryValue wear_rate_real_mm_h, wear_rate_applied_mm_h, wear_rate_visual_mm_h;
     TelemetryValue wear_multiplier;   // the World's game multiplier (VehicleSnapshot::tyre_wear_scale)
     TelemetryValue live_multiplier;   // this tyre's live multiplier (TyreSnapshot::live_multiplier)
