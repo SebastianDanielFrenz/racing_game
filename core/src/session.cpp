@@ -2293,6 +2293,31 @@ void Session::set_environment_clock(double env_s, int fixed_day_index, double ti
     weather_pending_.store(true, std::memory_order_release);
 }
 
+void Session::set_custom_weather(const ps::environment::WeatherPresetDesc& preset) {
+    if (!weather_installed_) return;
+    std::lock_guard<std::mutex> lock(weather_mutex_);
+    weather_requests_.cheat = preset;
+    weather_requests_.normal = false;
+    weather_pending_.store(true, std::memory_order_release);
+}
+
+void Session::set_snow_depth_m(double depth_m) {
+    if (!weather_installed_ || !std::isfinite(depth_m) || depth_m < 0) return;
+    std::lock_guard<std::mutex> lock(weather_mutex_);
+    weather_requests_.snow_depth_m = depth_m;
+    weather_requests_.normal = false;
+    weather_pending_.store(true, std::memory_order_release);
+}
+
+void Session::restore_normal_weather() {
+    if (!weather_installed_) return;
+    std::lock_guard<std::mutex> lock(weather_mutex_);
+    weather_requests_.cheat.reset();
+    weather_requests_.snow_depth_m.reset();
+    weather_requests_.normal = true;
+    weather_pending_.store(true, std::memory_order_release);
+}
+
 void Session::apply_weather_requests() {
     if (!weather_installed_ || !weather_pending_.exchange(false, std::memory_order_acq_rel)) return;
     WeatherRequests req;
@@ -2312,7 +2337,35 @@ void Session::apply_weather_requests() {
             world_->set_environment_time(env_s);
             world_->set_environment_time_scale(scale);
         }
-        if (req.preset) {
+        if (req.preset) natural_weather_ = req.preset->first;
+        if (req.normal) {
+            world_->clear_weather_overrides();
+            weather_overrides_.clear();
+            if (cheat_checkpoint_) {
+                try {
+                    world_->restore_surface_conditions(*cheat_checkpoint_);
+                } catch (const std::exception& e) {   // older than the grid's fast-forward window: the road keeps its state
+                    std::fprintf(stderr, "RG_WEATHER road restore skipped: %s\n", e.what());
+                }
+                cheat_checkpoint_.reset();
+            }
+            cheat_active_.store(false, std::memory_order_relaxed);
+            if (natural_weather_) {
+                const int id = world_->add_weather_override_to_season_end(*natural_weather_, 0.0);
+                weather_overrides_.emplace_back(id, 0.0);
+            }
+        } else if (req.cheat || req.snow_depth_m) {
+            if (!cheat_checkpoint_) cheat_checkpoint_ = world_->checkpoint_surface_conditions();
+            cheat_active_.store(true, std::memory_order_relaxed);
+            if (req.cheat) {
+                world_->clear_weather_overrides();
+                weather_overrides_.clear();
+                const int id = world_->add_weather_override_to_season_end(*req.cheat, 0.0);
+                weather_overrides_.emplace_back(id, 0.0);
+            }
+            if (req.snow_depth_m) world_->set_surface_snow_depth(-1, *req.snow_depth_m);
+        }
+        if (req.preset && !req.normal && !cheat_active_.load(std::memory_order_relaxed)) {
             const double ramp = req.preset->second;
             double now = 0;
             if (req.clock) now = std::get<0>(*req.clock);
@@ -2347,6 +2400,7 @@ WeatherSnapshot Session::capture_weather() const {
     w.cloud_cover = e->cloud_cover;
     w.rh = e->rh;
     w.lightning_per_min = e->lightning_per_min;
+    w.visibility_m = e->visibility_m;
     // Road clearing tiers: the snow pack of each tier's own physics class (what the road shader shows per ribbon).
     if (road_tier_ids_) w.road_tier_snow_mm = road_tier_snow_mm(e, *road_tier_ids_);
     if (have_vehicle_ && world_->vehicle_wheel_count(vehicle_id_) > 0) {

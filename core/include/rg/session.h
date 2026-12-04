@@ -57,6 +57,7 @@
 #include "rg/walker.h"
 
 #include "ps/drivetrain/powertrain_state.h"
+#include "ps/environment/surface_condition.h"
 #include "ps/io/surface_table.h"
 #include "ps/vehicle/vehicle_desc.h"
 #include "ps/vehicle/chassis_telemetry.h"
@@ -255,6 +256,7 @@ struct WeatherSnapshot {
     bool installed = false;
     double env_time_s = 0, time_scale = 0;
     double air_temp_c = 0, precip_mm_h = 0, cloud_cover = 0, rh = 0, lightning_per_min = 0;
+    double visibility_m = 30000; // meteorological visibility (physics_sim EnvironmentSnapshot); fog sigma = 3.912 / V
     // The surface under wheel 0 (empty when it has no contact or no surface id) and its condition.
     std::string wheel_surface;
     double wheel_water_mm = 0, wheel_snow_mm = 0, wheel_ice_mm = 0, wheel_condition_factor = 1;
@@ -476,6 +478,15 @@ public:
     // locks the calendar to fixed_day_index.
     void set_weather(const ps::environment::WeatherPresetDesc& preset, double ramp_s);
     void set_environment_clock(double env_s, int fixed_day_index, double time_scale);
+    // Weather cheats (physics_sim World::set_surface_snow_depth / checkpoint_surface_conditions). Same threading as
+    // set_weather. The first cheat takes a checkpoint of the road state; set_weather requests that arrive while a cheat
+    // holds are remembered (the natural weather) but not applied. restore_normal_weather clears the cheat overrides,
+    // restores the checkpoint (the road runs forward to now exactly as it would have without the cheat) and re-applies
+    // the remembered natural weather at once. All no-ops without weather.
+    void set_custom_weather(const ps::environment::WeatherPresetDesc& preset);
+    void set_snow_depth_m(double depth_m);
+    void restore_normal_weather();
+    [[nodiscard]] bool weather_cheat_active() const { return cheat_active_.load(std::memory_order_relaxed); }
     bool weather_installed() const { return weather_installed_; }
     // The weather now, read on the caller's thread: only while the real-time loop is NOT running (tests); the loop
     // publishes the same in FrameSnapshot::weather.
@@ -942,7 +953,13 @@ private:
     struct WeatherRequests {
         std::optional<std::pair<ps::environment::WeatherPresetDesc, double>> preset;
         std::optional<std::tuple<double, int, double>> clock;
+        std::optional<ps::environment::WeatherPresetDesc> cheat;
+        std::optional<double> snow_depth_m;
+        bool normal = false;
     };
+    std::optional<ps::environment::WeatherPresetDesc> natural_weather_; // the last set_weather preset (stepping thread)
+    std::optional<ps::environment::ConditionCheckpoint> cheat_checkpoint_; // stepping thread
+    std::atomic<bool> cheat_active_{false};
     // Live physics weather overrides (stepping thread): id and the environment time it is fully ramped in.
     std::vector<std::pair<int, double>> weather_overrides_;
     std::mutex weather_mutex_;

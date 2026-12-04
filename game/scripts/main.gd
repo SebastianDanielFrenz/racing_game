@@ -810,6 +810,14 @@ func _build_scene(user_args: PackedStringArray) -> void:
 		controls_shots.main = self
 		controls_shots.out_dir = user_args[controls_shots_index + 1]
 		add_child(controls_shots)
+	var weather_cheat_index := user_args.find("--weather-cheat-shots")
+	if weather_cheat_index >= 0 and weather_cheat_index + 1 < user_args.size():
+		var weather_cheat_shots := Node.new()
+		weather_cheat_shots.name = "WeatherCheatShots"
+		weather_cheat_shots.set_script(load("res://scripts/weather_cheat_shots.gd"))
+		weather_cheat_shots.main = self
+		weather_cheat_shots.out_dir = user_args[weather_cheat_index + 1]
+		add_child(weather_cheat_shots)
 	var telemetry_shots_index := user_args.find("--telemetry-shots")
 	if telemetry_shots_index >= 0 and telemetry_shots_index + 1 < user_args.size():
 		var telemetry_shots := Node.new()

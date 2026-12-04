@@ -21,6 +21,7 @@
 #include "rg/telemetry_model.h"
 #include "rg/world_config.h"
 #include "rg/world_terrain.h"
+#include "rg/weather_cheat.h"
 #include "rg/weather_sync.h"
 #include "rg/wet_look.h"
 #include "rg_sky.h"
@@ -339,6 +340,12 @@ public:
     // {installed, env_time_s, air_temp_c, precip_mm_h, cloud_cover, rh, lightning_per_min, wheel_surface,
     //  wheel_water_mm, wheel_snow_mm, wheel_ice_mm, wheel_condition_factor}; {} without a Session.
     godot::Dictionary get_weather_state() const;
+    // Weather cheats (rg/weather_cheat.h). Each returns "" on success, else the reason (server-authoritative weather,
+    // no physics weather, or a bad value). apply_weather_cheat takes {rain_mm_h, type, air_temp_c, visibility_m, wind_m_s,
+    // wind_dir_deg, gust_factor, cloud_pct, rh_pct, lightning_per_min}; missing keys keep the CustomWeather defaults.
+    godot::String apply_weather_cheat(const godot::Dictionary& values);
+    godot::String set_snow_depth_cm(double depth_cm);
+    godot::String normal_weather();
     // Wet look (rg/wet_look.h): load_wet_look(data/world/wet_look.json) -> "" or the loader error; get_wet_look(dt)
     // advances the smoothing filter on the current weather snapshot -> {wetness, puddles, drops, flakes, snow, tier_snow}
     // (all 0 with no Session or no physics weather); tier_snow = PackedFloat32Array(6): the 0..1 snow cover of the road

@@ -124,6 +124,7 @@ add_library(rg_core STATIC
     src/weather_sync.cpp
     src/world_service_client.cpp
     src/weather_authority.cpp
+    src/weather_cheat.cpp
     src/crops.cpp
     src/field_index.cpp
     src/field_looks.cpp

@@ -40,6 +40,8 @@ public:
     // [{id, group, label, enabled, selected, reason}]
     [[nodiscard]] godot::Array get_menu() const;
     bool choose(const godot::String& id);
+    // True when a world server decides the weather (the cheat panel is then greyed out).
+    [[nodiscard]] bool is_server_authoritative() const { return remote_ != nullptr; }
     static godot::String format_temperature_c(double kelvin);
     // V8: climate.json beside sky.json; empty when it loaded (the physics weather and the derived temperature then
     // follow this sky), else why not (weather stays visual only, precipitation presets greyed out).

@@ -85,6 +85,7 @@ func _process(delta: float) -> void:
 	moon.visible = s["moon_energy"] > 0.0
 	var top: Color = s["sky_top_color"]
 	var horizon: Color = s["sky_horizon_color"]
+	_apply_fog(horizon)
 	environment.ambient_light_color = top.lerp(horizon, 0.5)
 	environment.ambient_light_energy = s["ambient_energy"]
 	var colors := [top, horizon]
@@ -94,6 +95,24 @@ func _process(delta: float) -> void:
 		_sky_material.sky_horizon_color = horizon
 		_sky_material.ground_horizon_color = horizon.darkened(0.2)
 		_sky_material.ground_bottom_color = top.darkened(0.6)
+
+# Exponential fog from the physics weather's visibility: Godot's fog is 1 - exp(-density * distance), so density
+# 3.912 / V leaves 2 % contrast at V (Koschmieder). Nothing else is derived here.
+const FOG_MAX_VISIBILITY_M := 20000.0 # beyond this the air is clear: fog off
+static func fog_density_for(visibility_m: float) -> float:
+	return 3.912 / visibility_m if visibility_m > 0.0 else 0.0
+
+func _apply_fog(horizon: Color) -> void:
+	var visibility := 30000.0
+	if simulation != null and simulation.has_method("get_weather_state"):
+		var w: Dictionary = simulation.get_weather_state()
+		if bool(w.get("installed", false)):
+			visibility = float(w.get("visibility_m", visibility))
+	environment.fog_enabled = visibility < FOG_MAX_VISIBILITY_M
+	if environment.fog_enabled:
+		environment.fog_density = fog_density_for(visibility)
+		environment.fog_light_color = horizon
+		environment.fog_sky_affect = 0.4
 
 func _changed(colors: Array) -> bool:
 	if _last_colors.size() != colors.size():
