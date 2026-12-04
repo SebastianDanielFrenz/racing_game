@@ -2481,6 +2481,10 @@ void Session::set_tyre_smoke_external_source(ISmokeStaticSource* source) { smoke
 
 void Session::set_tyre_smoke_wetness(double wetness) { smoke_wetness_.store(std::clamp(wetness, 0.0, 1.0), std::memory_order_relaxed); }
 
+void Session::set_tyre_smoke_camera_distance(double distance_m) {
+    smoke_camera_distance_.store(std::max(distance_m, 0.0), std::memory_order_relaxed);
+}
+
 void Session::clear_tyre_smoke() {
     if (smoke_host_ && smoke_host_->runtime) smoke_host_->runtime->clear();
 }
@@ -2686,7 +2690,7 @@ void Session::update_tyre_smoke(const FrameSnapshot& frame) {
     const ps::Vec3 fwd = q.rotate(ps::Vec3::unit_x());
     h.grids[0].car = 0;
     h.grids[0].yaw_rad = std::atan2(fwd.y, fwd.x);
-    h.grids[0].camera_distance_m = 0.0;
+    h.grids[0].camera_distance_m = smoke_camera_distance_.load(std::memory_order_relaxed);
     h.grids[0].focus = frame.chassis_pose.position;
     h.grids[0].focus_radius_m = 12.0;
 

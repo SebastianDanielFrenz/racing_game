@@ -11,6 +11,14 @@ double smoke_grid_cell_size(const TyreSmokeConfig& cfg, double d) {
     return cfg.grid_cell_min_m + (cfg.grid_cell_max_m - cfg.grid_cell_min_m) * d / (d + cfg.grid_lod_distance_m);
 }
 
+double smoke_grid_edge_fade(int i, int j, int k, int nx, int ny, int nz, int edge_cells) {
+    if (edge_cells <= 0) return 1.0;
+    const int d = std::min(std::min(i, nx - 1 - i), std::min(std::min(j, ny - 1 - j), std::min(k, nz - 1 - k)));
+    if (d >= edge_cells) return 1.0;
+    const double t = static_cast<double>(d) / static_cast<double>(edge_cells);
+    return t * t * (3.0 - 2.0 * t);
+}
+
 SmokeGrid::SmokeGrid(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz) {
     const std::size_t n = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) * static_cast<std::size_t>(nz);
     density_.assign(n, 0.f);
@@ -36,7 +44,6 @@ bool SmokeGrid::build(const SmokeSim& sim, const TyreSmokeConfig& cfg, std::uint
     empty_ = true;
     tf_.cos_yaw = std::cos(yaw_rad);
     tf_.sin_yaw = std::sin(yaw_rad);
-    tf_.cell_m = smoke_grid_cell_size(cfg, camera_distance_m);
 
     // Bounding box of the car's puffs in the yaw-aligned frame (grid axes), then centre the fixed-size grid on it.
     bool any = false;
@@ -59,22 +66,30 @@ bool SmokeGrid::build(const SmokeSim& sim, const TyreSmokeConfig& cfg, std::uint
         for (const SmokePuff& p : sim.puffs()) include(p);
     }
     if (!any) return false;
-    const double cell = tf_.cell_m;
-    const double ext[3] = {nx_ * cell, ny_ * cell, nz_ * cell};
+    // Cell size: the distance LOD is the floor, but it grows so the focused plume plus the Gaussian-kernel margin fits the
+    // fixed cell count. A hard box face must never cut the plume (owner: a wall at the car's side, a diagonal band edge).
+    const int rmax = std::max(1, static_cast<int>(cfg.grid_kernel_max_radius_cells));
+    const int N[3] = {nx_, ny_, nz_};
+    double cell = smoke_grid_cell_size(cfg, camera_distance_m);
+    double margin[3];
+    for (int a = 0; a < 3; ++a) {
+        margin[a] = std::min(static_cast<double>(rmax) + 1.0, 0.5 * static_cast<double>(N[a] - 1));
+        const double room = std::max(1.0, static_cast<double>(N[a]) - 2.0 * margin[a]);
+        cell = std::max(cell, (hi[a] - lo[a]) / room);
+    }
+    tf_.cell_m = cell;
+    const double ext[3] = {N[0] * cell, N[1] * cell, N[2] * cell};
     double o[3];
     // x/y: centred on the (focused) cloud, snapped so a still cloud does not shimmer.
     o[0] = std::floor(0.5 * (lo[0] + hi[0]) / cell) * cell - 0.5 * ext[0];
     o[1] = std::floor(0.5 * (lo[1] + hi[1]) / cell) * cell - 0.5 * ext[1];
-    // z: the bottom sits a few cells below the lowest puff (room for the Gaussian kernel) instead of centring half the
-    // cells underground. rmax cells is the kernel cut-off, +1 for the half cell.
-    o[2] = std::floor((lo[2] - (static_cast<double>(std::max(1, static_cast<int>(cfg.grid_kernel_max_radius_cells))) + 1.0) * cell) / cell) * cell;
+    // z: the bottom sits the kernel margin below the lowest puff, never half the cells underground.
+    o[2] = std::floor((lo[2] - margin[2] * cell) / cell) * cell;
     // grid origin in world space: grid (gx, gy, gz) -> world
     tf_.origin = {0, 0, 0};
     tf_.origin = tf_.to_world(o[0], o[1], o[2]); // world position of grid coordinates (o0, o1, o2)
 
     const double sigma_frac = cfg.grid_sigma_fraction;
-    const int rmax = std::max(1, static_cast<int>(cfg.grid_kernel_max_radius_cells));
-    const int N[3] = {nx_, ny_, nz_};
     const double vol = cell * cell * cell;
     const std::size_t plane = density_.size();
     for (const SmokePuff& p : sim.puffs()) {
@@ -161,15 +176,21 @@ bool SmokeGrid::build(const SmokeSim& sim, const TyreSmokeConfig& cfg, std::uint
                 }
     }
 
-    // Byte output: tint (density weighted) and density.
+    // Byte output: tint (density weighted) and density, faded to 0 over the outer cells so no box face is ever visible.
     const double full = cfg.grid_density_full;
-    for (std::size_t id = 0; id < density_.size(); ++id) {
-        const float d = density_[id];
-        if (d <= 0.f) continue;
-        for (int ch = 0; ch < 3; ++ch)
-            rgba_[id * 4 + static_cast<std::size_t>(ch)] = static_cast<std::uint8_t>(std::clamp(tint_[static_cast<std::size_t>(ch) * plane + id] / d, 0.f, 1.f) * 255.f + 0.5f);
-        rgba_[id * 4 + 3] = static_cast<std::uint8_t>(std::clamp(d / full, 0.0, 1.0) * 255.0 + 0.5);
-    }
+    const int edge_cells = std::max(0, static_cast<int>(cfg.grid_edge_fade_cells));
+    for (int k = 0; k < nz_; ++k)
+        for (int j = 0; j < ny_; ++j)
+            for (int i = 0; i < nx_; ++i) {
+                const std::size_t id = idx(i, j, k);
+                const float d = density_[id];
+                if (d <= 0.f) continue;
+                for (int ch = 0; ch < 3; ++ch)
+                    rgba_[id * 4 + static_cast<std::size_t>(ch)] = static_cast<std::uint8_t>(
+                        std::clamp(tint_[static_cast<std::size_t>(ch) * plane + id] / d, 0.f, 1.f) * 255.f + 0.5f);
+                const double fade = smoke_grid_edge_fade(i, j, k, nx_, ny_, nz_, edge_cells);
+                rgba_[id * 4 + 3] = static_cast<std::uint8_t>(std::clamp(d / full, 0.0, 1.0) * 255.0 * fade + 0.5);
+            }
     empty_ = false;
     return true;
 }

@@ -904,6 +904,10 @@ void RgSimulation::set_tyre_smoke_wetness(double wetness) {
     if (session_) session_->set_tyre_smoke_wetness(wetness);
 }
 
+void RgSimulation::set_tyre_smoke_camera_distance(double distance_m) {
+    if (session_) session_->set_tyre_smoke_camera_distance(distance_m);
+}
+
 void RgSimulation::clear_tyre_smoke() {
     if (session_) session_->clear_tyre_smoke();
 }
@@ -977,6 +981,11 @@ godot::Dictionary RgSimulation::get_tyre_smoke_config() const {
     d["grid_cells_y"] = c.grid_cells_y;
     d["grid_cells_z"] = c.grid_cells_z;
     d["grid_density_full"] = c.grid_density_full;
+    d["grid_edge_fade_cells"] = c.grid_edge_fade_cells;
+    d["grid_noise_scale"] = c.grid_noise_scale;
+    d["grid_noise_strength"] = c.grid_noise_strength;
+    d["grid_noise_wind"] = c.grid_noise_wind;
+    d["grid_noise_rise_per_s"] = c.grid_noise_rise_per_s;
     d["grid_raymarch_steps_near"] = c.grid_raymarch_steps_near;
     d["grid_raymarch_steps_far"] = c.grid_raymarch_steps_far;
     d["grid_raymarch_far_distance_m"] = c.grid_raymarch_far_distance_m;
@@ -1994,6 +2003,7 @@ void RgSimulation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("get_tyre_smoke_grids"), &RgSimulation::get_tyre_smoke_grids);
     godot::ClassDB::bind_method(D_METHOD("get_tyre_smoke_cost"), &RgSimulation::get_tyre_smoke_cost);
     godot::ClassDB::bind_method(D_METHOD("set_tyre_smoke_wetness", "wetness"), &RgSimulation::set_tyre_smoke_wetness);
+    godot::ClassDB::bind_method(D_METHOD("set_tyre_smoke_camera_distance", "distance_m"), &RgSimulation::set_tyre_smoke_camera_distance);
     godot::ClassDB::bind_method(D_METHOD("set_tyre_smoke_player_cabin", "centre", "half"), &RgSimulation::set_tyre_smoke_player_cabin);
     godot::ClassDB::bind_method(D_METHOD("clear_tyre_smoke"), &RgSimulation::clear_tyre_smoke);
     godot::ClassDB::bind_method(D_METHOD("sync_tyre_smoke_world"), &RgSimulation::sync_tyre_smoke_world);

@@ -875,6 +875,8 @@ public:
     std::string load_tyre_smoke(const std::string& path);
     void set_tyre_smoke_external_source(ISmokeStaticSource* source);
     void set_tyre_smoke_wetness(double wetness);
+    // Camera distance to the smoking car, for the grid cell LOD (any thread; consumed at the next smoke tick).
+    void set_tyre_smoke_camera_distance(double distance_m);
     // The car's cabin box in its body frame (x forward, y left, z up), measured by the renderer from the body's mesh
     // bounds. Overrides the default cabin (the collision hull is lower than the roof, so it is not a safe substitute).
     void set_tyre_smoke_player_cabin(const double centre[3], const double half[3]);
@@ -1131,6 +1133,7 @@ private:
     std::unique_ptr<SmokeHost> smoke_host_;
     std::atomic<ISmokeStaticSource*> smoke_external_source_{nullptr};
     std::atomic<double> smoke_wetness_{0.0};
+    std::atomic<double> smoke_camera_distance_{0.0};
     ps_godot::PoseHistory pose_history_; // pushed by the loop thread (post_step), sampled by the render thread
     std::vector<ps::Pose> pose_history_scratch_{1};           // loop thread only
     std::vector<std::uint8_t> pose_history_teleport_{0};     // loop thread only

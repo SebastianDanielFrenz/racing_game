@@ -126,6 +126,11 @@ struct TyreSmokeConfig {
     double grid_sigma_fraction = 0;
     double grid_density_full = 0;
     double grid_kernel_max_radius_cells = 0;
+    double grid_edge_fade_cells = 0;
+    double grid_noise_scale = 0;
+    double grid_noise_strength = 0;
+    double grid_noise_wind = 0;
+    double grid_noise_rise_per_s = 0;
     double sdf_probes_per_step = 0;
     // ---- raymarch (S2 renderer): step budget and the short sun shadow march
     double grid_raymarch_steps_near = 0;

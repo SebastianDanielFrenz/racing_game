@@ -29,6 +29,10 @@ var _last_origin := Vector3.ZERO
 var _model_id := ""
 var _sun: DirectionalLight3D
 var _sun_find_t := 0.0
+var _noise_tex: ImageTexture3D
+var _dims := Vector3i(1, 1, 1)
+var _prewarm_left := 0
+var _time_s := 0.0
 var upload_total_us := 0
 var upload_max_us := 0
 var upload_frames := 0
@@ -43,7 +47,25 @@ func _ready() -> void:
 		push_warning("tyre_smoke: " + err)
 		return
 	cfg = simulation.get_tyre_smoke_config()
+	_dims = Vector3i(maxi(int(cfg.get("grid_cells_x", 64)), 1), maxi(int(cfg.get("grid_cells_y", 32)), 1), maxi(int(cfg.get("grid_cells_z", 64)), 1))
+	_noise_tex = _make_noise_texture()
 	_ok = true
+
+# A small tiling 3D noise for the billows: random texels, linear filtering and repeat. 16^3 RGBA8 = 16 KB, one fetch/step.
+func _make_noise_texture() -> ImageTexture3D:
+	var n := 16
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x51E5
+	var slices: Array = []
+	for z in range(n):
+		var img := Image.create_empty(n, n, false, Image.FORMAT_RGBA8)
+		for y in range(n):
+			for x in range(n):
+				img.set_pixel(x, y, Color(rng.randf(), rng.randf(), rng.randf(), 1.0))
+		slices.append(img)
+	var tex := ImageTexture3D.new()
+	tex.create(Image.FORMAT_RGBA8, n, n, n, false, slices)
+	return tex
 
 func _make_slot() -> Dictionary:
 	var node := MeshInstance3D.new()
@@ -57,7 +79,18 @@ func _make_slot() -> Dictionary:
 	_set_look_uniforms(mat)
 	node.material_override = mat
 	add_child(node)
-	return {"node": node, "mat": mat, "tex": null, "slices": [], "dims": Vector3i.ZERO}
+	# Pre-create the 3D texture at the configured dims with zero density, so the first smoke frame never pays the
+	# ImageTexture3D.create + 64-image setup (S2 gap: a ~20 ms spike on the first plume).
+	var slices: Array = []
+	for z in range(_dims.z):
+		slices.append(Image.create_empty(_dims.x, _dims.y, false, Image.FORMAT_RGBA8))
+	var tex := ImageTexture3D.new()
+	tex.create(Image.FORMAT_RGBA8, _dims.x, _dims.y, _dims.z, false, slices)
+	mat.set_shader_parameter("density_tex", tex)
+	mat.set_shader_parameter("grid_dims", Vector3(_dims.x, _dims.y, _dims.z))
+	mat.set_shader_parameter("cell_m", 0.2)
+	mat.set_shader_parameter("box_size", Vector3(_dims.x, _dims.y, _dims.z) * 0.2)
+	return {"node": node, "mat": mat, "tex": tex, "slices": slices, "dims": _dims}
 
 func _set_look_uniforms(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("sigma_per_m", float(cfg.get("sigma_per_m", 2.5)))
@@ -69,6 +102,12 @@ func _set_look_uniforms(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("shadow_steps", int(cfg.get("grid_shadow_steps", 6)))
 	mat.set_shader_parameter("shadow_distance_m", float(cfg.get("grid_shadow_distance_m", 3.0)))
 	mat.set_shader_parameter("density_scale", maxf(density, 0.0))
+	mat.set_shader_parameter("density_full", float(cfg.get("grid_density_full", 1.0)))
+	mat.set_shader_parameter("noise_tex", _noise_tex)
+	mat.set_shader_parameter("noise_scale", float(cfg.get("grid_noise_scale", 0.12)))
+	mat.set_shader_parameter("noise_strength", float(cfg.get("grid_noise_strength", 0.45)))
+	mat.set_shader_parameter("noise_wind", float(cfg.get("grid_noise_wind", 0.15)))
+	mat.set_shader_parameter("noise_rise", float(cfg.get("grid_noise_rise_per_s", 0.06)))
 
 # The body's bounding box in the model's axes (wheels, suspension and steering nodes left out) -> the cabin box the rain and
 # snow shaders cull against (the smoke grids have their own cabin guard in core).
@@ -130,6 +169,8 @@ func _bind(v: Node3D) -> void:
 	_visual = v
 	_wheels = v.get_wheel_entries().size()
 	_build_volume(v)
+	_ensure_slot(0)
+	_prewarm_left = 3
 
 func _find_sun() -> void:
 	_sun = null
@@ -166,6 +207,8 @@ func _update_lighting(delta: float) -> void:
 		mat.set_shader_parameter("ambient_color", Color(ambient.r, ambient.g, ambient.b))
 		mat.set_shader_parameter("density_scale", maxf(density, 0.0))
 		mat.set_shader_parameter("density_full", float(cfg.get("grid_density_full", 1.0)))
+		mat.set_shader_parameter("time_s", _time_s)
+		mat.set_shader_parameter("wind_world", simulation.get_wind_godot())
 
 func _ensure_slot(i: int) -> Dictionary:
 	while _slots.size() <= i:
@@ -217,6 +260,7 @@ func _upload_grid(slot: Dictionary, g: Dictionary) -> bool:
 	mat.set_shader_parameter("grid_dims", Vector3(nx, ny, nz))
 	mat.set_shader_parameter("cell_m", cell)
 	mat.set_shader_parameter("world_to_local", node.global_transform.affine_inverse())
+	mat.set_shader_parameter("grid_to_world", node.global_transform)
 	node.visible = true
 	return true
 
@@ -245,6 +289,10 @@ func _process(delta: float) -> void:
 		wet = float(weather_fx.wet_look.get("wetness", 0.0))
 	simulation.set_tyre_smoke_wetness(wet)
 	simulation.sync_tyre_smoke_world()
+	_time_s = Time.get_ticks_msec() * 0.001
+	var cam := get_viewport().get_camera_3d()
+	if cam != null and v != null:
+		simulation.set_tyre_smoke_camera_distance(cam.global_position.distance_to(v.global_position))
 	_update_lighting(delta)
 	var frames: Array = simulation.get_tyre_smoke_grids()
 	var used := 0
@@ -257,6 +305,19 @@ func _process(delta: float) -> void:
 		used += 1
 	for i in range(used, _slots.size()):
 		(_slots[i]["node"] as MeshInstance3D).visible = false
+	# Two frames of a zero-density box compile the raymarch shader before the first real plume (pre-warm, gap 9).
+	if _prewarm_left > 0 and used == 0:
+		var pw := _ensure_slot(0)
+		var pw_node: MeshInstance3D = pw["node"]
+		var pw_size := Vector3(0.6, 0.6, 0.6)
+		(pw_node.mesh as BoxMesh).size = pw_size
+		pw_node.global_transform = Transform3D(Basis(), v.global_position + Vector3(0.0, 0.6, 0.0))
+		var pw_mat: ShaderMaterial = pw["mat"]
+		pw_mat.set_shader_parameter("box_size", pw_size)
+		pw_mat.set_shader_parameter("world_to_local", pw_node.global_transform.affine_inverse())
+		pw_mat.set_shader_parameter("grid_to_world", pw_node.global_transform)
+		pw_node.visible = true
+		_prewarm_left -= 1
 	var dt_us := Time.get_ticks_usec() - t0
 	upload_total_us += dt_us
 	upload_max_us = maxi(upload_max_us, dt_us)

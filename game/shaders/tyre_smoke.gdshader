@@ -13,7 +13,9 @@ render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, fog_disabled;
 
 uniform sampler3D density_tex : filter_linear, repeat_disable;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
+uniform sampler3D noise_tex : filter_linear, repeat_enable;
 uniform mat4 world_to_local;      // Godot world -> the grid box's local frame (metres, centred on the box)
+uniform mat4 grid_to_world;       // local grid frame -> Godot world (for the world-space billow noise)
 uniform vec3 box_size = vec3(1.0); // the box extent in metres (nx*cell, ny*cell, nz*cell)
 uniform vec3 grid_dims = vec3(1.0);
 uniform float cell_m = 0.2;
@@ -31,6 +33,12 @@ uniform int steps_far = 20;
 uniform float far_distance_m = 35.0;
 uniform int shadow_steps = 6;
 uniform float shadow_distance_m = 3.0;
+uniform float noise_scale = 0.12;      // noise cells per metre
+uniform float noise_strength = 0.45;   // density x (1 +/- strength)
+uniform float noise_wind = 0.15;       // pattern advection per m/s of wind (texture units / s)
+uniform float noise_rise = 0.06;       // vertical pattern drift (texture units / s)
+uniform float time_s = 0.0;
+uniform vec3 wind_world = vec3(0.0);
 
 varying vec3 v_world;
 
@@ -107,6 +115,11 @@ void fragment() {
 		}
 		vec4 s = texture(density_tex, (cell + 0.5) / grid_dims);
 		float density = s.a * density_full * density_scale;
+		// Billows: a small tiling 3D noise in world space, scrolled with the wind and rising. One extra fetch per step.
+		vec3 p_world = (grid_to_world * vec4(pos, 1.0)).xyz;
+		vec3 nuv = p_world * noise_scale + wind_world * (noise_wind * time_s) + vec3(0.0, noise_rise * time_s, 0.0);
+		float n = texture(noise_tex, nuv).r;
+		density *= mix(1.0 - noise_strength, 1.0 + noise_strength, n);
 		if (density > 0.002) {
 			vec3 tint = s.rgb;
 			vec3 light = ambient_color;

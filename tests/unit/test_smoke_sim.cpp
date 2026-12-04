@@ -16,6 +16,9 @@
 //  - smoke_collision.cpp/smoke_runtime: BuildingsStaticSource::region_empty always true            -> "a puff does not pass through a building" failed
 //  - smoke_runtime.h: SmokeGridBuffer::read() returned write() (same slot)                        -> "a frame read is always complete" failed
 //  - smoke_grid.cpp: focus filter ignored and the z span centred again                            -> "a long trail keeps the fixed box on the near smoke" failed
+// S2b additions (recorded in HANDOFF_S2B.md):
+//  - smoke_grid.cpp: cell growth line disabled (cell stays at the distance LOD)                   -> "the box grows until the focused plume fits" failed
+//  - smoke_grid.cpp: smoke_grid_edge_fade returns 1.0                                             -> "the density bytes fade to zero at every box face" failed
 #include "rg/building_footprints.h"
 #include "rg/smoke_grid.h"
 #include "rg/smoke_runtime.h"
@@ -313,9 +316,9 @@ TEST_CASE("smoke grid: the grid sum equals the puff mass, minus what the cabin z
     CHECK(zero_checked > 0);
     // the byte buffer: 4 channels, density channel saturates at grid_density_full
     CHECK(grid.rgba().size() == dens.size() * 4);
-    // a smaller grid than the cloud loses mass to clipping, and says so
+    // a tiny box focused on one puff loses the rest of the cloud to clipping, and says so
     rg::SmokeGrid tiny(4, 4, 4);
-    REQUIRE(tiny.build(sim, cfg, 4, 0.0, 5.0, {}));
+    REQUIRE(tiny.build(sim, cfg, 4, 0.0, 5.0, {}, {1.2, 0.0, 1.0}, 0.05));
     CHECK(tiny.stats().clipped_mass > 0.0);
     CHECK(tiny.total_mass() + tiny.stats().clipped_mass == Catch::Approx(mass).epsilon(1e-4));
     // an unknown car: nothing
@@ -344,6 +347,58 @@ TEST_CASE("smoke grid: a long trail keeps the fixed box on the near smoke and ab
     REQUIRE(whole.build(sim, cfg, 0, 0.0, 10.0, {}, {}, 0.0));
     const double whole_centre_x = whole.transform().origin.x + 0.5 * whole.transform().nx * whole.transform().cell_m;
     CHECK(whole_centre_x < -40.0); // the old behaviour: the box sat far down the trail
+}
+
+TEST_CASE("smoke grid: the box grows until the focused plume fits", "[tyre_smoke][smoke_grid]") {
+    const auto cfg = shipped();
+    rg::SmokeSim sim(cfg, 1024);
+    // A 20 m focused trail at camera distance 0 (distance cell 0.2 m): 64 x 0.2 = 12.8 m would clip it.
+    for (int i = 0; i <= 80; ++i) sim.spawn(puff_at({-0.25 * i, 0.0, 0.5}, {0, 0, 0}, 1.0, 3));
+    rg::SmokeGrid grid(static_cast<int>(cfg.grid_cells_x), static_cast<int>(cfg.grid_cells_y), static_cast<int>(cfg.grid_cells_z));
+    REQUIRE(grid.build(sim, cfg, 3, 0.0, 0.0, {}, {-10.0, 0.0, 0.5}, 12.0));
+    const auto& tf = grid.transform();
+    CHECK(tf.nx * tf.cell_m >= 20.0);           // the cells grew to cover the plume (no hard box face)
+    CHECK(tf.cell_m > cfg.grid_cell_min_m);      // and not by adding cells
+    CHECK(grid.stats().clipped_mass < 1e-4);    // the focused puffs are all inside
+}
+
+TEST_CASE("smoke grid: the density bytes fade to zero at every box face", "[tyre_smoke][smoke_grid]") {
+    const auto cfg = shipped();
+    REQUIRE(cfg.grid_edge_fade_cells >= 3.0); // the shots rely on a 3-cell fade
+    // The pure fade: 0 on a face, 1 from edge_cells inwards, monotonic between.
+    CHECK(rg::smoke_grid_edge_fade(0, 5, 5, 10, 10, 10, 3) == 0.0);
+    CHECK(rg::smoke_grid_edge_fade(9, 5, 5, 10, 10, 10, 3) == 0.0);
+    CHECK(rg::smoke_grid_edge_fade(3, 5, 5, 10, 10, 10, 3) == 1.0);
+    CHECK(rg::smoke_grid_edge_fade(5, 5, 5, 10, 10, 10, 0) == 1.0);
+    const double f1 = rg::smoke_grid_edge_fade(1, 5, 5, 10, 10, 10, 3);
+    const double f2 = rg::smoke_grid_edge_fade(2, 5, 5, 10, 10, 10, 3);
+    CHECK(f1 > 0.0);
+    CHECK(f1 < f2);
+    CHECK(f2 < 1.0);
+    // A line of puffs through the box: the boundary cells do carry density, yet their alpha bytes are 0.
+    rg::SmokeSim sim(cfg, 256);
+    for (int i = -8; i <= 8; ++i) sim.spawn(puff_at({0.25 * i, 0.0, 1.0}, {}, 2.0, 7));
+    rg::SmokeGrid g(8, 8, 8);
+    REQUIRE(g.build(sim, cfg, 7, 0.0, 0.0, {}, {0.0, 0.0, 1.0}, 0.05));
+    const auto& tf = g.transform();
+    const auto dens = g.density();
+    const auto rgba = g.rgba();
+    int boundary_with_density = 0, boundary_nonzero_alpha = 0, inner_alpha = 0;
+    for (int k = 0; k < tf.nz; ++k)
+        for (int j = 0; j < tf.ny; ++j)
+            for (int i = 0; i < tf.nx; ++i) {
+                const std::size_t id = static_cast<std::size_t>((k * tf.ny + j) * tf.nx + i);
+                const bool face = i == 0 || i == tf.nx - 1 || j == 0 || j == tf.ny - 1 || k == 0 || k == tf.nz - 1;
+                if (face) {
+                    if (dens[id] > 0.0f) ++boundary_with_density;
+                    if (rgba[id * 4 + 3] != 0) ++boundary_nonzero_alpha;
+                } else if (rgba[id * 4 + 3] > 0) {
+                    ++inner_alpha;
+                }
+            }
+    CHECK(boundary_with_density > 0);   // the fade really had density to remove
+    CHECK(boundary_nonzero_alpha == 0); // no box face can show
+    CHECK(inner_alpha > 0);
 }
 
 TEST_CASE("smoke sim: the budget holds", "[tyre_smoke][smoke_sim]") {

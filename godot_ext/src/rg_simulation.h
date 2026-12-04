@@ -375,6 +375,7 @@ public:
     godot::Array get_tyre_smoke_grids();
     godot::Dictionary get_tyre_smoke_cost() const;
     void set_tyre_smoke_wetness(double wetness);
+    void set_tyre_smoke_camera_distance(double distance_m);
     void set_tyre_smoke_player_cabin(const godot::Vector3& centre, const godot::Vector3& half);
     void clear_tyre_smoke();
     void sync_tyre_smoke_world();

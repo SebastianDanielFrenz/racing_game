@@ -63,5 +63,8 @@ private:
 
 // The cell size for a camera distance: min + (max - min) x d / (d + lod_distance).
 [[nodiscard]] double smoke_grid_cell_size(const TyreSmokeConfig& cfg, double camera_distance_m);
+// Smoothstep fade (1 -> 0) over `edge_cells` cells from every box face: 0 on the face, 1 from `edge_cells` inwards.
+// The byte output multiplies the density channel with it so no box face can ever show as a straight cut.
+[[nodiscard]] double smoke_grid_edge_fade(int i, int j, int k, int nx, int ny, int nz, int edge_cells);
 
 } // namespace rg
