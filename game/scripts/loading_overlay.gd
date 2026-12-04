@@ -19,28 +19,40 @@ var attribution_line: String = ""
 var _panel: ColorRect
 var _title: Label
 var _where: Label
-var _steps: Label
+var _steps: VBoxContainer
 var _bar: ProgressBar
 var _body: Label
 var _footer: Label
 var _attribution: Label
 
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
+const UiIcons := preload("res://scripts/ui/ui_icons.gd")
+
+# FARM-8 look: the dark menu ground, thin white words, no boxes; the stages are a short list (a check for what is done, white for
+# the current one, muted for what waits) and the bar is a thin white line. The numbers stay real (rg::StartupProgress).
+var _step_rows: Array = [] # per stage: {"row": HBoxContainer, "mark": TextureRect, "label": Label}
 
 func _ready() -> void:
 	layer = 10
 	_panel = ColorRect.new()
-	UiTheme.bind(_panel, &"color", &"surface_screen_glass")
+	UiTheme.bind(_panel, &"color", &"surface_screen")
 	_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_panel)
 
+	# Column: the centred content above the attribution, so the two never overlap.
+	var column := VBoxContainer.new()
+	column.set_anchors_preset(Control.PRESET_FULL_RECT)
+	column.offset_left = 24
+	column.offset_right = -24
+	column.offset_bottom = -14
+	_panel.add_child(column)
+	var centre := CenterContainer.new()
+	centre.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(centre)
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	box.grow_vertical = Control.GROW_DIRECTION_BOTH
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_theme_constant_override("separation", 10)
-	_panel.add_child(box)
+	centre.add_child(box)
 
 	_title = Label.new()
 	_title.add_theme_font_size_override("font_size", 34)
@@ -50,24 +62,45 @@ func _ready() -> void:
 	_where = Label.new()
 	_where.add_theme_font_size_override("font_size", 20)
 	_where.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiTheme.text(_where, &"text_muted")
 	box.add_child(_where)
 
-	_steps = Label.new()
-	_steps.add_theme_font_size_override("font_size", 18)
-	_steps.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_steps = VBoxContainer.new()
+	_steps.add_theme_constant_override("separation", 0)
+	_steps.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(_steps)
+	for _stage in STAGES:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		var mark := UiIcons.rect(&"check", 18.0)
+		row.add_child(mark)
+		var label := Label.new()
+		label.add_theme_font_size_override("font_size", 18)
+		row.add_child(label)
+		_steps.add_child(row)
+		_step_rows.append({"row": row, "mark": mark, "label": label})
 
 	_bar = ProgressBar.new()
-	_bar.custom_minimum_size = Vector2(520, 18)
+	_bar.custom_minimum_size = Vector2(520, 4)
 	_bar.show_percentage = false
 	_bar.min_value = 0.0
 	_bar.max_value = 1.0
 	_bar.visible = false
+	var track := StyleBoxFlat.new()
+	track.bg_color = UiTheme.role(&"gauge_track")
+	track.set_corner_radius_all(2)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = UiTheme.role(&"text")
+	fill.set_corner_radius_all(2)
+	_bar.add_theme_stylebox_override("background", track)
+	_bar.add_theme_stylebox_override("fill", fill)
 	box.add_child(_bar)
 
 	_body = Label.new()
 	_body.add_theme_font_size_override("font_size", 16)
 	_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiTheme.text(_body, &"text_muted")
 	box.add_child(_body)
 
 	_footer = Label.new()
@@ -80,13 +113,8 @@ func _ready() -> void:
 	_attribution.add_theme_font_size_override("font_size", 13)
 	_attribution.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_attribution.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_attribution.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_attribution.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_attribution.offset_left = 24
-	_attribution.offset_right = -24
-	_attribution.offset_bottom = -14
 	UiTheme.text(_attribution, &"text_muted")
-	_panel.add_child(_attribution)
+	column.add_child(_attribution)
 	visible = false
 
 var _engine_stage_started_s := -1.0 # when the engine-map stage began (time-left estimate)
@@ -94,13 +122,13 @@ var _engine_stage_started_s := -1.0 # when the engine-map stage began (time-left
 # rg::StartupProgress stages, in the order a load goes through them.
 const STAGES := ["opening", "waiting_for_gate", "priming", "spawning", "engine_maps", "terrain_view"]
 const STAGE_TEXT := {
-	"opening": "opening the terrain store",
-	"waiting_for_gate": "streaming the terrain around the spawn",
-	"priming": "priming the physics tiles",
-	"spawning": "placing the car",
-	"engine_maps": "preparing the engine maps",
-	"terrain_view": "building the terrain view",
-	"done": "starting the simulation",
+	"opening": "Terrain store",
+	"waiting_for_gate": "Terrain at the spawn",
+	"priming": "Physics tiles",
+	"spawning": "Car",
+	"engine_maps": "Engine maps",
+	"terrain_view": "Terrain view",
+	"done": "Starting",
 }
 
 # `footer`: the line about what the keys do ("" = none). `place`: where the car
@@ -108,20 +136,20 @@ const STAGE_TEXT := {
 func show_loading(world_label: String, st: Dictionary, elapsed_s: float, footer: String = "", place: String = "") -> void:
 	visible = true
 	_attribution.text = attribution_line
-	_title.text = "LOADING %s..." % world_label.to_upper()
+	_title.text = "Loading %s" % world_label
 	_where.text = place
 	_where.visible = place != ""
+	_steps.visible = true
 	var stage: String = str(st.get("stage", "?"))
 	var current: int = STAGES.find(stage)
-	var step_lines := PackedStringArray()
 	for i in range(STAGES.size()):
-		var mark := "[ ]"
-		if (stage == "done" and STAGES[i] != "terrain_view") or (current >= 0 and i < current):
-			mark = "[x]"
-		elif i == current:
-			mark = "[>]"
-		step_lines.append("%s %s" % [mark, STAGE_TEXT[STAGES[i]]])
-	_steps.text = "\n".join(step_lines)
+		var done: bool = (stage == "done" and STAGES[i] != "terrain_view") or (current >= 0 and i < current)
+		var row: Dictionary = _step_rows[i]
+		var label: Label = row["label"]
+		var mark: TextureRect = row["mark"]
+		label.text = STAGE_TEXT[STAGES[i]]
+		mark.modulate.a = 0.6 if done else 0.0 # the check keeps its width, so the words do not jump
+		label.modulate.a = 0.55 if done else (1.0 if i == current else 0.4)
 	var total: int = int(st.get("prime_total", 0))
 	var gate_total: int = int(st.get("gate_total", 0))
 	var engine_total: int = int(st.get("engine_maps_total", 0))
@@ -175,9 +203,9 @@ func show_loading(world_label: String, st: Dictionary, elapsed_s: float, footer:
 func show_error(world_label: String, message: String, footer: String = "F8 switches to the other world") -> void:
 	visible = true
 	_attribution.text = attribution_line
-	_title.text = "%s FAILED TO LOAD" % world_label.to_upper()
+	_title.text = "%s failed to load" % world_label
 	_where.visible = false
-	_steps.text = ""
+	_steps.visible = false
 	_bar.visible = false
 	_body.text = message
 	_footer.text = footer

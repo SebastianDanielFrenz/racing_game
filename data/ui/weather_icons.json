@@ -1,0 +1,35 @@
+{
+  "format": "rg.weather_icons/1",
+  "note": "Which design icon (data/ui/icons/w_*.svg) the weather widget's weather line shows. A sky preset id (data/world/sky.json) is looked up first, so a preset that names a finer state (light or heavy rain, fog, sleet, snowstorm, storm) shows its own icon the day it exists; else the sky's icon name (rg::weather_icon_name). A name or id not listed falls back to clear day. Read by weather_widget.gd.",
+  "presets": {
+    "clear": "w_clear_d",
+    "partly_cloudy": "w_part_d",
+    "overcast": "w_overcast",
+    "rain": "w_rain2",
+    "light_rain": "w_rain1",
+    "heavy_rain": "w_rain3",
+    "snow": "w_snow1",
+    "heavy_snow": "w_snow2",
+    "snowstorm": "w_snowstorm",
+    "hail": "w_hail",
+    "thunder": "w_thunder",
+    "storm": "w_storm",
+    "fog": "w_fog",
+    "sleet": "w_sleet"
+  },
+  "icons": {
+    "sun": "w_clear_d",
+    "moon": "w_clear_n",
+    "sun_cloud": "w_part_d",
+    "moon_cloud": "w_part_n",
+    "cloud": "w_overcast",
+    "rain": "w_rain2",
+    "snow": "w_snow1",
+    "hail": "w_hail",
+    "thunder": "w_thunder"
+  },
+  "night": {
+    "clear": "w_clear_n",
+    "partly_cloudy": "w_part_n"
+  }
+}

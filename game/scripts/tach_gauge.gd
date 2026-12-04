@@ -197,7 +197,7 @@ func _polar(center: Vector2, radius: float, clock_deg: float) -> Vector2:
 
 func _draw_centered_text(font: Font, pos: Vector2, text: String, font_size: int, color: Color) -> void:
 	var text_size: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-	draw_string(font, pos - Vector2(text_size.x * 0.5, -text_size.y * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	_shadow_text(self, font, pos - Vector2(text_size.x * 0.5, -text_size.y * 0.35), text, font_size, color)
 
 # The launch-control lamp ("LC"), RgAssists/rg::LaunchLamp codes from get_vehicle_powertrain().launch_lamp: 1 fitted but
 # off (gray), 2 on (green), 3 armed (blinking amber), 4 launching (solid amber). 0 = no launch control: nothing drawn.
@@ -252,46 +252,69 @@ func _draw() -> void:
 	_draw_body()
 	FrameProbe.add("tach_draw", Time.get_ticks_usec() - probe_t0)
 
-# The static dial face on the _DialLayer canvas item (behind the needle): background, rim, redline, ticks, numbers,
-# idle dot and the gear ring. Same geometry as before the split.
+# Dial geometry in real pixels (FARM-8 rev counter): `radius` is the scale arc, `scale` the unit every other size here
+# is written in (150 = the old dial radius), so lamps, bars and readouts keep their proportions to the ring. The box is 196
+# layout units at 720p, grown by the farm curve (UiTheme.screen_scale), no disc behind it.
+func _metrics() -> Dictionary:
+	var vp_size: Vector2 = get_viewport_rect().size
+	var radius: float = 88.0 * UiTheme.screen_scale(vp_size.y)
+	var scale: float = radius / 150.0
+	var margin: float = 64.0 * scale
+	return {"vp": vp_size, "radius": radius, "scale": scale, "margin": margin,
+		"center": Vector2(vp_size.x - margin - radius, vp_size.y - margin - radius * 1.5)}
+
+# Text straight on the world: the HUD shadow first, then the figure.
+func _shadow_text(canvas: CanvasItem, font: Font, pos: Vector2, text: String, font_size: int, color: Color) -> void:
+	canvas.draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, maxi(2, font_size / 5), UiTheme.role(&"hud_shadow"))
+	canvas.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+func _shadow_centered(canvas: CanvasItem, font: Font, pos: Vector2, text: String, font_size: int, color: Color) -> void:
+	var text_size: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	_shadow_text(canvas, font, pos - Vector2(text_size.x * 0.5, -text_size.y * 0.35), text, font_size, color)
+
+# The static dial face on the _DialLayer canvas item (behind the needle): the 270 degree scale arc, the red zone, one tick
+# and number per 1000 rpm (red inside the red zone), the idle dot. No disc and no minor ticks.
 func _draw_dial(canvas: CanvasItem) -> void:
 	if not _visible_content():
 		return
 	var idle_rpm: float = _gauge_info.get("idle_rpm", 0.0)
 	var limiter_rpm: float = _gauge_info.get("limiter_rpm", 0.0)
 	var max_rpm: float = GaugeLogic.max_rpm_for_limiter(limiter_rpm)
-	var vp_size: Vector2 = get_viewport_rect().size
-	var scale: float = max(vp_size.y / 1080.0, 0.4)
-	var radius: float = 150.0 * scale
-	var margin: float = 64.0 * scale
-	var center := Vector2(vp_size.x - margin - radius, vp_size.y - margin - radius * 1.5)
+	var m := _metrics()
+	var radius: float = m["radius"]
+	var scale: float = m["scale"]
+	var center: Vector2 = m["center"]
 	var font: Font = get_theme_default_font()
 	var font_size_tick: int = int(round(15.0 * scale))
-
-	canvas.draw_circle(center, radius * 1.08, UiTheme.role(&"surface_hud"))
-	# Drive modes (assists I7): the dial rim and the gear ring take the colour of the mode that runs.
+	var white := UiTheme.role(&"text_on_scene")
+	var red := UiTheme.role(&"gauge_redline")
+	var shadow := UiTheme.role(&"hud_shadow")
+	# Drive modes (assists I7): the scale arc and the gear ring take the colour of the mode that runs.
 	var themed: bool = DriveModeTheme.is_themed(_last_pt)
-	var accent: Color = DriveModeTheme.accent(_last_pt, UiTheme.role(&"gauge_tick_minor"))
-	if themed:
-		canvas.draw_arc(center, radius * 1.08, 0.0, TAU, 96, accent, scale * 3.0, true)
+	var accent: Color = DriveModeTheme.accent(_last_pt, UiTheme.faded(&"text_on_scene", 0.69))
+	var arc_from: float = _clock_rad(GaugeLogic.clock_deg_for_rpm(0.0, max_rpm))
+	var arc_to: float = _clock_rad(GaugeLogic.clock_deg_for_rpm(max_rpm, max_rpm))
+	var stroke: float = maxf(1.6, scale * 1.6 * 1.1)
+	canvas.draw_arc(center + Vector2(0, 1), radius, arc_from, arc_to, 96, shadow, stroke + 3.0, true)
+	canvas.draw_arc(center, radius, arc_from, arc_to, 96, accent if themed else UiTheme.faded(&"text_on_scene", 0.69), stroke, true)
 
-	var redline_start_rad: float = _clock_rad(GaugeLogic.redline_start_clock_deg(limiter_rpm, max_rpm))
+	var redline_start_deg: float = GaugeLogic.redline_start_clock_deg(limiter_rpm, max_rpm)
+	var redline_start_rad: float = _clock_rad(redline_start_deg)
 	var redline_end_rad: float = _clock_rad(GaugeLogic.redline_end_clock_deg(max_rpm))
 	if redline_end_rad > redline_start_rad + 0.001:
-		canvas.draw_arc(center, radius * 1.02, redline_start_rad, redline_end_rad, 32, UiTheme.role(&"gauge_redline"), radius * 0.05, true)
+		canvas.draw_arc(center, radius, redline_start_rad, redline_end_rad, 32, red, maxf(3.0, scale * 3.1 * 1.1), true)
 
 	for major_rpm in GaugeLogic.major_tick_rpms(max_rpm):
 		var deg: float = GaugeLogic.clock_deg_for_rpm(major_rpm, max_rpm)
-		canvas.draw_line(_polar(center, radius * 0.86, deg), _polar(center, radius, deg), UiTheme.role(&"gauge_tick_major"), scale * 2.5, true)
+		var tone: Color = red if limiter_rpm > 0.0 and major_rpm >= limiter_rpm else white
+		canvas.draw_line(_polar(center, radius * 0.89, deg) + Vector2(0, 1), _polar(center, radius, deg) + Vector2(0, 1), shadow, scale * 2.0 + 2.0, true)
+		canvas.draw_line(_polar(center, radius * 0.89, deg), _polar(center, radius, deg), tone, maxf(1.8, scale * 1.8 * 1.1), true)
 		var label := str(int(round(major_rpm / 1000.0)))
 		var text_size: Vector2 = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_tick)
-		canvas.draw_string(font, _polar(center, radius * 0.70, deg) - Vector2(text_size.x * 0.5, -text_size.y * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size_tick, UiTheme.role(&"gauge_tick_major"))
-	for minor_rpm in GaugeLogic.minor_tick_rpms(max_rpm):
-		var deg2: float = GaugeLogic.clock_deg_for_rpm(minor_rpm, max_rpm)
-		canvas.draw_line(_polar(center, radius * 0.93, deg2), _polar(center, radius, deg2), UiTheme.role(&"gauge_tick_minor"), scale * 1.5, true)
+		_shadow_text(canvas, font, _polar(center, radius * 0.74, deg) - Vector2(text_size.x * 0.5, -text_size.y * 0.35), label, font_size_tick, tone)
 
 	if idle_rpm > 0.0:
-		canvas.draw_circle(_polar(center, radius * 0.79, GaugeLogic.clock_deg_for_rpm(idle_rpm, max_rpm)), scale * 3.0, UiTheme.role(&"gauge_tick_minor"))
+		canvas.draw_circle(_polar(center, radius * 0.83, GaugeLogic.clock_deg_for_rpm(idle_rpm, max_rpm)), scale * 2.5, UiTheme.faded(&"text_on_scene", 0.69))
 	if HybridDial.is_hybrid(_gauge_info):
 		_draw_inner_scale(canvas, center, radius, scale, font)
 
@@ -303,17 +326,18 @@ func _draw_body() -> void:
 	var gear_count: int = int(_gauge_info.get("gear_count", 0))
 	var max_rpm: float = GaugeLogic.max_rpm_for_limiter(limiter_rpm)
 
-	var vp_size: Vector2 = get_viewport_rect().size
-	var scale: float = max(vp_size.y / 1080.0, 0.4)
-	var radius: float = 150.0 * scale
-	var margin: float = 64.0 * scale
-	var center := Vector2(vp_size.x - margin - radius, vp_size.y - margin - radius * 1.5)
+	var m := _metrics()
+	var vp_size: Vector2 = m["vp"]
+	var scale: float = m["scale"]
+	var radius: float = m["radius"]
+	var margin: float = m["margin"]
+	var center: Vector2 = m["center"]
 
 	var font: Font = get_theme_default_font()
 	var gear_font_scale: float = 1.0 if gear_count < 10 else 0.75
-	var font_size_gear: int = int(round(46.0 * scale * gear_font_scale))
+	var font_size_gear: int = int(round(40.0 * scale * gear_font_scale))
 	var font_size_lamp: int = int(round(13.0 * scale))
-	var font_size_speed: int = int(round(52.0 * scale))
+	var font_size_speed: int = int(round(30.0 * scale))
 	var font_size_speed_unit: int = int(round(16.0 * scale))
 
 	var themed: bool = DriveModeTheme.is_themed(_last_pt)
@@ -322,15 +346,15 @@ func _draw_body() -> void:
 	var needle_deg: float = GaugeLogic.clock_deg_for_rpm(_display_rpm, max_rpm)
 	var in_redline: bool = limiter_rpm > 0.0 and _display_rpm >= limiter_rpm
 	var needle_color: Color = UiTheme.role(&"gauge_needle_redline") if in_redline else UiTheme.role(&"gauge_needle")
-	draw_line(_polar(center, radius * 0.14, needle_deg + 180.0), _polar(center, radius * 0.88, needle_deg), needle_color, scale * 3.0, true)
-	draw_circle(center, radius * 0.06, needle_color)
+	draw_line(_polar(center, radius * 0.34, needle_deg) + Vector2(0, 1), _polar(center, radius * 0.96, needle_deg) + Vector2(0, 1), UiTheme.role(&"hud_shadow"), scale * 2.0 + 2.0, true)
+	draw_line(_polar(center, radius * 0.34, needle_deg), _polar(center, radius * 0.96, needle_deg), needle_color, maxf(2.0, scale * 2.0 * 1.1), true)
 	if HybridDial.is_hybrid(_gauge_info):
 		# Secondary needle: the traction motor on the inner scale (shorter, own colour).
 		var motor_max: float = float(_gauge_info.get("motor_dial_max_rpm", 0.0))
 		var motor_deg: float = GaugeLogic.clock_deg_for_rpm(_display_motor_rpm, motor_max)
 		draw_line(_polar(center, radius * 0.34, motor_deg), _polar(center, radius * 0.60, motor_deg), UiTheme.role(&"gauge_motor"), scale * 2.5, true)
 
-	var gear_radius: float = radius * 0.34
+	var gear_radius: float = radius * 0.30
 	var engine_state: String = String(_last_pt.get("engine_state", "off"))
 	var grind_active: bool = bool(_last_pt.get("grind_active", false))
 	var blink_on: bool = fmod(Time.get_ticks_msec() / 1000.0, 0.3) < 0.15
@@ -340,14 +364,13 @@ func _draw_body() -> void:
 	elif engine_state == "stalled" or engine_state == "off":
 		gear_text_color = UiTheme.role(&"surface_inset_alert")
 	# Over the needle's hub, as before the dial split.
-	draw_circle(center, gear_radius, UiTheme.role(&"surface_inset"))
-	draw_arc(center, gear_radius, 0.0, TAU, 48, accent, scale * (2.5 if themed else 1.5), true)
+	draw_arc(center, gear_radius, 0.0, TAU, 48, accent if themed else UiTheme.faded(&"text_on_scene", 0.69), maxf(1.4, scale * (2.5 if themed else 1.4)), true)
 	var gear_text: String = GaugeLogic.gear_label(int(_last_pt.get("gear", 0)))
 	if int(_last_pt.get("transmission_kind", 0)) != 0 or bool(_last_pt.get("hybrid_fitted", false)):
 		# Automatic / dual-clutch / hybrid: P R N D S M<n> and the running gear after D/S (rg::selector_display decides:
 		# a hybrid shows its gear only while the combustion engine is coupled).
 		gear_text = str(RgDriverActions.state("transmission", _last_pt, {})["label"])
-	_draw_centered_text(font, center, gear_text, font_size_gear, gear_text_color)
+	_shadow_centered(self, font, center, gear_text, font_size_gear, gear_text_color)
 
 	var fitted_assists: PackedStringArray = _gauge_info.get("fitted_assists", PackedStringArray())
 	for i in range(SYSTEM_LAMP_NAMES.size()):
@@ -378,10 +401,17 @@ func _draw_body() -> void:
 		draw_string(font, Vector2(center.x + radius * 1.0 - mode_w, row_y + 44.0 * scale), mode_text, HORIZONTAL_ALIGNMENT_LEFT, -1, mode_size, accent)
 
 	var speed_kmh: float = float(_last_pt.get("speedo_kmh", 0.0))
+	# The speed is a small figure under the gear (FARM-8: the needle is the engine, the gear is large, km/h small); the GPS speed
+	# stays a muted line under it, the limit sign and the readouts below keep the place left of the dial.
 	var speed_pos := Vector2(center.x - radius * 1.55, center.y)
-	_draw_centered_text(font, speed_pos + Vector2(0, -font_size_speed * 0.35), "%d" % int(round(speed_kmh)), font_size_speed, UiTheme.role(&"text"))
-	_draw_centered_text(font, speed_pos + Vector2(0, -font_size_speed * 1.15), "GPS %d" % int(round(_gps_kmh)), font_size_speed_unit, UiTheme.role(&"gauge_tick_minor"))
-	_draw_centered_text(font, speed_pos + Vector2(0, font_size_speed * 0.55), "km/h", font_size_speed_unit, UiTheme.role(&"gauge_tick_minor"))
+	var speed_size: int = int(round(radius * 0.18))
+	var speed_text := "%d" % int(round(speed_kmh))
+	var speed_w: float = font.get_string_size(speed_text, HORIZONTAL_ALIGNMENT_LEFT, -1, speed_size).x
+	var unit_w: float = font.get_string_size("km/h", HORIZONTAL_ALIGNMENT_LEFT, -1, int(round(radius * 0.10))).x
+	var speed_x: float = center.x - (speed_w + unit_w + 4.0 * scale) * 0.5
+	_shadow_text(self, font, Vector2(speed_x, center.y + radius * 0.58), speed_text, speed_size, UiTheme.role(&"text_on_scene"))
+	_shadow_text(self, font, Vector2(speed_x + speed_w + 4.0 * scale, center.y + radius * 0.58), "km/h", int(round(radius * 0.10)), UiTheme.faded(&"text_on_scene", 0.8))
+	_shadow_centered(self, font, Vector2(center.x, center.y + radius * 0.74), "GPS %d" % int(round(_gps_kmh)), int(round(radius * 0.09)), UiTheme.faded(&"text_on_scene", 0.62))
 
 	var limit_pos := speed_pos + Vector2(0, font_size_speed * 1.7)
 	var limit_radius: float = 24.0 * scale
@@ -454,7 +484,7 @@ func _draw_pedals(font: Font, vp_size: Vector2, center: Vector2, radius: float, 
 	for i in range(bars.size()):
 		var x: float = x0 + i * (bar_w + gap)
 		var frame := Rect2(x, top, bar_w, height)
-		draw_rect(frame, UiTheme.role(&"surface_hud"), true)
+		draw_rect(frame, UiTheme.faded(&"gauge_track", 0.5), true)
 		var ghost: float = float(bars[i][3])
 		if ghost > 0.0:
 			draw_rect(Rect2(x, top + height * (1.0 - ghost), bar_w, height * ghost), UiTheme.faded(&"pedal_clutch", UiTheme.token(&"state.auto_pedal_fraction")), true)
