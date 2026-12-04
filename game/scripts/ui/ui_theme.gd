@@ -157,6 +157,19 @@ static func viewport_scale(viewport_height: float) -> float:
 	_ensure()
 	return maxf(viewport_height / float(_data.get("reference_height_px", 1080.0)), float(_data.get("min_scale", 0.4)))
 
+# The farm screens' own curve (FARM-8, tokens.json "screen_scale"): 1 at 720 lines, 1.6 at 1440, so a layout drawn in 720p units
+# grows more slowly than the screen. Falls back to viewport_scale when the data does not give it.
+static func screen_scale(viewport_height: float) -> float:
+	_ensure()
+	var divisor: float = float(_data.get("screen_scale_divisor_px", 0.0))
+	if divisor <= 0.0:
+		return viewport_scale(viewport_height)
+	return maxf(float(_data.get("screen_scale_base", 0.0)) + viewport_height / divisor, float(_data.get("min_scale", 0.4)))
+
+# The screen in layout units of the farm curve: what a layout may fill (1280x720 at 720p, 1600x900 at 1440p).
+static func screen_units(viewport_size: Vector2) -> Vector2:
+	return viewport_size / screen_scale(viewport_size.y)
+
 # A token in real pixels of a viewport: _draw code and anything else the content scale does not reach (HUD dials, a headset view).
 static func px(name: StringName, viewport_height: float) -> float:
 	return token(name) * viewport_scale(viewport_height)
@@ -268,5 +281,63 @@ static func _paint_stock_theme() -> void:
 	for name: StringName in TEXT_ROLES:
 		theme.set_color(&"font_color", StringName("Label_%s" % name), role(name))
 	theme.set_color(&"selection_color", &"LineEdit", role(&"border_strong"))
+	_paint_control_edges(theme)
+	_paint_checkbox_icons(theme)
 	theme.set_block_signals(false)
 	theme.emit_changed()
+
+# ---- control edges and check boxes ------------------------------------------------------------------------------------
+# A control's fill is only a little lighter than the panel it stands on, so its EDGE has to carry the 3:1 non-text contrast
+# [C WCAG 2.2 SC 1.4.11]: buttons, fields and drop-downs get an edge in control_fill_hover (a "graphic" role checked against
+# surface_control and surface_panel in data/ui/roles.json). A field's text stands one inner space.s from that edge.
+const EDGED_TYPES := [&"Button", &"OptionButton", &"MenuButton", &"LineEdit"]
+const EDGED_BOXES := [&"normal", &"hover", &"pressed", &"hover_pressed", &"read_only", &"disabled"]
+const EDGE_WIDTH := 2
+
+static func _paint_control_edges(theme: Theme) -> void:
+	for type: StringName in EDGED_TYPES:
+		for item: StringName in EDGED_BOXES:
+			var box := theme.get_stylebox(item, type) as StyleBoxFlat if theme.has_stylebox(item, type) else null
+			if box == null:
+				continue
+			box.set_border_width_all(EDGE_WIDTH)
+			box.border_color = role(&"control_fill" if item == &"disabled" or item == &"read_only" else &"control_fill_hover")
+			box.content_margin_left = maxf(box.content_margin_left, token(&"space.s")) # text never touches the edge
+			box.content_margin_right = maxf(box.content_margin_right, token(&"space.s"))
+
+const CHECK_SIZE := 24
+
+# A check box drawn from roles instead of the engine's white icon: unchecked = an outline in control_fill_hover (>= 3:1 on the
+# panel), checked = the same outline, an accent fill and a mark in text_on_accent. Disabled ones use the quiet fill.
+static func _paint_checkbox_icons(theme: Theme) -> void:
+	if not theme.has_icon(&"checked", &"CheckBox"):
+		return
+	var edge := role(&"control_fill_hover")
+	var quiet := role(&"control_fill")
+	theme.set_icon(&"unchecked", &"CheckBox", checkbox_icon(false, edge, Color.TRANSPARENT, Color.TRANSPARENT))
+	theme.set_icon(&"checked", &"CheckBox", checkbox_icon(true, edge, role(&"accent"), role(&"text_on_accent")))
+	theme.set_icon(&"unchecked_disabled", &"CheckBox", checkbox_icon(false, quiet, Color.TRANSPARENT, Color.TRANSPARENT))
+	theme.set_icon(&"checked_disabled", &"CheckBox", checkbox_icon(true, quiet, quiet, role(&"text_on_accent")))
+
+static func checkbox_icon(checked: bool, edge: Color, fill: Color, mark: Color) -> ImageTexture:
+	var img := Image.create(CHECK_SIZE, CHECK_SIZE, false, Image.FORMAT_RGBA8)
+	var last := CHECK_SIZE - 1
+	for y in CHECK_SIZE:
+		for x in CHECK_SIZE:
+			var on_edge := x < 2 or y < 2 or x > last - 2 or y > last - 2
+			if on_edge:
+				img.set_pixel(x, y, edge)
+			elif checked:
+				img.set_pixel(x, y, fill)
+	if checked:
+		for s: Array in [[Vector2(6.0, 12.5), Vector2(10.0, 17.0)], [Vector2(10.0, 17.0), Vector2(18.0, 7.0)]]:
+			for y in CHECK_SIZE:
+				for x in CHECK_SIZE:
+					if _segment_distance(Vector2(x + 0.5, y + 0.5), s[0], s[1]) <= 1.4:
+						img.set_pixel(x, y, mark)
+	return ImageTexture.create_from_image(img)
+
+static func _segment_distance(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var t := clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+	return p.distance_to(a + ab * t)

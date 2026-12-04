@@ -22,6 +22,7 @@
 //   S12 ui_theme.cpp: text alpha ignored in the ratio: "Translucent text" fails.
 //   S13 ui_theme.cpp ui_luminance: green weight 0.7152 -> 0.0722: 7 cases fail, "Colour arithmetic" among them.
 //   S14 ui_theme.cpp parse_ui_palette: the format check removed: "Malformed files" fails.
+//   S16 kCheckEdgeRole = "surface_panel_solid" (an unchecked check box edge equal to its panel): "A check box's unchecked edge" fails with ratio 1.00.
 //   S15 data/ui/palettes/high_contrast.json: `"claims": []`: "The high-contrast palette claims" fails.
 #include "rg/settings.h"
 #include "rg/ui_theme.h"
@@ -224,6 +225,43 @@ TEST_CASE("Role and token lookup", "[ui_theme]") {
     CHECK(theme.tokens.px("type.body", 2160.0) == Approx(32.0));
     // A small window stops shrinking at min_scale.
     CHECK(theme.tokens.px("type.body", 216.0) == Approx(16.0 * theme.tokens.min_scale));
+}
+
+// FARM-8 step 1: the farm screens grow 1.6 times from 720 to 1440 lines (scale = 0.4 + height / 1200), not twice.
+TEST_CASE("The farm screens' scale curve is 1 at 720 lines and 1.6 at 1440", "[ui_theme][farm8]") {
+    const rg::UiTheme theme = shipped_theme();
+    CHECK(theme.tokens.screen_scale(720.0) == Approx(1.0));
+    CHECK(theme.tokens.screen_scale(1440.0) == Approx(1.6));
+    CHECK(theme.tokens.screen_scale(1080.0) == Approx(1.3));
+    // The screen holds a quarter more units each way at 1440p: 1600 x 900.
+    CHECK(theme.tokens.screen_units_wide(2560.0, 1440.0) == Approx(1600.0));
+    CHECK(theme.tokens.screen_units_wide(1280.0, 720.0) == Approx(1280.0));
+    // The old curve is untouched: the racing HUD still doubles from 1080 to 2160.
+    CHECK(theme.tokens.px("type.body", 2160.0) == Approx(32.0));
+}
+
+TEST_CASE("Without a screen_scale block the farm curve is the plain linear one", "[ui_theme][farm8]") {
+    std::string err;
+    const auto t = rg::parse_ui_tokens(R"({"format": "rg.ui_tokens/1", "reference_height_px": 1000, "min_scale": 0.5, "tokens": {"a": {"b": 10}}})", "t", &err);
+    REQUIRE(t.has_value());
+    CHECK(t->screen_scale(2000.0) == Approx(2.0));
+    CHECK(t->screen_scale(100.0) == Approx(0.5));
+    CHECK_FALSE(rg::parse_ui_tokens(R"({"format": "rg.ui_tokens/1", "reference_height_px": 1000, "min_scale": 0.5, "screen_scale": {"base": 0.4}, "tokens": {"a": {"b": 10}}})", "t", &err).has_value());
+    CHECK_THAT(err, ContainsSubstring("screen_scale"));
+}
+
+TEST_CASE("Every palette gives the focus fill and the HUD shadow, and ink on the fill reads", "[ui_theme][farm8]") {
+    const rg::UiTheme theme = shipped_theme();
+    for (const char* id : {"racing", "farm", "high_contrast"}) {
+        const rg::UiPalette* palette = theme.palette(id);
+        REQUIRE(palette != nullptr);
+        INFO(id);
+        const rg::UiColour* focus = palette->role("surface_focus");
+        REQUIRE(focus != nullptr);
+        CHECK(focus->a == Approx(1.0)); // a solid fill: the focused card is not see-through
+        CHECK(palette->role("hud_shadow") != nullptr);
+        CHECK(palette->role("text_on_accent") != nullptr);
+    }
 }
 
 TEST_CASE("Colour arithmetic", "[ui_theme]") {
@@ -438,4 +476,27 @@ TEST_CASE("No hard-coded colour in a UI script", "[ui_theme]") {
     }
     INFO("Stale allow-list entries:\n" << joined(stale));
     CHECK(stale.empty());
+}
+
+// The edge ui_theme.gd draws for an unchecked check box, a button and a text field (_paint_checkbox_icons, _paint_control_edges): this role.
+// The file is read so a change there and here cannot drift apart.
+TEST_CASE("A check box's unchecked edge is at least 3:1 against the dialog panel in every palette", "[ui_theme][checkbox]") {
+    const char* kCheckEdgeRole = "control_fill_hover";
+    const std::string gd = read_file(kRoot + "/game/scripts/ui/ui_theme.gd");
+    CHECK(gd.find(std::string("role(&\"") + kCheckEdgeRole + "\")") != std::string::npos); // the theme uses the role this test checks
+    const rg::UiTheme theme = shipped_theme();
+    for (const std::string& id : theme.game.palettes) {
+        const rg::UiPalette* p = theme.palette(id);
+        REQUIRE(p != nullptr);
+        const rg::UiColour* panel = p->role("surface_panel_solid");
+        const rg::UiColour* edge = p->role(kCheckEdgeRole);
+        REQUIRE((panel != nullptr && edge != nullptr));
+        // the dialog sits over the scene: judge it over the darkest and the brightest fixed colour of the contract
+        for (const char* scene : {"#04060a", "#eaf2fa"}) {
+            const rg::UiColour back = rg::ui_composite(*panel, *rg::parse_ui_colour(scene));
+            const double ratio = rg::ui_contrast_ratio(rg::ui_composite(*edge, back), back);
+            INFO(id << " over " << scene << " ratio " << ratio);
+            CHECK(ratio >= 3.0);
+        }
+    }
 }

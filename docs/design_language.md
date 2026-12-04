@@ -2,14 +2,16 @@
 
 Owner's words: "Create a unified design language for racing_game and farming sim where the color palette is interchangable."
 
-This language lives in racing_game and the farm game takes it from there. A later Unreal port reuses `data/ui/` and
-`rg/ui_theme.h` unchanged and rewrites only the thin Godot layer.
+This language started in racing_game and the farm game took it from there. The two games may diverge: each keeps its own
+screens and HUD layout, there is no drift test, and a shared change is ported deliberately (the FARM-8 additions came back
+this way, see "Additions from the farm game"). A later Unreal port reuses `data/ui/` and `rg/ui_theme.h` unchanged and
+rewrites only the thin Godot layer.
 
 ## How to use it
 
 1. In a UI script, `const UiTheme := preload("res://scripts/ui/ui_theme.gd")`. Plain controls need nothing: they already follow the palette.
 2. Name a role, never a colour: `UiTheme.text(label, &"warning_text")`, `UiTheme.style(&"surface_panel", &"accent")`, `UiTheme.role(&"gauge_redline")` where you paint in `_draw`.
-3. Read sizes from tokens: `UiTheme.token(&"space.m")`, `UiTheme.px(&"type.body", height)` where the root's UI scale does not reach; build screens from `game/scripts/ui/`: `ui_panel`, `ui_gauge`, `ui_tab_strip`, `ui_image_tile`, `ui_key_prompt`.
+3. Read sizes from tokens: `UiTheme.token(&"space.m")`, `UiTheme.px(&"type.body", height)` where the root's UI scale does not reach; build screens from `game/scripts/ui/`: `ui_panel`, `ui_gauge`, `ui_tab_strip`, `ui_word_tabs`, `ui_image_tile`, `ui_tile_grid`, `ui_key_prompt`, `ui_hint_glyph`; line icons come from `ui_icons.gd` (`UiIcons.rect(&"engine", 20.0)`).
 4. A `_draw` that caches calls `UiTheme.follow(self)` in `_ready` or puts `UiTheme.generation()` in its signature; a `ColorRect` or a stylebox property uses `UiTheme.bind`.
 5. A game picks its palette in `data/ui/game.json`; the player changes it under Settings, Interface, at runtime. A new palette is one JSON file in `data/ui/palettes/`, and a new role goes in `data/ui/roles.json` and every palette, with the surfaces it stands on.
 
@@ -92,7 +94,7 @@ Colours outside the Theme use `bind` (a property follows the role until its obje
 
 ### Nothing moves in racing_game
 
-racing keeps its screens and layouts and takes only the language. The farm screens build on the five components. `tach_gauge.gd` and `digital_cluster.gd` stay as they are in shape; `ui_gauge.gd` is the same anatomy as a reusable Control, without racing's lamps and pedal bars.
+racing keeps its screens and layouts and takes only the language. The farm screens build on the five components. `tach_gauge.gd` and `digital_cluster.gd` stay as they are in shape; `ui_gauge.gd` is the same anatomy as a reusable Control, without racing's lamps and pedal bars. The one visible exception is the control edges ported from the farm (below): racing's buttons, fields and check boxes gain an edge.
 
 ### Components come from the owner's sketches
 
@@ -100,7 +102,7 @@ The owner's HUD and menu sketches for the farm game ask for a panel with key pro
 
 The selected tab is a filled accent shape with a line under it, so it reads without hue. Focus is a ring in `focus_ring` for keyboard and gamepad, hover a brighter fill for the mouse; tabs and tiles are Buttons, so `ui_left`, `ui_right` and `ui_accept` work with no extra code.
 
-Icons are white line drawings on transparent, `icon.stroke` wide at `icon.medium`, tinted by the component. No icon set is shipped yet.
+Icons are white line drawings on transparent, `icon.stroke` wide at `icon.medium`, tinted by the component. `data/ui/icons/*.svg` holds the shared set (back, check, cog, coins, up, down, dpad, awd, fwd, diff, engine, gearbox, fuel, gps, light, mass, paint, plus, save, speed, wheel, exit); `ui_icons.gd` rasterises each once per size.
 
 ### The scan for hard-coded colours
 
@@ -144,3 +146,14 @@ Merged near-duplicates:
 | `state.disabled_alpha` | the three disabled alphas 0.50, 0.55, 0.65, now 0.55 |
 
 `state.auto_pedal_fraction` 0.37 keeps the clutch bar's faint look under the auto clutch, `state.readout_tint` 0.55 keeps the drive-mode readout's tint: both read off the scripts [M].
+
+## Additions from the farm game (FARM-8, ported 2026-12)
+
+The games may diverge, so this is a deliberate port of the design-system pieces only, none of the farm's screens, HUD layout or menu scripts.
+
+- **Roles:** `surface_focus` (solid fill under focus on tile and list screens, `text_on_accent` on it) and `hud_shadow` (soft shadow under HUD text and icons that sit on the scene with no box). Every palette (`racing`, `farm`, `high_contrast`) defines both.
+- **Tokens:** `screen_scale` {base, divisor_px} is a slower scale curve for screens laid out on 720 lines: `max(base + height / divisor_px, min_scale)`, 1.0 at 720 lines and 1.6 at 1440 (`UiTheme.screen_scale`, `screen_units`, `UiTokens::screen_scale`). Absent, it is the plain height ratio. `page.max_width`, `tile.stat_width` and `tile.stat_picture` size a menu page column and the taller stat tile.
+- **Control edges:** buttons, option buttons, menu buttons and line edits get a 2 px edge in `control_fill_hover` (WCAG 2.2 SC 1.4.11), and check boxes are drawn (`UiTheme.checkbox_icon`).
+- **Components:** `ui_tile_grid` (as many fixed-size tiles as the width has room for), `ui_word_tabs` (words with an underline instead of icon boxes), `ui_hint_glyph` (key caps and pad glyphs of a hint bar), `ui_icons` (the SVG icons above).
+- **Left out:** the farm-only icons (auger, cart, farms, hitch, house, loader, pto, sale, silo, tractor, width, the four season icons and the sixteen weather icons: racing draws its own weather icons) and every farm screen.
+

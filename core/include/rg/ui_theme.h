@@ -103,11 +103,19 @@ struct UiPalette {
 struct UiTokens {
     double reference_height_px = 1080.0;
     double min_scale = 0.4;
+    // The slower curve of the farm screens (FARM-8): scale = max(screen_scale_base + height / screen_scale_divisor_px, min_scale),
+    // 1 at 720 lines, 1.6 at 1440. Absent in the data file it is the plain height / reference_height_px.
+    double screen_scale_base = 0.0;
+    double screen_scale_divisor_px = 0.0; // 0 = not given: screen_scale() is the linear px() factor
     std::map<std::string, double> values;
     // The value in design pixels, or nullptr for an unknown token.
     [[nodiscard]] const double* find(const std::string& name) const;
     // value * max(viewport_height / reference_height_px, min_scale); the sizes scale with the screen.
     [[nodiscard]] double px(const std::string& name, double viewport_height) const;
+    // The factor of the farm screens' own curve: 1 design unit of a screen laid out on 720 lines is this many pixels.
+    [[nodiscard]] double screen_scale(double viewport_height) const;
+    // Layout width in units for a window of this size: width / screen_scale.
+    [[nodiscard]] double screen_units_wide(double viewport_width, double viewport_height) const;
 };
 
 struct UiGameConfig {
