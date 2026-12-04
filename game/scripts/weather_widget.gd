@@ -1,5 +1,5 @@
 extends CanvasLayer
-# Top-right weather/time widget: icon for the current condition, time, date,
+# Top-left weather/time block (FARM-8, no box): icon for the current condition, time, date,
 # air temperature at the car. Click it for the time/weather menu. Which icon,
 # which menu items and which are greyed out (with the reason) come from
 # rg::TimeWeather through RgSky (sky_controller.gd's `sky`); this script only
@@ -10,13 +10,24 @@ extends CanvasLayer
 # air_temp_c (no world loaded).
 
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
-const RIGHT_MARGIN := 16.0
+const UiIcons := preload("res://scripts/ui/ui_icons.gd")
+# FARM-8 look: no box, thin white type with the HUD shadow straight on the world, top-left. Sizes are layout units of the
+# 720p design (UiTheme.screen_scale makes them real); the numbers are the handover's clock block.
+const MARGIN_X := 28.0
+const MARGIN_Y := 20.0
+const TIME_PX := 44.0
+const TEMP_PX := 17.0
+const INFO_PX := 14.0
+const ICON_PX := 21.0
+const MENU_TOP := 150.0
 var sky_controller: Node
 var simulation: Node
 
-var _panel: PanelContainer
-var _icon: Control
+var _panel: VBoxContainer
+var _icon: TextureRect
+var _icon_name: StringName = &""
 var _time_label: Label
+var _temp_label: Label
 var _info_label: Label
 var _server_label: Label
 var _menu: PanelContainer
@@ -25,80 +36,103 @@ var _cheat: PanelContainer
 var _slider: HSlider
 var _slider_guard := false
 var _accum := 1.0
+var _k := 0.0
+var _table: Dictionary = {}
 
 func _ready() -> void:
 	layer = 15
-	_panel = PanelContainer.new()
+	_table = _load_table()
+	_panel = VBoxContainer.new()
 	_panel.name = "WeatherPanel"
-	_panel.add_theme_stylebox_override("panel", _style())
-	_top_right(_panel, 12)
+	_panel.add_theme_constant_override("separation", 0)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel.tooltip_text = "Time and weather (click)"
 	_panel.gui_input.connect(_on_panel_input)
 	add_child(_panel)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.add_child(row)
-	_icon = Control.new()
-	_icon.set_script(load("res://scripts/weather_icon.gd"))
-	_icon.custom_minimum_size = Vector2(44, 44)
-	_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(_icon)
-	var texts := VBoxContainer.new()
-	texts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	texts.add_theme_constant_override("separation", 0)
-	row.add_child(texts)
-	_time_label = Label.new()
-	_time_label.add_theme_font_size_override("font_size", 20)
-	_time_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	texts.add_child(_time_label)
-	_info_label = Label.new()
-	_info_label.add_theme_font_size_override("font_size", 12)
-	UiTheme.text(_info_label, &"text_muted")
-	_info_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	texts.add_child(_info_label)
-	_server_label = Label.new()
-	_server_label.add_theme_font_size_override("font_size", 12)
-	texts.add_child(_server_label)
+	_time_label = _label(_panel, &"text_on_scene")
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 8)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.add_child(line)
+	_icon = UiIcons.rect(&"w_clear_d", ICON_PX)
+	_icon.modulate = UiTheme.role(&"text_on_scene")
+	line.add_child(_icon)
+	_temp_label = _label(line, &"text_on_scene")
+	_info_label = _label(_panel, &"text_on_scene")
+	_info_label.modulate = UiTheme.faded(&"text_on_scene", 0.85)
+	_server_label = _label(_panel, &"text_on_scene")
 
 	_menu = PanelContainer.new()
 	_menu.name = "WeatherMenu"
 	_menu.add_theme_stylebox_override("panel", _style())
-	_top_right(_menu, 76)
 	_menu.custom_minimum_size = Vector2(300, 0)
 	_menu.visible = false
 	add_child(_menu)
 	_menu_box = VBoxContainer.new()
 	_menu.add_child(_menu_box)
-	# Weather cheat panel: opened from the menu, sits left of it.
+	# Weather cheat panel: opened from the menu, sits right of it.
 	_cheat = PanelContainer.new()
 	_cheat.set_script(load("res://scripts/weather_cheat_panel.gd"))
 	_cheat.simulation = simulation
 	_cheat.sky_getter = _sky
-	_top_right(_cheat, 76)
-	_cheat.offset_left = -(RIGHT_MARGIN + 316.0)
-	_cheat.offset_right = _cheat.offset_left
 	_cheat.visible = false
 	add_child(_cheat)
+	_layout()
 
-# Anchored to the top-right corner, growing left and down with its content.
-func _top_right(control: Control, top: float) -> void:
-	control.anchor_left = 1.0
-	control.anchor_right = 1.0
-	control.offset_left = -RIGHT_MARGIN
-	control.offset_right = -RIGHT_MARGIN
-	control.offset_top = top
-	control.offset_bottom = top
-	control.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+# Thin white text with the HUD shadow, no box (farm_hud.gd `_label`).
+func _label(parent: Node, role: StringName) -> Label:
+	var l := Label.new()
+	UiTheme.text(l, role)
+	l.add_theme_color_override(&"font_shadow_color", UiTheme.role(&"hud_shadow"))
+	l.add_theme_constant_override(&"shadow_offset_x", 0)
+	l.add_theme_constant_override(&"shadow_offset_y", 1)
+	l.add_theme_constant_override(&"shadow_outline_size", 3)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(l)
+	return l
 
-# navigation_hud.gd makes room for the minimap in the same corner.
-func set_right_margin(margin: float) -> void:
-	for control: Control in [_panel, _menu]:
-		control.offset_left = -margin
-		control.offset_right = -margin
-	_cheat.offset_left = -(margin + 316.0)
-	_cheat.offset_right = _cheat.offset_left
+func _load_table() -> Dictionary:
+	var path := ProjectSettings.globalize_path("res://").path_join("../data/ui/weather_icons.json").simplify_path()
+	if not FileAccess.file_exists(path):
+		return {}
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return parsed if parsed is Dictionary else {}
+
+# Which w_* icon: the sky preset id first (finer states), else the sky's icon name; night variants for clear / partly cloudy.
+func weather_svg(icon: String, preset := "") -> StringName:
+	var night := icon == "moon" or icon == "moon_cloud"
+	if preset != "":
+		if night and (_table.get("night", {}) as Dictionary).has(preset):
+			return StringName(String((_table["night"] as Dictionary)[preset]))
+		if (_table.get("presets", {}) as Dictionary).has(preset):
+			return StringName(String((_table["presets"] as Dictionary)[preset]))
+	var icons: Dictionary = _table.get("icons", {})
+	return StringName(String(icons[icon])) if icons.has(icon) else &"w_clear_d"
+
+# Sizes in real pixels from the 720p layout units; redone when the viewport changes.
+func _layout() -> void:
+	var size := get_viewport().get_visible_rect().size
+	var k := UiTheme.screen_scale(size.y)
+	if is_equal_approx(k, _k):
+		return
+	_k = k
+	_panel.position = Vector2(MARGIN_X, MARGIN_Y) * k
+	_time_label.add_theme_font_size_override(&"font_size", int(round(TIME_PX * k)))
+	_temp_label.add_theme_font_size_override(&"font_size", int(round(TEMP_PX * k)))
+	_info_label.add_theme_font_size_override(&"font_size", int(round(INFO_PX * k)))
+	_server_label.add_theme_font_size_override(&"font_size", int(round(INFO_PX * k)))
+	_icon.custom_minimum_size = Vector2(ICON_PX, ICON_PX) * k
+	_icon.size = _icon.custom_minimum_size
+	_icon_name = &""
+	_menu.position = Vector2(MARGIN_X, MENU_TOP) * k
+	var menu_theme := Theme.new()
+	menu_theme.default_font_size = int(round(15.0 * k))
+	_menu.theme = menu_theme
+	_place_cheat()
+
+# Kept for navigation_hud.gd: the weather block is top-left now, so nothing has to make room for the minimap.
+func set_right_margin(_margin: float) -> void:
+	pass
 
 func _style() -> StyleBoxFlat:
 	var box := UiTheme.style(&"surface_widget")
@@ -127,14 +161,19 @@ func _process(delta: float) -> void:
 	var status := str(s.get("server_status", ""))
 	_server_label.text = "World server" if status == "connected" else "World server: connecting" if status == "connecting" else "World server: disconnected"
 	_server_label.tooltip_text = status
-	_icon.icon = s["icon"]
+	_layout()
+	var wanted := weather_svg(str(s["icon"]), str(s.get("weather_id", "")))
+	if wanted != _icon_name:
+		_icon_name = wanted
+		_icon.texture = UiIcons.texture(wanted, ICON_PX * _k)
 	var temperature := "-- °C"
 	var aero: Dictionary = simulation.get_aero_state() if simulation != null and simulation.has_method("get_aero_state") else {}
 	if aero.has("temperature_k"):
 		temperature = sky.format_temperature_c(float(aero["temperature_k"]))
 	elif s.has("air_temp_c") and not is_nan(float(s["air_temp_c"])):
 		temperature = sky.format_temperature_c(float(s["air_temp_c"]) + 273.15)
-	_time_label.text = "%s   %s" % [s["clock_text"], temperature]
+	_time_label.text = str(s["clock_text"])
+	_temp_label.text = temperature
 	var road := _road_text()
 	var weather_label := str(s["weather_label"])
 	if simulation != null and simulation.has_method("get_weather_state"):
@@ -182,6 +221,7 @@ func toggle_cheats() -> void:
 		return
 	_cheat.simulation = simulation
 	_cheat.fit_to_viewport()
+	_place_cheat()
 	_cheat.open()
 
 func cheat_panel() -> PanelContainer:
@@ -272,3 +312,7 @@ func _choose(id: String) -> void:
 # Test hook: the ids the open menu shows, with enabled/selected.
 func menu_items() -> Array:
 	return _sky().get_menu() if _sky() != null else []
+
+# The cheat panel stands right of the menu, whatever width the menu has at this scale.
+func _place_cheat() -> void:
+	_cheat.position = Vector2(MARGIN_X * _k + _menu.get_combined_minimum_size().x + 16.0 * _k, MENU_TOP * _k)
