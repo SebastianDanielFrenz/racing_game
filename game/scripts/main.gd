@@ -2354,6 +2354,7 @@ func _telemetry_input(in_drive: bool) -> void:
 	var steps: int = _input_map.consume_telemetry_tab_steps()
 	if _telemetry == null or not in_drive:
 		return
+	_telemetry_cover_hud(_telemetry.enabled and _telemetry.screen_visible)
 	if toggles % 2 == 1:
 		_telemetry.enabled = not _telemetry.enabled
 		_shell.set_setting("graphics.telemetry_overlay", _telemetry.enabled)
@@ -2363,6 +2364,17 @@ func _telemetry_input(in_drive: bool) -> void:
 			_telemetry.step_tab(1 if steps > 0 else -1)
 		_shell.set_setting("graphics.telemetry_tab", _telemetry.tab)
 		_shell.save_settings()
+
+# The telemetry overlay fills most of the screen: the weather widget, minimap and dial would sit under its text, so they
+# step aside while it is open (once per change, so the debug layer toggles keep working).
+var _telemetry_covering := false
+func _telemetry_cover_hud(cover: bool) -> void:
+	if cover == _telemetry_covering:
+		return
+	_telemetry_covering = cover
+	for node in [_gauge, _weather_widget, _navigation]:
+		if node != null:
+			node.visible = not cover
 
 func _set_world_ui_visible(visible_now: bool) -> void:
 	_hud.visible = visible_now
