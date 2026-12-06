@@ -89,6 +89,8 @@ std::optional<TyreSmokeConfig> parse_tyre_smoke_config(const std::string& text, 
     const NumField nums[] = {
         {"slip_power_start_w", &c.slip_power_start_w, 0.0, 1e7},
         {"slip_power_full_w", &c.slip_power_full_w, 0.0, 1e7},
+        {"slip_fraction_start", &c.slip_fraction_start, 0.0, 10.0},
+        {"slip_fraction_full", &c.slip_fraction_full, 0.0, 10.0},
         {"tread_start_c", &c.tread_start_c, -50.0, 1000.0},
         {"tread_full_c", &c.tread_full_c, -50.0, 1000.0},
         {"flash_c_per_kw", &c.flash_c_per_kw, 0.0, 100.0},
@@ -215,7 +217,7 @@ std::optional<TyreSmokeConfig> parse_tyre_smoke_config(const std::string& text, 
         fail(err, "tyre_smoke: " + why);
         return std::nullopt;
     }
-    if (!(c.slip_power_full_w > c.slip_power_start_w) || !(c.tread_full_c > c.tread_start_c) ||
+    if (!(c.slip_power_full_w > c.slip_power_start_w) || !(c.slip_fraction_full > c.slip_fraction_start) || !(c.tread_full_c > c.tread_start_c) ||
         !(c.tint_full_c > c.tint_start_c) || !(c.wet_full > c.wet_start)) {
         fail(err, "tyre_smoke: every ramp needs full > start");
         return std::nullopt;
@@ -331,10 +333,11 @@ std::vector<TyreSmokeShare> allocate_tyre_smoke_budget(const TyreSmokeConfig& cf
 
 double tyre_smoke_target(const TyreSmokeInput& in, const TyreSmokeConfig& cfg) {
     if (!in.valid || !(in.load_n >= cfg.min_load_n)) return 0.0;
-    const double sliding = ramp(finite_or(in.slip_power_w, 0.0), cfg.slip_power_start_w, cfg.slip_power_full_w);
+    const double slide = ramp(finite_or(in.slip_fraction, 0.0), cfg.slip_fraction_start, cfg.slip_fraction_full);
+    const double sliding = ramp(finite_or(in.slip_power_w, 0.0), cfg.slip_power_start_w, cfg.slip_power_full_w) * slide;
     if (sliding <= 0.0) return 0.0;
     double hot = 0.0;
-    const double flash = cfg.flash_c_per_kw * 0.001 * finite_or(in.slip_power_w, 0.0);
+    const double flash = cfg.flash_c_per_kw * 0.001 * finite_or(in.slip_power_w, 0.0) * slide;
     for (const double t : in.zone_c) hot += ramp(finite_or(t, -1e9) + flash, cfg.tread_start_c, cfg.tread_full_c);
     hot /= 3.0;
     const auto it = cfg.surface_factor.find(in.surface);
@@ -364,7 +367,8 @@ TyreSmokeOutput TyreSmokeWheel::update(const TyreSmokeInput& in, const TyreSmoke
 
     double hottest = -1e9, w_sum = 0.0;
     double hot_z[3];
-    const double flash = cfg.flash_c_per_kw * 0.001 * finite_or(in.slip_power_w, 0.0);
+    const double slide = ramp(finite_or(in.slip_fraction, 0.0), cfg.slip_fraction_start, cfg.slip_fraction_full);
+    const double flash = cfg.flash_c_per_kw * 0.001 * finite_or(in.slip_power_w, 0.0) * slide;
     for (int z = 0; z < 3; ++z) {
         const double t_eff = finite_or(in.zone_c[z], -1e9) + flash;
         hottest = std::max(hottest, t_eff);
@@ -405,6 +409,13 @@ TyreSmokeOutput TyreSmokeWheel::update(const TyreSmokeInput& in, const TyreSmoke
     return o;
 }
 
+double tyre_smoke_slip_fraction(double slip_ratio, double slip_angle_rad) {
+    const double k = finite_or(slip_ratio, 0.0);
+    const double a = std::clamp(finite_or(slip_angle_rad, 0.0), -1.4, 1.4); // tan(1.4) = 5.8: a sideways wheel saturates any ramp
+    const double t = std::tan(a);
+    return std::sqrt(k * k + t * t);
+}
+
 TyreSmokeInput tyre_smoke_input(const TelemetryWheel& w, double wetness) {
     TyreSmokeInput in;
     in.wetness = wetness;
@@ -412,6 +423,8 @@ TyreSmokeInput tyre_smoke_input(const TelemetryWheel& w, double wetness) {
     if (!w.surface_c.present) return in;
     in.valid = true;
     in.slip_power_w = w.slip_power_w.present ? w.slip_power_w.value : 0.0;
+    in.slip_fraction = tyre_smoke_slip_fraction(w.slip_ratio.present ? w.slip_ratio.value : 0.0,
+                                                (w.slip_angle_deg.present ? w.slip_angle_deg.value : 0.0) * 0.017453292519943295);
     in.ground_speed_mps = w.ground_speed_mps.present ? w.ground_speed_mps.value : 0.0;
     in.load_n = w.load_n.present ? w.load_n.value : 0.0;
     in.burst = w.burst.present && w.burst.value > 0.5;
@@ -431,6 +444,7 @@ std::vector<TyreSmokeInput> tyre_smoke_inputs(const FrameSnapshot& snap, const T
         const WheelSnapshot& w = snap.wheels[i];
         in.valid = true;
         in.slip_power_w = ty.slip_power_w;
+        in.slip_fraction = tyre_smoke_slip_fraction(w.state.slip_ratio, w.state.slip_angle);
         in.ground_speed_mps = w.telemetry.vx_contact;
         in.load_n = w.state.load;
         in.burst = ty.burst;

@@ -2663,6 +2663,7 @@ void Session::update_tyre_smoke(const FrameSnapshot& frame) {
             const WheelSnapshot& ws = frame.wheels[i];
             law.valid = true;
             law.slip_power_w = ty.slip_power_w;
+            law.slip_fraction = tyre_smoke_slip_fraction(ws.state.slip_ratio, ws.state.slip_angle);
             law.ground_speed_mps = ws.telemetry.vx_contact;
             law.load_n = ws.state.load;
             law.burst = ty.burst;

@@ -435,7 +435,7 @@ TEST_CASE("smoke sim: the budget holds", "[tyre_smoke][smoke_sim]") {
     std::vector<rg::TyreSmokeWheel> wheels(cars.size() * 4);
     std::vector<rg::SmokeEmitterState> carry(wheels.size());
     rg::TyreSmokeInput hot;
-    hot.valid = true; hot.slip_power_w = 80000; hot.ground_speed_mps = 8; hot.has_zones = true; hot.load_n = 4000; hot.surface = "asphalt";
+    hot.valid = true; hot.slip_fraction = 1.5; hot.slip_power_w = 80000; hot.ground_speed_mps = 8; hot.has_zones = true; hot.load_n = 4000; hot.surface = "asphalt";
     for (double& t : hot.zone_c) t = 280;
     rg::SmokeStepInputs in;
     in.ground = {flat_ground, nullptr};
@@ -473,7 +473,7 @@ TEST_CASE("smoke sim: no heap allocation per frame in the step, the wake and the
     rg::SmokeEmitterState carry[4];
     rg::TyreSmokeWheel wheels[4];
     rg::TyreSmokeInput hot;
-    hot.valid = true; hot.slip_power_w = 80000; hot.ground_speed_mps = 8; hot.has_zones = true; hot.load_n = 4000; hot.surface = "asphalt";
+    hot.valid = true; hot.slip_fraction = 1.5; hot.slip_power_w = 80000; hot.ground_speed_mps = 8; hot.has_zones = true; hot.load_n = 4000; hot.surface = "asphalt";
     for (double& t : hot.zone_c) t = 280;
     auto frame = [&](int f) {
         rg::WakeInput srcs[2] = {{1, {3.0 + 0.1 * f, 0, 0.5}, {6, 0, 0}, {24, 1, .12, .28, .15}}, {2, {8, 2, 0.5}, {0, 0, 0}, {24, 1, .12, .28, .15}}};

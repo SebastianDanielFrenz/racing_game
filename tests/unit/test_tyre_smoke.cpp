@@ -13,6 +13,7 @@
 //  - update(): colour tint always 0                                      -> "colour" failed
 //  - update(): zone weights equal thirds                                 -> "zone" failed
 //  - allocate_tyre_smoke_budget: no distance weight (w = 1) / player share halved -> "shared scene budget" failed
+#include <cmath>
 #include "rg/tyre_smoke.h"
 
 #include <catch2/catch_approx.hpp>
@@ -37,6 +38,7 @@ rg::TyreSmokeInput burnout() {
     rg::TyreSmokeInput in;
     in.valid = true;
     in.slip_power_w = 60000.0;
+    in.slip_fraction = 1.5; // the wheel spins well past the road speed
     in.ground_speed_mps = 6.0;
     in.has_zones = true;
     for (double& t : in.zone_c) t = 260.0;
@@ -118,6 +120,39 @@ TEST_CASE("tyre smoke: a burnout smokes on a cold tyre (flash temperature)", "[t
     CHECK(rg::tyre_smoke_target(in, cfg) > 0.3);
     in.slip_power_w = 8000.0; // grip-limit cornering on the same cold tyre
     CHECK(rg::tyre_smoke_target(in, cfg) == 0.0);
+}
+
+// The owner's report (2026-12-06): an ABS stop or a fast corner at 200+ km/h smoked. At speed the grip-limit slip power is
+// large (F 9 kN x slip 0.1 x 55 m/s = 50 kW), but the patch slides little; only a large slip fraction smokes.
+TEST_CASE("tyre smoke: a 200 km/h ABS stop or limit corner does not smoke, a lock-up and a drift do", "[tyre_smoke]") {
+    const auto cfg = shipped();
+    rg::TyreSmokeInput abs_stop = burnout();
+    abs_stop.slip_power_w = 50000.0;
+    abs_stop.slip_fraction = rg::tyre_smoke_slip_fraction(-0.12, 0.0); // ABS holds peak slip
+    abs_stop.ground_speed_mps = 55.0;
+    for (double& t : abs_stop.zone_c) t = 130.0; // the tread warms over the stop (physics zone temperature)
+    CHECK(rg::tyre_smoke_target(abs_stop, cfg) == 0.0);
+    rg::TyreSmokeInput limit_corner = abs_stop;
+    limit_corner.slip_fraction = rg::tyre_smoke_slip_fraction(0.02, 0.12); // ~7 deg slip angle
+    CHECK(rg::tyre_smoke_target(limit_corner, cfg) == 0.0);
+    rg::TyreSmokeInput lock_up = abs_stop;
+    lock_up.slip_fraction = rg::tyre_smoke_slip_fraction(-1.0, 0.0);
+    CHECK(rg::tyre_smoke_target(lock_up, cfg) > 0.3);
+    rg::TyreSmokeInput drift = abs_stop;
+    drift.slip_power_w = 30000.0;
+    drift.ground_speed_mps = 20.0;
+    drift.slip_fraction = rg::tyre_smoke_slip_fraction(0.3, 0.6); // 34 deg, rear wheels spinning
+    for (double& t : drift.zone_c) t = 160.0; // a sustained drift heats the rear tread
+    CHECK(rg::tyre_smoke_target(drift, cfg) > 0.3);
+    // the combined slip: kappa and tan(alpha) add as a vector, a sideways angle saturates without blowing up
+    CHECK(rg::tyre_smoke_slip_fraction(0.3, 0.0) == Catch::Approx(0.3));
+    CHECK(rg::tyre_smoke_slip_fraction(-0.3, 0.0) == Catch::Approx(0.3));
+    CHECK(rg::tyre_smoke_slip_fraction(0.0, 1.5707963) == Catch::Approx(std::tan(1.4)));
+    rg::TelemetryWheel w;
+    w.surface_c.set(120.0);
+    w.slip_ratio.set(-0.3);
+    w.slip_angle_deg.set(0.0);
+    CHECK(rg::tyre_smoke_input(w, 0.0).slip_fraction == Catch::Approx(0.3));
 }
 
 TEST_CASE("tyre smoke: needs sliding and needs hot rubber", "[tyre_smoke]") {

@@ -4,8 +4,9 @@
 //
 // THE LAW (per wheel, per frame; every number is in data/world/tyre_smoke.json, rg.tyre_smoke/1, each with a source tag)
 //
-//   sliding   = ramp(slip_power_w, slip_power_start_w, slip_power_full_w)
-//   hot_z     = ramp(T_z + flash_c_per_kw * slip_power_kw, tread_start_c, tread_full_c)    z = inner, middle, outer
+//   slide     = ramp(slip_fraction, slip_fraction_start, slip_fraction_full)   slip_fraction = |(kappa, tan alpha)|
+//   sliding   = ramp(slip_power_w, slip_power_start_w, slip_power_full_w) * slide
+//   hot_z     = ramp(T_z + flash_c_per_kw * slip_power_kw * slide, tread_start_c, tread_full_c)    z = inner, middle, outer
 //   intensity = sliding * mean_z(hot_z) * surface_factor(surface) * (1 - ramp(wetness, wet_start, wet_full)) * in_contact
 //   (then smoothed: first-order attack / release)
 //
@@ -18,8 +19,13 @@
 // The tread temperature the physics publishes is a skin average over the patch; the rubber that actually slides is hotter by
 // the flash temperature of the contact (proportional to the sliding power flux), which is why a burnout smokes within seconds on
 // a cold tyre. flash_c_per_kw is that rise per kW of slip power (an assumed constant), added to each zone's temperature.
-// The threshold start keeps cornering and braking at the limit (ABS-style peak grip, slip power of a few kW per tyre)
-// smoke free; a burnout, a lock-up and a drift on hot rubber sit above it.
+// Why the slip fraction as well: slip power alone grows with road speed. At 200 km/h an ABS stop or a fast corner at the
+// grip limit dissipates 30-60 kW per tyre at a slip of only 0.1, yet such tyres do not smoke. Each rubber element is in the
+// patch for only l / v_roll, and it slides l * s of the patch length on one pass, so the heat one element takes per pass (and
+// with it the flash temperature) scales with the slip fraction s, not with the power, which at speed just spreads over the
+// much larger tread area rolling through the patch. A burnout, a lock-up or a drift slides most of the patch (s >= 0.3);
+// peak grip (ABS, the limit of a corner) slides little (s ~0.1). The bulk tread heat of a long stop is physics_sim's own
+// zone temperature and still counts through hot_z.
 //
 // Amount: rate_per_s = max_rate_per_s * intensity * share, share = this car's part of the ONE scene particle budget
 // (allocate_tyre_smoke_budget: near and visible cars most, the player's car always its full pool). Colour: near white-grey, denser and bluish-grey as the tread passes tint_start_c .. tint_full_c
@@ -59,6 +65,7 @@ struct TyreSmokeBox {
 struct TyreSmokeConfig {
     // ---- onset
     double slip_power_start_w = 0, slip_power_full_w = 0; // sliding ramp (per tyre, tick mean of P_x + P_y)
+    double slip_fraction_start = 0, slip_fraction_full = 0; // combined slip |(kappa, tan alpha)| ramp: how much of the patch slides
     double tread_start_c = 0, tread_full_c = 0;           // hot-rubber ramp (per tread zone)
     double flash_c_per_kw = 0;                            // flash temperature rise of the sliding patch per kW of slip power
     double min_load_n = 0;                                // below this the patch is off the ground: no smoke
@@ -161,6 +168,7 @@ struct TyreSmokeConfig {
 struct TyreSmokeInput {
     bool valid = false;               // the wheel has a tyre wear model (else no smoke)
     double slip_power_w = 0;          // tick mean of P_x + P_y (physics)
+    double slip_fraction = 0;         // |(slip ratio, tan slip angle)|, tyre_smoke_slip_fraction(); 0 = rolling, no smoke
     double ground_speed_mps = 0;      // contact patch speed along the rolling direction
     bool has_zones = false;
     double zone_c[3] = {0, 0, 0};     // tread temperature per zone (inner, middle, outer); all = surface_c without zones
@@ -208,6 +216,8 @@ struct TyreSmokeShare {
 
 // The instantaneous (unsmoothed) intensity of one wheel. The whole law above without the filter.
 [[nodiscard]] double tyre_smoke_target(const TyreSmokeInput& in, const TyreSmokeConfig& cfg);
+// Combined slip |(kappa, tan alpha)| from the physics' slip ratio and slip angle (rad); the angle is clamped short of 90 deg.
+[[nodiscard]] double tyre_smoke_slip_fraction(double slip_ratio, double slip_angle_rad);
 
 // Per-wheel state: the smoothed intensity and the burst edge.
 class TyreSmokeWheel {
