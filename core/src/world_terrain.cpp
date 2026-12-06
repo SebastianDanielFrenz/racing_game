@@ -622,9 +622,21 @@ std::shared_ptr<const g2m::world::RoadRibbonTile> WorldTerrain::road_visual_tile
         const auto geometry = road_geometry_at(key.min_easting() + 512, key.min_northing() + 512);
         if (times) times->fetch_us = std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - fetch_started).count();
-        const auto ground = [this, key](double e, double n) {
+        // Per-build height tile memo: the build samples the ground hundreds of thousands of times over a handful of
+        // tiles, and every height_tile_shared() call takes the cache mutex and bumps a shared refcount - the one
+        // cache line all road worker threads fight over. The memo holds the tiles for this build (lock-free, local
+        // to this call; the shared_ptrs keep them alive, the sampler only ever needs their raw pointers).
+        std::vector<std::pair<g2m::TileKey, std::shared_ptr<const g2m::HeightTile>>> height_memo;
+        const auto ground = [this, key, &height_memo](double e, double n) {
             return g2m::world::sample_height_bilinear(
-                [this](const auto& height_key) { return height_tile_shared(height_key).tile.get(); },
+                [this, &height_memo](const auto& height_key) -> const g2m::HeightTile* {
+                    for (const auto& entry : height_memo)
+                        if (entry.first == height_key) return entry.second.get();
+                    auto tile = height_tile_shared(height_key).tile;
+                    const g2m::HeightTile* raw = tile.get();
+                    height_memo.emplace_back(height_key, std::move(tile));
+                    return raw;
+                },
                 key.zone, 0, 0, e, n);
         };
         const auto build_started = std::chrono::steady_clock::now();
