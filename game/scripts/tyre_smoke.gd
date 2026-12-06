@@ -205,6 +205,8 @@ func _update_lighting(delta: float) -> void:
 		mat.set_shader_parameter("sun_color", Color(sun_col.r, sun_col.g, sun_col.b))
 		mat.set_shader_parameter("sun_energy", energy)
 		mat.set_shader_parameter("ambient_color", Color(ambient.r, ambient.g, ambient.b))
+		mat.set_shader_parameter("ambient_min", float(cfg.get("light_ambient_min", 0.0)))
+		mat.set_shader_parameter("sun_iso", float(cfg.get("light_sun_iso", 0.0)))
 		mat.set_shader_parameter("density_scale", maxf(density, 0.0))
 		mat.set_shader_parameter("density_full", float(cfg.get("grid_density_full", 1.0)))
 		mat.set_shader_parameter("time_s", _time_s)

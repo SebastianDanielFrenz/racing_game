@@ -11,6 +11,16 @@ double smoke_grid_cell_size(const TyreSmokeConfig& cfg, double d) {
     return cfg.grid_cell_min_m + (cfg.grid_cell_max_m - cfg.grid_cell_min_m) * d / (d + cfg.grid_lod_distance_m);
 }
 
+std::uint8_t smoke_grid_encode_density(double density, double full) {
+    if (!(density > 0.0) || !(full > 0.0)) return 0;
+    return static_cast<std::uint8_t>(std::sqrt(std::clamp(density / full, 0.0, 1.0)) * 255.0 + 0.5);
+}
+
+double smoke_grid_decode_density(std::uint8_t byte, double full) {
+    const double a = static_cast<double>(byte) / 255.0;
+    return a * a * full;
+}
+
 double smoke_grid_edge_fade(int i, int j, int k, int nx, int ny, int nz, int edge_cells) {
     if (edge_cells <= 0) return 1.0;
     const int d = std::min(std::min(i, nx - 1 - i), std::min(std::min(j, ny - 1 - j), std::min(k, nz - 1 - k)));
@@ -77,6 +87,9 @@ bool SmokeGrid::build(const SmokeSim& sim, const TyreSmokeConfig& cfg, std::uint
         const double room = std::max(1.0, static_cast<double>(N[a]) - 2.0 * margin[a]);
         cell = std::max(cell, (hi[a] - lo[a]) / room);
     }
+    // Cap the growth (S2c): a coarse cell smears young puffs (peak density falls with the cube of the splat width), so a
+    // long plume is clipped at the box and the edge fade hides the cut. The cap never goes below the distance LOD cell.
+    cell = std::min(cell, std::max(cfg.grid_cell_cap_m, smoke_grid_cell_size(cfg, camera_distance_m)));
     tf_.cell_m = cell;
     const double ext[3] = {N[0] * cell, N[1] * cell, N[2] * cell};
     double o[3];
@@ -189,7 +202,7 @@ bool SmokeGrid::build(const SmokeSim& sim, const TyreSmokeConfig& cfg, std::uint
                     rgba_[id * 4 + static_cast<std::size_t>(ch)] = static_cast<std::uint8_t>(
                         std::clamp(tint_[static_cast<std::size_t>(ch) * plane + id] / d, 0.f, 1.f) * 255.f + 0.5f);
                 const double fade = smoke_grid_edge_fade(i, j, k, nx_, ny_, nz_, edge_cells);
-                rgba_[id * 4 + 3] = static_cast<std::uint8_t>(std::clamp(d / full, 0.0, 1.0) * 255.0 * fade + 0.5);
+                rgba_[id * 4 + 3] = smoke_grid_encode_density(d * fade, full);
             }
     empty_ = false;
     return true;

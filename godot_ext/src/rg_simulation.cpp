@@ -969,6 +969,8 @@ godot::Dictionary RgSimulation::get_tyre_smoke_config() const {
     d["sigma_per_m"] = c.sigma_per_m;
     d["g_forward"] = c.g_forward;
     d["light_gain"] = c.light_gain;
+    d["light_ambient_min"] = c.light_ambient_min;
+    d["light_sun_iso"] = c.light_sun_iso;
     d["soft_m"] = c.soft_m;
     d["exit_spread_deg"] = c.exit_spread_deg;
     d["fade_in_s"] = c.fade_in_s;

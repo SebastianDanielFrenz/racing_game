@@ -28,6 +28,8 @@ uniform vec3 sun_direction = vec3(0.0, 1.0, 0.0); // toward the sun/moon, world 
 uniform vec3 sun_color = vec3(1.0);
 uniform float sun_energy = 1.0;
 uniform vec3 ambient_color = vec3(0.35);
+uniform float ambient_min = 0.0;   // floor of the ambient light (light_ambient_min)
+uniform float sun_iso = 0.0;       // isotropic share of the sun term (light_sun_iso)
 uniform int steps_near = 48;
 uniform int steps_far = 20;
 uniform float far_distance_m = 35.0;
@@ -114,7 +116,7 @@ void fragment() {
 			continue;
 		}
 		vec4 s = texture(density_tex, (cell + 0.5) / grid_dims);
-		float density = s.a * density_full * density_scale;
+		float density = s.a * s.a * density_full * density_scale; // the alpha byte is sqrt(density / full)
 		// Billows: a small tiling 3D noise in world space, scrolled with the wind and rising. One extra fetch per step.
 		vec3 p_world = (grid_to_world * vec4(pos, 1.0)).xyz;
 		vec3 nuv = p_world * noise_scale + wind_world * (noise_wind * time_s) + vec3(0.0, noise_rise * time_s, 0.0);
@@ -122,7 +124,7 @@ void fragment() {
 		density *= mix(1.0 - noise_strength, 1.0 + noise_strength, n);
 		if (density > 0.002) {
 			vec3 tint = s.rgb;
-			vec3 light = ambient_color;
+			vec3 light = max(ambient_color, vec3(ambient_min));
 			if (sun_energy > 0.0) {
 				// Short shadow march toward the sun: the smoke shadows itself.
 				float shadow = 1.0;
@@ -136,11 +138,12 @@ void fragment() {
 					if (any(lessThan(lcell, vec3(0.0))) || any(greaterThan(lcell, grid_dims))) {
 						break;
 					}
-					float ld = texture(density_tex, (lcell + 0.5) / grid_dims).a * density_full * density_scale;
+					float la = texture(density_tex, (lcell + 0.5) / grid_dims).a;
+					float ld = la * la * density_full * density_scale;
 					shadow *= exp(-sigma_per_m * ld * ds);
 				}
 				float phase = hg_phase(dot(-rd, sun_dir), g_forward) * 4.0 * 3.14159265;
-				light += sun_color * (sun_energy * phase * shadow);
+				light += sun_color * (sun_energy * mix(phase, 1.0, sun_iso) * shadow);
 			}
 			float ext = exp(-sigma_per_m * density * step_len);
 			scattered += transmittance * tint * light * (1.0 - ext) * light_gain;

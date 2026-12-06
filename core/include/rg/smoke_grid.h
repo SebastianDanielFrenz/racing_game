@@ -65,6 +65,9 @@ private:
 [[nodiscard]] double smoke_grid_cell_size(const TyreSmokeConfig& cfg, double camera_distance_m);
 // Smoothstep fade (1 -> 0) over `edge_cells` cells from every box face: 0 on the face, 1 from `edge_cells` inwards.
 // The byte output multiplies the density channel with it so no box face can ever show as a straight cut.
+// Alpha byte = sqrt(density / full) x 255 so thin smoke survives 8 bits; the shader squares it back.
+[[nodiscard]] std::uint8_t smoke_grid_encode_density(double density, double full);
+[[nodiscard]] double smoke_grid_decode_density(std::uint8_t byte, double full);
 [[nodiscard]] double smoke_grid_edge_fade(int i, int j, int k, int nx, int ny, int nz, int edge_cells);
 
 } // namespace rg

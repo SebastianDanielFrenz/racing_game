@@ -70,6 +70,43 @@ func _log_grids() -> void:
 			if a > 0: nz += 1
 			sum_a += a
 			i += 4
+		# World centroid and extent of the smoke (alpha byte is sqrt-encoded: density ~ a^2) against the camera.
+		var nx := int(g["nx"]); var ny := int(g["ny"])
+		var cell := float(g["cell_m"])
+		var org: Vector3 = g["origin"]
+		var xa: Vector3 = g["x_axis"]; var ya: Vector3 = g["y_axis"]
+		var wsum := 0.0
+		var cen := Vector3.ZERO
+		var bmin := Vector3(1e9, 1e9, 1e9); var bmax := Vector3(-1e9, -1e9, -1e9)
+		for vi in range(b.size() / 4):
+			var av := int(b[vi * 4 + 3])
+			if av == 0:
+				continue
+			var ix := vi % nx; var iy := (vi / nx) % ny; var iz := vi / (nx * ny)
+			var wp := org + xa * ((ix + 0.5) * cell) + ya * ((iy + 0.5) * cell) + Vector3.UP * ((iz + 0.5) * cell)
+			var dd := float(av) * float(av)
+			wsum += dd
+			cen += wp * dd
+			bmin = bmin.min(wp); bmax = bmax.max(wp)
+		if wsum > 0.0:
+			cen /= wsum
+		var cam := get_viewport().get_camera_3d()
+		if cam:
+			var fwd := -cam.global_transform.basis.z
+			var inv_x := xa; var inv_y := ya
+			var od := 0.0
+			var hits := 0
+			for si in range(100):
+				var q := cam.global_position + fwd * (0.1 * si) - org
+				var gxv := q.dot(inv_x) / cell; var gyv := q.dot(inv_y) / cell; var gzv := q.y / cell
+				var ixv := int(floor(gxv)); var iyv := int(floor(gyv)); var izv := int(floor(gzv))
+				if ixv < 0 or iyv < 0 or izv < 0 or ixv >= nx or iyv >= ny or izv >= int(g["nz"]):
+					continue
+				hits += 1
+				var avv := float(b[((izv * ny + iyv) * nx + ixv) * 4 + 3]) / 255.0
+				od += avv * avv * 0.3 * 0.1
+			print("RG_SMOKE CENTRAL_RAY samples_in_box=%d density_integral=%.4f (x sigma 2.5 = optical depth)" % [hits, od])
+		print("RG_SMOKE WHERE centroid=%s min=%s max=%s cam=%s" % [str(cen), str(bmin), str(bmax), str(cam.global_position if cam else Vector3.ZERO)])
 		print("RG_SMOKE GRID %d empty=%s dims=%dx%dx%d cell=%.2f origin=%s a_max=%d nz=%d mean=%.1f" % [
 			gi, str(g.get("empty", true)), int(g["nx"]), int(g["ny"]), int(g["nz"]), float(g["cell_m"]),
 			str(g["origin"]), max_a, nz, float(sum_a) / maxf(float(b.size() / 4), 1.0)])
@@ -83,18 +120,29 @@ func _controls(extra: Dictionary) -> void:
 	c.merge(extra, true)
 	main.scripted_controls = c
 
+func _rear_power_kw(sim: Node) -> float:
+	var ws: Array = sim.get_telemetry(main.VEHICLE_NAME).get("wheels", [])
+	if ws.size() < 4:
+		return 0.0
+	return 0.5 * (float(ws[2].get("slip_power_w", 0.0)) + float(ws[3].get("slip_power_w", 0.0))) * 0.001
+
 func _report(tag: String) -> void:
 	var sim: Node = main.get_simulation()
 	var cost: Dictionary = sim.get_tyre_smoke_cost()
 	var tel: Dictionary = sim.get_telemetry(main.VEHICLE_NAME)
 	var p := PackedStringArray()
+	var temps := PackedStringArray()
 	for w in tel.get("wheels", []):
 		p.append("P=%.0fkW" % (float(w.get("slip_power_w", 0.0)) * 0.001))
+		temps.append("%s valid=%s surf=%.0fC zones=%.0f/%.0f/%.0f bulk=%.0fC" % [str(w.get("name", "?")), str(w.has("surface_c")),
+			float(w.get("surface_c", -1.0)), float(w.get("surface_inner_c", -1.0)), float(w.get("surface_middle_c", -1.0)),
+			float(w.get("surface_outer_c", -1.0)), float(w.get("bulk_c", -1.0))])
 	var up: Dictionary = main._tyre_smoke.upload_stats()
 	print("RG_SMOKE %s speed=%.1f alive=%d emitted=%d sim=%.2fms splat=%.2fms sdf=%.2fms upload=%.2f/%.2fms wheels[%s]" % [
 		tag, float(tel.get("gps_mps", 0.0)), int(cost.get("alive", 0)), int(cost.get("emitted", 0)),
 		float(cost.get("sim_ms", 0.0)), float(cost.get("splat_ms", 0.0)), float(cost.get("sdf_ms", 0.0)),
 		float(up.get("avg_ms", 0.0)), float(up.get("max_ms", 0.0)), ", ".join(p)])
+	print("RG_SMOKE TEMPS %s wear_on=%s [%s]" % [tag, str(tel.get("wheels", [{}])[0].has("wear_multiplier")), " | ".join(temps)])
 
 func _scene(name: String, controls: Dictionary, shoot_at: float, cam: String, seconds: float = -1.0) -> void:
 	var sim: Node = main.get_simulation()
@@ -136,17 +184,18 @@ func _rolling_burnout(name: String, cam: String) -> void:
 		await _wait_sim(sim, 0.5)
 		t += 0.5
 		_report("%s burn t=%.1f" % [name, t])
-		if not shot_done and t >= 1.5:
+		# the shot waits for a built-up cloud (a burnout's wheelspin only lasts a second or two)
+		if not shot_done and t >= 1.5 and (int(sim.get_tyre_smoke_cost().get("alive", 0)) >= 150 or t >= 2.5):
 			await _shot_pair(name)
 			shot_done = true
 
-func _drift(name: String) -> void:
+func _drift(name: String, cam: String = "chase") -> void:
 	var sim: Node = main.get_simulation()
-	main._drive_view = "chase"
+	main._drive_view = cam
 	_controls({"throttle": 1.0})
 	await _wait_sim(sim, 4.0)
 	_report("%s entry" % name)
-	_controls({"throttle": 1.0, "steer": 0.7, "handbrake": 0.5})
+	_controls({"throttle": 1.0, "steer": 0.9, "handbrake": 0.8})
 	await _wait_sim(sim, 1.0)
 	_controls({"throttle": 1.0, "steer": 0.65})
 	var t := 0.0
@@ -155,7 +204,8 @@ func _drift(name: String) -> void:
 		await _wait_sim(sim, 0.5)
 		t += 0.5
 		_report("%s slide t=%.1f" % [name, t])
-		if not shot_done and t >= 1.5:
+		# shoot while the rear tyres really slide (the break-away moment differs from run to run)
+		if not shot_done and t >= 1.5 and (_rear_power_kw(sim) >= 150.0 or t >= 3.5):
 			await _shot_pair(name)
 			shot_done = true
 
@@ -242,6 +292,12 @@ func _run() -> void:
 	if _want("drift_chase"):
 		await _reset_car(sim)
 		await _drift("drift_chase")
+	if _want("burnout_orbit"):
+		await _reset_car(sim)
+		await _rolling_burnout("burnout_orbit", "orbit")
+	if _want("drift_orbit"):
+		await _reset_car(sim)
+		await _drift("drift_orbit", "orbit")
 	if _want("lockup_chase"):
 		await _reset_car(sim)
 		_controls({"throttle": 1.0})

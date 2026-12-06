@@ -84,6 +84,8 @@ struct TyreSmokeConfig {
     // ---- light (the renderer's smoke shader) and particle motion details
     double sigma_per_m = 0;                               // extinction per metre at density 1: light penetration exp(-sigma d)
     double g_forward = 0;                                 // Henyey-Greenstein asymmetry of the scattering
+    double light_ambient_min = 0;                         // floor of the ambient light on the smoke (daylight smoke reads near white)
+    double light_sun_iso = 0;                             // share of the sun light scattered isotropically (the rest follows the phase function)
     double light_gain = 0;                                // strength of the scattered light
     double soft_m = 0;                                    // fade distance near geometry behind a puff
     double exit_spread_deg = 0;                           // cone of the exit velocity
@@ -121,6 +123,7 @@ struct TyreSmokeConfig {
     double grid_cells_z = 0;
     double grid_cell_min_m = 0;
     double grid_cell_max_m = 0;
+    double grid_cell_cap_m = 0;
     double grid_lod_distance_m = 0;
     double grid_max_grids = 0;
     double grid_sigma_fraction = 0;

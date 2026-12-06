@@ -16,6 +16,9 @@
 //  - smoke_collision.cpp/smoke_runtime: BuildingsStaticSource::region_empty always true            -> "a puff does not pass through a building" failed
 //  - smoke_runtime.h: SmokeGridBuffer::read() returned write() (same slot)                        -> "a frame read is always complete" failed
 //  - smoke_grid.cpp: focus filter ignored and the z span centred again                            -> "a long trail keeps the fixed box on the near smoke" failed
+// S2c additions:
+//  - smoke_grid.cpp: cell cap line disabled                                                      -> "the cell growth is capped..." failed
+//  - smoke_grid.cpp: smoke_grid_encode_density linear (d / full x 255)                           -> "the cell growth is capped..." failed (thin byte 3 < 20)
 // S2b additions (recorded in HANDOFF_S2B.md):
 //  - smoke_grid.cpp: cell growth line disabled (cell stays at the distance LOD)                   -> "the box grows until the focused plume fits" failed
 //  - smoke_grid.cpp: smoke_grid_edge_fade returns 1.0                                             -> "the density bytes fade to zero at every box face" failed
@@ -352,14 +355,35 @@ TEST_CASE("smoke grid: a long trail keeps the fixed box on the near smoke and ab
 TEST_CASE("smoke grid: the box grows until the focused plume fits", "[tyre_smoke][smoke_grid]") {
     const auto cfg = shipped();
     rg::SmokeSim sim(cfg, 1024);
-    // A 20 m focused trail at camera distance 0 (distance cell 0.2 m): 64 x 0.2 = 12.8 m would clip it.
-    for (int i = 0; i <= 80; ++i) sim.spawn(puff_at({-0.25 * i, 0.0, 0.5}, {0, 0, 0}, 1.0, 3));
+    // A 14 m focused trail at camera distance 0 (distance cell 0.2 m): 64 x 0.2 = 12.8 m would clip it.
+    for (int i = 0; i <= 56; ++i) sim.spawn(puff_at({-0.25 * i, 0.0, 0.5}, {0, 0, 0}, 1.0, 3));
     rg::SmokeGrid grid(static_cast<int>(cfg.grid_cells_x), static_cast<int>(cfg.grid_cells_y), static_cast<int>(cfg.grid_cells_z));
-    REQUIRE(grid.build(sim, cfg, 3, 0.0, 0.0, {}, {-10.0, 0.0, 0.5}, 12.0));
+    REQUIRE(grid.build(sim, cfg, 3, 0.0, 0.0, {}, {-7.0, 0.0, 0.5}, 12.0));
     const auto& tf = grid.transform();
-    CHECK(tf.nx * tf.cell_m >= 20.0);           // the cells grew to cover the plume (no hard box face)
+    CHECK(tf.nx * tf.cell_m >= 14.0);           // the cells grew to cover the plume (no hard box face)
     CHECK(tf.cell_m > cfg.grid_cell_min_m);      // and not by adding cells
     CHECK(grid.stats().clipped_mass < 1e-4);    // the focused puffs are all inside
+}
+
+TEST_CASE("smoke grid: the cell growth is capped and the alpha byte is sqrt encoded", "[tyre_smoke][smoke_grid]") {
+    const auto cfg = shipped();
+    REQUIRE(cfg.grid_cell_cap_m > 0.0);
+    rg::SmokeSim sim(cfg, 1024);
+    for (int i = 0; i <= 120; ++i) sim.spawn(puff_at({-0.25 * i, 0.0, 0.5}, {0, 0, 0}, 1.0, 3)); // a 30 m plume
+    rg::SmokeGrid grid(static_cast<int>(cfg.grid_cells_x), static_cast<int>(cfg.grid_cells_y), static_cast<int>(cfg.grid_cells_z));
+    REQUIRE(grid.build(sim, cfg, 3, 0.0, 0.0, {}, {-15.0, 0.0, 0.5}, 20.0));
+    CHECK(grid.transform().cell_m <= cfg.grid_cell_cap_m + 1e-12); // capped, the far part is clipped
+    CHECK(grid.stats().clipped_mass > 0.0);
+    // Encoding: a thin smoke (1 % of full) must not round to a near-zero byte; decode inverts it.
+    const double full = cfg.grid_density_full;
+    CHECK(rg::smoke_grid_encode_density(0.0, full) == 0);
+    CHECK(rg::smoke_grid_encode_density(full, full) == 255);
+    CHECK(rg::smoke_grid_encode_density(10.0 * full, full) == 255);
+    CHECK(rg::smoke_grid_encode_density(0.01 * full, full) >= 20); // linear would be 3
+    for (const double f : {0.001, 0.01, 0.1, 0.5, 1.0}) {
+        const auto b = rg::smoke_grid_encode_density(f * full, full);
+        CHECK(rg::smoke_grid_decode_density(b, full) == Catch::Approx(f * full).epsilon(0.06).margin(0.0005 * full));
+    }
 }
 
 TEST_CASE("smoke grid: the density bytes fade to zero at every box face", "[tyre_smoke][smoke_grid]") {
