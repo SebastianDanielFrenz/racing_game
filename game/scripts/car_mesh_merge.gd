@@ -22,6 +22,9 @@ const KEEP_SUBTREES := ["CockpitControls", "LiveInstruments"]
 const SMALL_PART_M := 0.15
 const PARTS_RIG := "res://../data/models/cockpit_parts/cockpit_parts.rig.json"
 
+# Materials a script drives per surface (rear_mirror.gd puts the live mirror texture on this one): never merged.
+const KEEP_MATERIALS := ["rear_mirror_glass"]
+
 static func _json(path: String) -> Dictionary:
 	if path == "" or not FileAccess.file_exists(path):
 		return {}
@@ -211,7 +214,7 @@ static func merge(root: Node3D, rig_path: String, cockpit_path: String = "", all
 			var mat := mi.get_active_material(s)
 			var std := mat as BaseMaterial3D
 			if std == null or mesh.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES \
-					or lamp_materials.has(std.resource_name) or std.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+					or lamp_materials.has(std.resource_name) or KEEP_MATERIALS.has(std.resource_name) or std.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 				report["kept_surfaces"] += 1
 				continue
 			var source := mesh.surface_get_material(s)
