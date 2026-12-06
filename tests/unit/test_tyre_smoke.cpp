@@ -313,6 +313,22 @@ TEST_CASE("tyre smoke: the cabin box follows the body and the per-model entry", 
     CHECK(t.half[0] == Catch::Approx(0.18).epsilon(1e-9));
     CHECK_FALSE(t.contains(ahead));
     CHECK(rg::tyre_smoke_cabin(cfg, "tiny").x_from == 0.4);
+    // The cabin is the passenger compartment, not the body: smoke over the bonnet, the engine cover or beside the glass
+    // stays (a body-sized box cut a straight-edged hole into the smoke around the car).
+    const double bonnet[3] = {0.0, 0.9, 1.6};
+    const double engine_cover[3] = {0.0, 0.9, -1.5};
+    CHECK_FALSE(b.contains(bonnet));
+    CHECK_FALSE(b.contains(engine_cover));
+    // car_hyper: body bounds from its rig (model axes x across, y up, z forward); the driver eye (rig -0.28, 0.33, 0.93) is inside.
+    const double hlo[3] = {-1.07, 0.0, -2.362};
+    const double hhi[3] = {1.07, 1.155, 2.34};
+    const rg::TyreSmokeBox h = rg::cabin_volume(hlo, hhi, rg::tyre_smoke_cabin(cfg, "car_hyper"));
+    const double eye[3] = {0.33, 0.93, -0.28};
+    const double hyper_bonnet[3] = {0.0, 0.9, 1.3};
+    const double hyper_engine[3] = {0.0, 0.9, -1.4};
+    CHECK(h.contains(eye));
+    CHECK_FALSE(h.contains(hyper_bonnet));
+    CHECK_FALSE(h.contains(hyper_engine));
 }
 
 TEST_CASE("tyre smoke: the loader refuses bad files", "[tyre_smoke]") {
@@ -345,7 +361,7 @@ TEST_CASE("tyre smoke: the loader refuses bad files", "[tyre_smoke]") {
     CHECK_FALSE(rg::parse_tyre_smoke_config(replace("\"attack_s\": \"[AS] smoke needs", "\"attack_s\": \"smoke needs"), &err));
     CHECK(err.find("[C]/[D]/[AS]") != std::string::npos);
     // bad cabin
-    CHECK_FALSE(rg::parse_tyre_smoke_config(replace("\"y_from\": 0.22", "\"y_from\": 1.5"), &err));
+    CHECK_FALSE(rg::parse_tyre_smoke_config(replace("\"y_from\": 0.25", "\"y_from\": 1.5"), &err));
     // bad surface factor
     CHECK_FALSE(rg::parse_tyre_smoke_config(replace("\"asphalt\": 1.0", "\"asphalt\": 2.0"), &err));
     // wrong format
