@@ -34,6 +34,8 @@ var _dims := Vector3i(1, 1, 1)
 var _prewarm_left := 0
 var _time_s := 0.0
 var upload_total_us := 0
+var upload_max_frame := 0
+var upload_max_used := 0
 var upload_max_us := 0
 var upload_frames := 0
 
@@ -322,10 +324,13 @@ func _process(delta: float) -> void:
 		_prewarm_left -= 1
 	var dt_us := Time.get_ticks_usec() - t0
 	upload_total_us += dt_us
+	if dt_us > upload_max_us:
+		upload_max_frame = upload_frames
+		upload_max_used = used
 	upload_max_us = maxi(upload_max_us, dt_us)
 	upload_frames += 1
 	FrameProbe.add("tyre_smoke", dt_us)
 
 # Render-thread cost of the upload path (the only smoke work left on the render thread).
 func upload_stats() -> Dictionary:
-	return {"avg_ms": float(upload_total_us) / 1000.0 / maxf(float(upload_frames), 1.0), "max_ms": float(upload_max_us) / 1000.0, "frames": upload_frames}
+	return {"avg_ms": float(upload_total_us) / 1000.0 / maxf(float(upload_frames), 1.0), "max_ms": float(upload_max_us) / 1000.0, "frames": upload_frames, "max_frame": upload_max_frame, "max_used": upload_max_used}

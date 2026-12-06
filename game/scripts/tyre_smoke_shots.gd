@@ -12,6 +12,52 @@ var out_dir: String = ""
 var only: PackedStringArray = []
 var day_only := false
 
+var _cam: Camera3D
+var _cam_mode := ""     # "" = the game's camera, "side" (8 m to the side, 1.5 m up, at the rear wheels), "trail" (10 m behind, 6 m outside, 2.5 m up)
+var _prev_fwd := Vector3(0, 0, -1)
+var _turn_sign := 1.0
+
+func _vehicle() -> Node3D:
+	return main.get_body_visuals().get_vehicle_visual()
+
+func _process(_delta: float) -> void:
+	if _cam_mode == "":
+		return
+	var v := _vehicle()
+	if v == null:
+		return
+	var fwd: Vector3 = v.global_transform.basis.x
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var turn := _prev_fwd.cross(fwd).y # > 0: turning left (counter-clockwise seen from above)
+	if absf(turn) > 1e-4:
+		_turn_sign = signf(turn)
+	_prev_fwd = fwd
+	var right := fwd.cross(Vector3.UP)
+	var pos := v.global_position
+	var eye: Vector3
+	var at: Vector3
+	if _cam_mode == "side":
+		eye = pos + right * 8.0 + Vector3.UP * 1.5
+		at = pos - fwd * 1.3 + Vector3.UP * 0.3
+	else:
+		var outside := right * _turn_sign # left turn -> the outside is on the right
+		eye = pos - fwd * 10.0 + outside * 6.0 + Vector3.UP * 2.5
+		at = pos + Vector3.UP * 0.5
+	if _cam == null:
+		_cam = Camera3D.new()
+		_cam.fov = 60.0
+		add_child(_cam)
+	_cam.global_position = eye
+	_cam.look_at(at, Vector3.UP)
+	_cam.current = true
+
+func _cam_off() -> void:
+	_cam_mode = ""
+	var c: Camera3D = main._director.active_camera()
+	if c != null:
+		c.make_current()
+
 func _ready() -> void:
 	_run.call_deferred()
 
@@ -106,6 +152,14 @@ func _log_grids() -> void:
 				var avv := float(b[((izv * ny + iyv) * nx + ixv) * 4 + 3]) / 255.0
 				od += avv * avv * 0.3 * 0.1
 			print("RG_SMOKE CENTRAL_RAY samples_in_box=%d density_integral=%.4f (x sigma 2.5 = optical depth)" % [hits, od])
+		var dsum := 0.0; var dmax := 0.0; var dthin := 0
+		for vi2 in range(b.size() / 4):
+			var a2 := float(b[vi2 * 4 + 3]) / 255.0
+			if a2 > 0.0:
+				var d2 := a2 * a2 * 0.3
+				dsum += d2; dmax = maxf(dmax, d2)
+				if d2 > 0.02: dthin += 1
+		print("RG_SMOKE DENSITY nz_mean=%.4f max=%.3f voxels_over_0.02=%d (full=0.3; optical depth per m = sigma x density)" % [dsum / maxf(float(nz), 1.0), dmax, dthin])
 		print("RG_SMOKE WHERE centroid=%s min=%s max=%s cam=%s" % [str(cen), str(bmin), str(bmax), str(cam.global_position if cam else Vector3.ZERO)])
 		print("RG_SMOKE GRID %d empty=%s dims=%dx%dx%d cell=%.2f origin=%s a_max=%d nz=%d mean=%.1f" % [
 			gi, str(g.get("empty", true)), int(g["nx"]), int(g["ny"]), int(g["nz"]), float(g["cell_m"]),
@@ -116,7 +170,7 @@ func _want(name: String) -> bool:
 
 func _controls(extra: Dictionary) -> void:
 	var c := {"throttle": 0.0, "steer": 0.0, "brake": 0.0, "handbrake": 0.0, "clutch": 0.0, "ignition": 1.0,
-		"assist.auto_shift": 1.0, "assist.traction_control": 0.0, "assist.abs": 0.0, "assist.launch_control": 0.0}
+		"assist.auto_shift": 1.0, "assist.auto_clutch": 1.0, "gear_request": -100.0, "assist.traction_control": 0.0, "assist.abs": 0.0, "assist.launch_control": 0.0}
 	c.merge(extra, true)
 	main.scripted_controls = c
 
@@ -142,6 +196,7 @@ func _report(tag: String) -> void:
 		tag, float(tel.get("gps_mps", 0.0)), int(cost.get("alive", 0)), int(cost.get("emitted", 0)),
 		float(cost.get("sim_ms", 0.0)), float(cost.get("splat_ms", 0.0)), float(cost.get("sdf_ms", 0.0)),
 		float(up.get("avg_ms", 0.0)), float(up.get("max_ms", 0.0)), ", ".join(p)])
+	print("RG_SMOKE UPLOAD_MAX frame=%d of %d used=%d" % [int(up.get("max_frame", 0)), int(up.get("frames", 0)), int(up.get("max_used", 0))])
 	print("RG_SMOKE TEMPS %s wear_on=%s [%s]" % [tag, str(tel.get("wheels", [{}])[0].has("wear_multiplier")), " | ".join(temps)])
 
 func _scene(name: String, controls: Dictionary, shoot_at: float, cam: String, seconds: float = -1.0) -> void:
@@ -189,25 +244,59 @@ func _rolling_burnout(name: String, cam: String) -> void:
 			await _shot_pair(name)
 			shot_done = true
 
-func _drift(name: String, cam: String = "chase") -> void:
+# Standing burnout: throttle in 1st, the brake modulated by a PI on the body speed so the car stays nearly still while the
+# (front-biased) brakes hold it and the rear wheels spin. The cloud then stays around the car.
+func _standing_burnout(name: String, cam: String) -> void:
 	var sim: Node = main.get_simulation()
-	main._drive_view = cam
-	_controls({"throttle": 1.0})
-	await _wait_sim(sim, 4.0)
-	_report("%s entry" % name)
-	_controls({"throttle": 1.0, "steer": 0.9, "handbrake": 0.8})
-	await _wait_sim(sim, 1.0)
-	_controls({"throttle": 1.0, "steer": 0.65})
+	main._drive_view = "chase"
+	if cam == "side":
+		_cam_mode = "side"
+	# Manual clutch (the auto clutch opens under the brake): rev in 1st with the clutch pressed and the service brake on,
+	# then drop the clutch. The brake holds the car on the front tyres; the engine overpowers the smaller rear brakes.
+	var base := {"brake": 1.0, "gear_request": 1.0, "assist.auto_shift": 0.0, "assist.auto_clutch": 0.0}
+	var c := base.duplicate()
+	c.merge({"throttle": 0.7, "clutch": 1.0}, true)
+	_controls(c)
+	await _wait_sim(sim, 1.5)
+	c = base.duplicate()
+	c.merge({"throttle": 1.0, "clutch": 0.0}, true)
+	_controls(c)
 	var t := 0.0
 	var shot_done := false
-	while t < 3.5:
+	while t < 6.0:
 		await _wait_sim(sim, 0.5)
 		t += 0.5
-		_report("%s slide t=%.1f" % [name, t])
-		# shoot while the rear tyres really slide (the break-away moment differs from run to run)
-		if not shot_done and t >= 1.5 and (_rear_power_kw(sim) >= 150.0 or t >= 3.5):
+		_report("%s hold t=%.1f v=%.1f" % [name, t, float(sim.get_body_speed_mps("chassis"))])
+		if not shot_done and t >= 3.0:
 			await _shot_pair(name)
 			shot_done = true
+	_cam_off()
+
+func _drift(name: String, cam: String = "chase") -> void:
+	var sim: Node = main.get_simulation()
+	main._drive_view = "chase"
+	if cam == "trail":
+		_cam_mode = "trail"
+	# 60-90 km/h entry (16-25 m/s), then handbrake + steer breaks the rear away; throttle holds the slide.
+	_controls({"throttle": 1.0})
+	var guard := 0.0
+	while float(sim.get_body_speed_mps("chassis")) < 20.0 and guard < 12.0:
+		await _wait_sim(sim, 0.1)
+		guard += 0.1
+	_report("%s entry v=%.1f" % [name, float(sim.get_body_speed_mps("chassis"))])
+	_controls({"throttle": 1.0, "steer": 0.9, "handbrake": 1.0})
+	await _wait_sim(sim, 1.0)
+	_controls({"throttle": 1.0, "steer": 0.5})
+	var t := 0.0
+	var shot_done := false
+	while t < 5.0:
+		await _wait_sim(sim, 0.5)
+		t += 0.5
+		_report("%s slide t=%.1f v=%.1f" % [name, t, float(sim.get_body_speed_mps("chassis"))])
+		if not shot_done and t >= 1.5 and ((_rear_power_kw(sim) >= 120.0 and int(sim.get_tyre_smoke_cost().get("alive", 0)) >= 150) or t >= 4.5):
+			await _shot_pair(name)
+			shot_done = true
+	_cam_off()
 
 func _building(name: String) -> void:
 	var sim: Node = main.get_simulation()
@@ -292,12 +381,15 @@ func _run() -> void:
 	if _want("drift_chase"):
 		await _reset_car(sim)
 		await _drift("drift_chase")
-	if _want("burnout_orbit"):
+	if _want("standing_chase"):
 		await _reset_car(sim)
-		await _rolling_burnout("burnout_orbit", "orbit")
-	if _want("drift_orbit"):
+		await _standing_burnout("standing_chase", "chase")
+	if _want("standing_side"):
 		await _reset_car(sim)
-		await _drift("drift_orbit", "orbit")
+		await _standing_burnout("standing_side", "side")
+	if _want("drift_trail"):
+		await _reset_car(sim)
+		await _drift("drift_trail", "trail")
 	if _want("lockup_chase"):
 		await _reset_car(sim)
 		_controls({"throttle": 1.0})
