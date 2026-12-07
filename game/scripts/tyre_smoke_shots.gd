@@ -16,11 +16,86 @@ var _cam: Camera3D
 var _cam_mode := ""     # "" = the game's camera, "side" (8 m to the side, 1.5 m up, at the rear wheels), "trail" (10 m behind, 6 m outside, 2.5 m up)
 var _prev_fwd := Vector3(0, 0, -1)
 var _turn_sign := 1.0
+var _fixed_set := false
+var _fixed_eye := Vector3.ZERO
+var _fixed_at := Vector3.ZERO
 
 func _vehicle() -> Node3D:
 	return main.get_body_visuals().get_vehicle_visual()
 
+# --- S2e limit measurement: per case the peak slip power / slip fraction / zone temperature of any wheel and the peak smoke
+# target under the OLD thresholds (the S2d file) and the candidate ones (the shipped file), same law as core tyre_smoke_target.
+var _lim_label := ""
+var _lim: Dictionary = {}
+const NEWC := {"slip_power_start_w": 16000.0, "slip_power_full_w": 52000.0, "slip_fraction_start": 0.3, "slip_fraction_full": 0.6, "tread_start_c": 190.0, "tread_full_c": 290.0, "flash_c_per_kw": 2.0}
+const OLD := {"slip_power_start_w": 12000.0, "slip_power_full_w": 40000.0, "slip_fraction_start": 0.2, "slip_fraction_full": 0.4, "tread_start_c": 150.0, "tread_full_c": 250.0}
+
+func _ramp(x: float, a: float, b: float) -> float:
+	return clampf((x - a) / (b - a), 0.0, 1.0)
+
+func _target(c: Dictionary, p_w: float, frac: float, zones: Array) -> float:
+	var slide := _ramp(frac, float(c["slip_fraction_start"]), float(c["slip_fraction_full"]))
+	var sliding := _ramp(p_w, float(c["slip_power_start_w"]), float(c["slip_power_full_w"])) * slide
+	var flash := float(c.get("flash_c_per_kw", 2.0)) * 0.001 * p_w * slide
+	var hot := 0.0
+	for t in zones:
+		hot += _ramp(float(t) + flash, float(c["tread_start_c"]), float(c["tread_full_c"]))
+	return sliding * hot / 3.0
+
+func _sample_limits() -> void:
+	var sim: Node = main.get_simulation()
+	var tel: Dictionary = sim.get_telemetry(main.VEHICLE_NAME)
+	var ws: Array = tel.get("wheels", [])
+	var cur: Dictionary = sim.get_tyre_smoke_config()
+	var d: Dictionary = _lim.get(_lim_label, {"p": 0.0, "f": 0.0, "t": 0.0, "old": 0.0, "new": 0.0, "n": 0})
+	if float(sim.get_body_speed_mps("chassis")) < 4.0 and not _lim_label.begins_with("standing") and _lim_label != "launch_tc_off" and _lim_label != "launch_tc_on":
+		return # slip ratio is meaningless while the car comes to a stop
+	for i in range(ws.size()):
+		var w: Dictionary = ws[i]
+		var p_w := float(w.get("slip_power_w", 0.0))
+		var k := float(sim.get_wheel_slip_ratio(main.VEHICLE_NAME, i))
+		var a := clampf(float(sim.get_wheel_slip_angle(main.VEHICLE_NAME, i)), -1.4, 1.4)
+		var frac := sqrt(k * k + tan(a) * tan(a))
+		var zs := [float(w.get("surface_inner_c", 0.0)), float(w.get("surface_middle_c", 0.0)), float(w.get("surface_outer_c", 0.0))]
+		var co := OLD.duplicate()
+		co["flash_c_per_kw"] = float(cur.get("flash_c_per_kw", 2.0))
+		d["p"] = maxf(d["p"], p_w * 0.001)
+		d["f"] = maxf(d["f"], frac)
+		d["t"] = maxf(d["t"], maxf(zs[0], maxf(zs[1], zs[2])))
+		var to := _target(co, p_w, frac, zs)
+		if to > d.get("best_old", -1.0):
+			d["best_old"] = to
+			d["detail"] = "t=%.1f v=%.1f wheel=%d P=%.0fkW k=%.2f a=%.1fdeg frac=%.2f zones=%.0f/%.0f/%.0f new=%.2f" % [float(sim.get_sim_time()), float(sim.get_body_speed_mps("chassis")), i, p_w * 0.001, k, rad_to_deg(a), frac, zs[0], zs[1], zs[2], _target(NEWC, p_w, frac, zs)]
+		d["old"] = maxf(d["old"], to)
+		d["new"] = maxf(d["new"], _target(NEWC, p_w, frac, zs))
+	d["n"] += 1
+	_lim[_lim_label] = d
+
+func _limits_case(label: String, controls: Dictionary, seconds: float, prep: Dictionary = {}, prep_s: float = 0.0) -> void:
+	var sim: Node = main.get_simulation()
+	await _reset_car(sim)
+	if prep_s > 0.0:
+		_controls(prep)
+		await _wait_sim(sim, prep_s)
+	_controls(controls)
+	_lim_label = label
+	await _wait_sim(sim, seconds)
+	_lim_label = ""
+	var d: Dictionary = _lim.get(label, {})
+	print("RG_SMOKE LIMITS %s peakP=%.0fkW peakFrac=%.3f peakZoneC=%.0f targetOld=%.3f targetNew=%.3f v=%.1f | %s" % [label, d.get("p", 0.0), d.get("f", 0.0), d.get("t", 0.0), d.get("old", 0.0), d.get("new", 0.0), float(sim.get_body_speed_mps("chassis")), d.get("detail", "")])
+
+func _limits() -> void:
+	var sim: Node = main.get_simulation()
+	main._drive_view = "chase"
+	var tc := {"throttle": 1.0, "assist.traction_control": 1.0}
+	for st in [0.05, 0.12, 0.25, 0.5]:
+		await _limits_case("corner_tc_steer%.2f" % st, {"throttle": 0.4, "steer": st, "assist.traction_control": 1.0}, 4.0, tc, 6.0)
+	await _limits_case("abs_stop_tc", {"brake": 1.0, "assist.abs": 1.0, "assist.traction_control": 1.0}, 4.0, tc, 7.0)
+	await _limits_case("brake_corner_tc", {"brake": 0.6, "steer": 0.12, "assist.abs": 1.0, "assist.traction_control": 1.0}, 3.0, tc, 6.0)
+
 func _process(_delta: float) -> void:
+	if _lim_label != "":
+		_sample_limits()
 	if _cam_mode == "":
 		return
 	var v := _vehicle()
@@ -40,6 +115,19 @@ func _process(_delta: float) -> void:
 	if _cam_mode == "side":
 		eye = pos + right * 8.0 + Vector3.UP * 1.5
 		at = pos - fwd * 1.3 + Vector3.UP * 0.3
+	elif _cam_mode == "fixed":
+		# S2e: a world-fixed camera 2.5 m beside the start point, 1 m up, looking back along the track: the plume of a
+		# standing burnout drifts over and around it, so the camera sits inside the cloud.
+		if not _fixed_set:
+			_fixed_eye = pos + right * 1.8 + fwd * 2.0 + Vector3.UP * 1.0
+			_fixed_at = pos + fwd * 7.0 + Vector3.UP * 0.3
+			_fixed_set = true
+		eye = _fixed_eye
+		at = _fixed_at
+	elif _cam_mode == "inside":
+		# S2e: a camera standing in the plume behind the car, looking down at the road and the car.
+		eye = pos - fwd * 3.2 + Vector3.UP * 1.1
+		at = pos - fwd * 0.5 + Vector3.UP * 0.2
 	else:
 		var outside := right * _turn_sign # left turn -> the outside is on the right
 		eye = pos - fwd * 10.0 + outside * 6.0 + Vector3.UP * 2.5
@@ -54,6 +142,7 @@ func _process(_delta: float) -> void:
 
 func _cam_off() -> void:
 	_cam_mode = ""
+	_fixed_set = false
 	var c: Camera3D = main._director.active_camera()
 	if c != null:
 		c.make_current()
@@ -97,6 +186,8 @@ func _shot_pair(name: String) -> void:
 	await RenderingServer.frame_post_draw
 	var path := out_dir.path_join("%s_%dx%d.png" % [name, int(size.x), int(size.y)])
 	print("RG_SMOKE SHOT %s err=%d" % [path, get_viewport().get_texture().get_image().save_png(path)])
+	var cc := get_viewport().get_camera_3d()
+	print("RG_SMOKE CAM pos=%s fwd=%s car=%s" % [str(cc.global_position), str(-cc.global_transform.basis.z), str(_vehicle().global_position)])
 	_log_grids()
 	sim.set_paused(false)
 
@@ -249,8 +340,8 @@ func _rolling_burnout(name: String, cam: String) -> void:
 func _standing_burnout(name: String, cam: String) -> void:
 	var sim: Node = main.get_simulation()
 	main._drive_view = "chase"
-	if cam == "side":
-		_cam_mode = "side"
+	if cam == "side" or cam == "inside" or cam == "fixed":
+		_cam_mode = cam
 	# Manual clutch (the auto clutch opens under the brake): rev in 1st with the clutch pressed and the service brake on,
 	# then drop the clutch. The brake holds the car on the front tyres; the engine overpowers the smaller rear brakes.
 	var base := {"brake": 1.0, "gear_request": 1.0, "assist.auto_shift": 0.0, "assist.auto_clutch": 0.0}
@@ -370,6 +461,8 @@ func _run() -> void:
 	print("RG_SMOKE ready=%s pool_total=%d cfg_ok=%s grids=%d" % [str(smoke.is_ready()), smoke.pool_total(), str(smoke._ok), sim.get_tyre_smoke_grids().size()])
 
 	# --- daylight (S2) ---
+	if _want("limits"):
+		await _limits()
 	if _want("burnout_chase"):
 		await _reset_car(sim)
 		await _rolling_burnout("burnout_chase", "chase")
@@ -383,13 +476,27 @@ func _run() -> void:
 		await _drift("drift_chase")
 	if _want("standing_chase"):
 		await _reset_car(sim)
+		_lim_label = "standing_burnout"
 		await _standing_burnout("standing_chase", "chase")
+		_lim_label = ""
+		var dl: Dictionary = _lim.get("standing_burnout", {})
+		print("RG_SMOKE LIMITS standing_burnout peakP=%.0fkW peakFrac=%.3f peakZoneC=%.0f targetOld=%.3f targetNew=%.3f" % [dl.get("p", 0.0), dl.get("f", 0.0), dl.get("t", 0.0), dl.get("old", 0.0), dl.get("new", 0.0)])
 	if _want("standing_side"):
 		await _reset_car(sim)
 		await _standing_burnout("standing_side", "side")
+	if _want("standing_inside"):
+		await _reset_car(sim)
+		await _standing_burnout("standing_inside", "inside")
+	if _want("standing_fixed"):
+		await _reset_car(sim)
+		await _standing_burnout("standing_fixed", "fixed")
 	if _want("drift_trail"):
 		await _reset_car(sim)
+		_lim_label = "drift"
 		await _drift("drift_trail", "trail")
+		_lim_label = ""
+		var dd: Dictionary = _lim.get("drift", {})
+		print("RG_SMOKE LIMITS drift peakP=%.0fkW peakFrac=%.3f peakZoneC=%.0f targetOld=%.3f targetNew=%.3f" % [dd.get("p", 0.0), dd.get("f", 0.0), dd.get("t", 0.0), dd.get("old", 0.0), dd.get("new", 0.0)])
 	if _want("lockup_chase"):
 		await _reset_car(sim)
 		_controls({"throttle": 1.0})

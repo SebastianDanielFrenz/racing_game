@@ -139,7 +139,7 @@ TEST_CASE("tyre smoke: a 200 km/h ABS stop or limit corner does not smoke, a loc
     lock_up.slip_fraction = rg::tyre_smoke_slip_fraction(-1.0, 0.0);
     CHECK(rg::tyre_smoke_target(lock_up, cfg) > 0.3);
     rg::TyreSmokeInput drift = abs_stop;
-    drift.slip_power_w = 30000.0;
+    drift.slip_power_w = 120000.0; // the game rig's slide: 130-170 kW at the rear
     drift.ground_speed_mps = 20.0;
     drift.slip_fraction = rg::tyre_smoke_slip_fraction(0.3, 0.6); // 34 deg, rear wheels spinning
     for (double& t : drift.zone_c) t = 160.0; // a sustained drift heats the rear tread
@@ -153,6 +153,27 @@ TEST_CASE("tyre smoke: a 200 km/h ABS stop or limit corner does not smoke, a loc
     w.slip_ratio.set(-0.3);
     w.slip_angle_deg.set(0.0);
     CHECK(rg::tyre_smoke_input(w, 0.0).slip_fraction == Catch::Approx(0.3));
+}
+
+// S2e (owner 2026-12-08: "smoked sometimes when it felt a bit wrong"): measured on the hypercar in the game, an ABS stop from
+// 40 m/s has a rear tyre at slip 0.39, 97 kW and 127 C zones; the S2d thresholds gave a target of 0.95 there.
+TEST_CASE("tyre smoke: a hypercar ABS stop from 40 m/s stays clear, a lock-up and a burnout do not", "[tyre_smoke]") {
+    const auto cfg = shipped();
+    rg::TyreSmokeInput abs_stop = burnout();
+    abs_stop.slip_power_w = 97000.0;
+    abs_stop.slip_fraction = 0.39;
+    for (double& t : abs_stop.zone_c) t = 127.0;
+    CHECK(rg::tyre_smoke_target(abs_stop, cfg) < 0.05);
+    rg::TyreSmokeInput lock_up = abs_stop;
+    lock_up.slip_fraction = 1.0;
+    lock_up.slip_power_w = 140000.0;
+    for (double& t : lock_up.zone_c) t = 146.0;
+    CHECK(rg::tyre_smoke_target(lock_up, cfg) > 0.8);
+    rg::TyreSmokeInput standing = burnout();
+    standing.slip_power_w = 100000.0;
+    standing.slip_fraction = 1.3;
+    for (double& t : standing.zone_c) t = 71.0;
+    CHECK(rg::tyre_smoke_target(standing, cfg) > 0.6);
 }
 
 TEST_CASE("tyre smoke: needs sliding and needs hot rubber", "[tyre_smoke]") {
@@ -171,7 +192,7 @@ TEST_CASE("tyre smoke: needs sliding and needs hot rubber", "[tyre_smoke]") {
 TEST_CASE("tyre smoke: rate grows with sliding power and with temperature", "[tyre_smoke]") {
     const auto cfg = shipped();
     double last = -1.0;
-    for (const double p : {15000.0, 22000.0, 30000.0, 38000.0}) {
+    for (const double p : {20000.0, 30000.0, 40000.0, 50000.0}) {
         rg::TyreSmokeInput in = burnout();
         in.slip_power_w = p;
         const double r = settle(cfg, in).rate_per_s;
@@ -179,7 +200,7 @@ TEST_CASE("tyre smoke: rate grows with sliding power and with temperature", "[ty
         last = r;
     }
     last = -1.0;
-    for (const double t : {100.0, 130.0, 160.0, 190.0}) {
+    for (const double t : {160.0, 190.0, 220.0, 250.0}) {
         rg::TyreSmokeInput in = burnout();
         in.slip_power_w = 20000.0;
         for (double& z : in.zone_c) z = t;
@@ -259,7 +280,7 @@ TEST_CASE("tyre smoke: a burst gives exactly one puff", "[tyre_smoke]") {
 TEST_CASE("tyre smoke: the zone temperatures place the emission", "[tyre_smoke]") {
     const auto cfg = shipped();
     rg::TyreSmokeInput in = burnout();
-    in.slip_power_w = 14000.0; // flash + 28 C
+    in.slip_power_w = 26000.0; // flash + 52 C
     in.zone_c[0] = 100.0; // inner cold
     in.zone_c[1] = 170.0;
     in.zone_c[2] = 230.0; // outer hottest
@@ -391,7 +412,7 @@ TEST_CASE("tyre smoke: the loader refuses bad files", "[tyre_smoke]") {
     CHECK_FALSE(rg::parse_tyre_smoke_config(replace("\"opacity_max\": 0.6", "\"opacity_max\": 1.6"), &err));
     CHECK(err.find("out of range") != std::string::npos);
     // ramp order
-    CHECK_FALSE(rg::parse_tyre_smoke_config(replace("\"slip_power_full_w\": 40000", "\"slip_power_full_w\": 100"), &err));
+    CHECK_FALSE(rg::parse_tyre_smoke_config(replace("\"slip_power_full_w\": 52000", "\"slip_power_full_w\": 100"), &err));
     // number without a source tag
     CHECK_FALSE(rg::parse_tyre_smoke_config(replace("\"attack_s\": \"[AS] smoke needs", "\"attack_s\": \"smoke needs"), &err));
     CHECK(err.find("[C]/[D]/[AS]") != std::string::npos);
