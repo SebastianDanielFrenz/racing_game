@@ -60,6 +60,10 @@
     "margin_m": 3.0,
     "approach_reach_m": 60.0
   },
+  "view_stream": {
+    "road_threads": 4,
+    "road_threads_source": "[M] GAME-2-6 stream margin 2026-12-07 (S:/claude_code/_scratch/GAME-2-6/margin/report.md): home store, 164 m/s fly, geo2map aa01848: road-ahead p5 1408 -> 1984 m, worst 1152 -> 1408 m; frame avg/p99 and gate episodes unchanged"
+  },
   "road_visuals": {
     "enabled": true,
     "distance_m": 2500.0,
