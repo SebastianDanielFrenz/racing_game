@@ -1,0 +1,15 @@
+{
+  "format": "rg.rear_mirror/1",
+  "enabled": true,
+  "width_px": 512,
+  "update_every_n_frames": 1,
+  "max_eye_distance_m": 1.6,
+  "glass_material": "rear_mirror_glass",
+  "socket": "socket_rear_mirror",
+  "brightness": 1.0,
+  "hide_own_car": true,
+  "auto_aim": true,
+  "aim_pitch_deg": -0.5,
+  "max_aim_deg": 25.0,
+  "source": "[AS] 512 px across the 0.22 m glass is ~2.3 px/mm, finer than the glass shows at cockpit distance (about 0.45 m from the eye: 0.22 m subtends ~28 deg = ~250 px at 1080p); max_eye_distance_m 1.6 = the cockpit mouse limit (car_hyper_common.json mouse.max_eye_distance_m). The view is the real planar mirror: a camera at the eye reflected about the glass plane with an off-axis frustum through the glass rectangle, so the field of view follows the eye position by itself. auto_aim: the modelled glass is untilted, so the reflected line of sight is rotated like a driver adjusting the mirror (aim_pitch_deg [AS] = 0.5 deg below the horizon, at most max_aim_deg [AS] from the modelled normal). hide_own_car: the hypercar has no rear window, so its own meshes sit on visual layer 20 (the mirror camera skips it; the rear wing and engine cover are not seen in the mirror). Env RG_REAR_MIRROR=0 turns it off."
+}

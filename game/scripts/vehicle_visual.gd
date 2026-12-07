@@ -201,6 +201,10 @@ func _load_model() -> void:
 		print("rg_godot vehicle_visual.gd: merged %d static surfaces into %d, kept %d, %d small cockpit parts without shadow, %d shadow surfaces in %d proxies" % [
 			merged["merged_surfaces"], merged["merged_into"], merged["kept_surfaces"], merged["small_parts_shadow_off"],
 			merged["shadow_surfaces_proxied"], merged["shadow_proxies"]])
+	# Live rear-view mirror for a model with a rear_mirror_glass surface and a socket_rear_mirror (rear_mirror.gd).
+	var mirror: Node = preload("res://scripts/rear_mirror.gd").attach_to(_model_root, vehicle_name)
+	if mirror != null:
+		print("rg_godot vehicle_visual.gd: live rear mirror attached")
 	print("rg_godot vehicle_visual.gd: loaded model ", model_absolute_path)
 
 # Paints the model's `paint` and `rim_*` materials with the setup's colours and styles paint,
