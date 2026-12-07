@@ -2,6 +2,7 @@
   "format": "rg.ui_colour_allowlist/1",
   "source": "Scripts that may hold a literal colour: world colours, which are not UI (docs/design_language.md). tests/unit/test_ui_theme.cpp fails on any other colour in a script and on an entry here that no longer matches anything.",
   "files": [
+    { "path": "tyre_smoke.gd", "why": "Smoke noise texture and the sun/ambient light colours fed to the smoke shader: the world." },
     { "path": "npc_traffic.gd", "why": "Traffic car paint and lamps: the world." },
     { "path": "npc_truck.gd", "why": "Truck bodies and lamps: the world." },
     { "path": "body_visuals.gd", "why": "Car body materials: the world." },
