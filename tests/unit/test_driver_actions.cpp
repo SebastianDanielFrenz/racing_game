@@ -514,3 +514,38 @@ TEST_CASE("driver actions: the ABS and ESC keys do nothing on a car without the 
     CHECK(sink.get("assist.abs") == 1);
     CHECK(sink.values.count("assist.esc") == 0);
 }
+
+// Recorded sabotage: dropping `!hold_fired_[i] &&` in DriverActions::advance toggles every frame while held; the 19-frame check fails (an even count would hide it).
+TEST_CASE("driver actions: a hold-to-fire action ignores a tap, fires once per hold and re-arms after release", "[driver_actions][abs][hold]") {
+    rg::DriverSnapshot s;
+    s.fitted_bits = rg::kAssistBitAbs;
+    s.abs_fitted = true;
+    rg::DriverActions actions; Sink sink;
+    sink.values["assist.abs"] = 1;
+    actions.set_hold_requirement("toggle_abs", 0.6);
+    const rg::VehicleContext ctx{s, true};
+    auto frames = [&](double level, int n) {
+        for (int i = 0; i < n; ++i) {
+            actions.submit({"toggle_abs", rg::DriverActionKind::Hold, level});
+            actions.advance(ctx, sink, 0.1);
+            actions.apply(ctx, sink);
+        }
+    };
+    frames(1, 4);  // 0.4 s: a tap
+    frames(0, 1);
+    CHECK(sink.get("assist.abs") == 1);
+    frames(1, 5);  // 0.5 s
+    CHECK(sink.get("assist.abs") == 1);
+    frames(1, 1);  // 0.6 s reached
+    CHECK(sink.get("assist.abs") == 0);
+    frames(1, 19); // holding on does not toggle again
+    CHECK(sink.get("assist.abs") == 0);
+    frames(0, 1);
+    frames(1, 6);  // a second full hold toggles back
+    CHECK(sink.get("assist.abs") == 1);
+    // without the requirement a press fires at once (the other actions are unchanged)
+    rg::DriverActions plain; Sink sink2; sink2.values["assist.abs"] = 1;
+    plain.submit({"toggle_abs", rg::DriverActionKind::Hold, 1});
+    plain.apply(ctx, sink2);
+    CHECK(sink2.get("assist.abs") == 0);
+}
