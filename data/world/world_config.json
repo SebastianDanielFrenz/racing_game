@@ -55,6 +55,14 @@
     "fallback_height_m": 8.0,
     "storey_height_m": 3.0
   },
+  "deck_end_fill": {
+    "_source": "geo2map ae4d97e (merge c6023db) data/carve/carve_default.json deck_end, all [D]: fill_start 1.5 m because the 1 m lattice reads nodes up to 1.42 m past the plane; fill_fade 1 m as the underpass walls; reach 30 m (twice the widest blend, assumed); forward_cos 0.5 (a road leaving the node within 60 degrees of the deck is a fork, not its approach, assumed). enabled=false is the old behaviour.",
+    "enabled": true,
+    "fill_start_m": 1.5,
+    "fill_fade_m": 1.0,
+    "reach_m": 30.0,
+    "forward_cos": 0.5
+  },
   "road_separation": {
     "clearance_m": 2.5,
     "margin_m": 3.0,

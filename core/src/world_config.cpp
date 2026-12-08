@@ -610,6 +610,19 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
         if(carving.contains("unpaved")&&!get_bool(carving,"unpaved",path,"road_carving",&cfg.road_carve_unpaved,err))return std::nullopt;
     }
 
+    if(root.contains("deck_end_fill")) {
+        const auto& de=root.at("deck_end_fill");
+        if(!require_object(de,path,"deck_end_fill",err))return std::nullopt;
+        if(de.contains("enabled")&&!get_bool(de,"enabled",path,"deck_end_fill",&cfg.deck_end_fill_enabled,err))return std::nullopt;
+        if(de.contains("fill_start_m")&&!get_number(de,"fill_start_m",path,"deck_end_fill",&cfg.deck_end_fill_start_m,err))return std::nullopt;
+        if(de.contains("fill_fade_m")&&!get_number(de,"fill_fade_m",path,"deck_end_fill",&cfg.deck_end_fill_fade_m,err))return std::nullopt;
+        if(de.contains("reach_m")&&!get_number(de,"reach_m",path,"deck_end_fill",&cfg.deck_end_fill_reach_m,err))return std::nullopt;
+        if(de.contains("forward_cos")&&!get_number(de,"forward_cos",path,"deck_end_fill",&cfg.deck_end_fill_forward_cos,err))return std::nullopt;
+        if(!(cfg.deck_end_fill_start_m>=0&&cfg.deck_end_fill_start_m<=10)){fail(err,path,"deck_end_fill.fill_start_m must be in [0,10]");return std::nullopt;}
+        if(!(cfg.deck_end_fill_fade_m>=.1&&cfg.deck_end_fill_fade_m<=10)){fail(err,path,"deck_end_fill.fill_fade_m must be in [0.1,10]");return std::nullopt;}
+        if(!(cfg.deck_end_fill_reach_m>=0&&cfg.deck_end_fill_reach_m<=200)){fail(err,path,"deck_end_fill.reach_m must be in [0,200]");return std::nullopt;}
+        if(!(cfg.deck_end_fill_forward_cos>=-1&&cfg.deck_end_fill_forward_cos<=1)){fail(err,path,"deck_end_fill.forward_cos must be in [-1,1]");return std::nullopt;}
+    }
     if(root.contains("road_separation")) {
         const auto& sep=root.at("road_separation");
         if(!require_object(sep,path,"road_separation",err))return std::nullopt;

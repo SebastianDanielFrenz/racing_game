@@ -145,6 +145,7 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
     wt->verge_drop_m_ = config.road_verge_drop_m;
     wt->separation_ = RoadSeparation{config.road_separation_clearance_m, config.road_separation_margin_m, config.road_separation_approach_reach_m};
     wt->carve_unpaved_ = config.road_carve_unpaved;
+    wt->deck_end_ = DeckEndFill{config.deck_end_fill_enabled, config.deck_end_fill_start_m, config.deck_end_fill_fade_m, config.deck_end_fill_reach_m, config.deck_end_fill_forward_cos};
 
     // --- the geo2map terrain service: stores, release, in-process server and ONE worker pool ---
     // (terrain migration plan phase 2). The layer opt-ins and the attribution are what the game's own
@@ -510,7 +511,7 @@ Outcome<WorldTerrain::RoadSurface> WorldTerrain::produce_road_surface(ProductCon
     surface->geometry = std::make_shared<const g2m::RoadGeomTile>(*geometry);
     {
         stream_trace::Scope patch_trace(stream_trace::RoadPatch, key.level);
-        surface->patch = std::make_shared<RoadSurfacePatch>(*geometry, verge_drop_m_, separation_, carve_unpaved_, &levelled);
+        surface->patch = std::make_shared<RoadSurfacePatch>(*geometry, verge_drop_m_, separation_, carve_unpaved_, &levelled, deck_end_);
     }
     std::fprintf(stderr, "RG_ROAD_SURFACE key=%s accepted=%zu declined=%zu separated=%zu\n", g2m::to_string(key).c_str(), surface->patch->accepted, surface->patch->declined, surface->patch->separated);
     {
