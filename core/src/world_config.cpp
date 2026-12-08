@@ -618,6 +618,13 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
         if(de.contains("fill_fade_m")&&!get_number(de,"fill_fade_m",path,"deck_end_fill",&cfg.deck_end_fill_fade_m,err))return std::nullopt;
         if(de.contains("reach_m")&&!get_number(de,"reach_m",path,"deck_end_fill",&cfg.deck_end_fill_reach_m,err))return std::nullopt;
         if(de.contains("forward_cos")&&!get_number(de,"forward_cos",path,"deck_end_fill",&cfg.deck_end_fill_forward_cos,err))return std::nullopt;
+        if(de.contains("strip_enabled")&&!get_bool(de,"strip_enabled",path,"deck_end_fill",&cfg.deck_strip_fill_enabled,err))return std::nullopt;
+        if(de.contains("strip_margin_m")&&!get_number(de,"strip_margin_m",path,"deck_end_fill",&cfg.deck_strip_margin_m,err))return std::nullopt;
+        if(de.contains("clearance_m")&&!get_number(de,"clearance_m",path,"deck_end_fill",&cfg.deck_strip_clearance_m,err))return std::nullopt;
+        if(de.contains("shoulder_m")&&!get_number(de,"shoulder_m",path,"deck_end_fill",&cfg.deck_strip_shoulder_m,err))return std::nullopt;
+        if(!(cfg.deck_strip_margin_m>=0&&cfg.deck_strip_margin_m<=10)){fail(err,path,"deck_end_fill.strip_margin_m must be in [0,10]");return std::nullopt;}
+        if(!(cfg.deck_strip_clearance_m>=0&&cfg.deck_strip_clearance_m<=20)){fail(err,path,"deck_end_fill.clearance_m must be in [0,20]");return std::nullopt;}
+        if(!(cfg.deck_strip_shoulder_m>=0&&cfg.deck_strip_shoulder_m<=10)){fail(err,path,"deck_end_fill.shoulder_m must be in [0,10]");return std::nullopt;}
         if(!(cfg.deck_end_fill_start_m>=0&&cfg.deck_end_fill_start_m<=10)){fail(err,path,"deck_end_fill.fill_start_m must be in [0,10]");return std::nullopt;}
         if(!(cfg.deck_end_fill_fade_m>=.1&&cfg.deck_end_fill_fade_m<=10)){fail(err,path,"deck_end_fill.fill_fade_m must be in [0.1,10]");return std::nullopt;}
         if(!(cfg.deck_end_fill_reach_m>=0&&cfg.deck_end_fill_reach_m<=200)){fail(err,path,"deck_end_fill.reach_m must be in [0,200]");return std::nullopt;}

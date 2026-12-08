@@ -114,6 +114,79 @@ TEST_CASE("A hairpin that returns past the deck end keeps its own road body", "[
     }
     CHECK(checked>100);
 }
+// ---- Deck strip (geo2map 8c20dcd, merge 0e8eb82): under a profiled deck the fill of a road not 2.5 m below it is faded out ----
+// Recorded sabotages of the strip rule (temporary edits, reverted):
+//   S1 strip never acts (strip_under returns 0)                          -> "Strip: a parallel road's fill" fails
+//   S2 the shoulder ignores `wall` (shoulder*1: gives the end plane's fill back) -> "Strip: never gives back" fails
+//   S3 no height test (a road 6 m below the deck is faded too)            -> "Strip: a road far below" fails
+//   S4 no flat shoulder (shoulder = 0 beyond the core)                    -> "Strip: a road keeps a flat shoulder" fails
+namespace {
+// geometry() plus a ground way along northing y from x 0..256 (nodes 6, 7) at the profile height of the deck's road, `drop` m lower.
+g2m::RoadGeomTile with_parallel_road(double y,double drop=0,double deck_len=60,double from=0,double to=256,int shoulder_mm=1000) {
+    auto tile=geometry(deck_len);
+    tile.source.graph.nodes.push_back({6,{static_cast<std::int64_t>(from*1000),static_cast<std::int64_t>(y*1000)}});
+    tile.source.graph.nodes.push_back({7,{static_cast<std::int64_t>(to*1000),static_cast<std::int64_t>(y*1000)}});
+    g2m::RoadGraphWay way;way.osm_id=5;way.rank=1;way.node_ids={6,7};way.tags={{"highway","primary"}};tile.source.graph.ways.push_back(way);
+    g2m::RoadProfile p;p.attributes.width_mm=10000;p.attributes.shoulder_mm=shoulder_mm;p.attributes.blend_mm=5000;p.attributes.crown_per_mille=0;
+    p.attributes.land_class=g2m::LandClass::PavedRoad;
+    p.reference.length_m=to-from;g2m::RoadReferenceSegment s;s.curve={from,y,0,to-from,0,0};p.reference.segments.push_back(s);
+    p.vertical.segments.push_back({0,to-from,100+.03*from-drop,100+.03*to-drop,.03,.03});
+    tile.entries.push_back({5,{0,1},std::move(p),{},{},{}});
+    return tile;
+}
+rg::DeckEndFill strip_rule(bool on=true){rg::DeckEndFill r;r.strip_enabled=on;return r;}
+}
+TEST_CASE("Strip: a parallel road's fill is removed under the deck's strip, its core and the ground outside stay", "[road_surface][deck_end][deck_strip]") {
+    // Deck 100..160 at y 128.5 (paved half width 5, strip to 6, fade to 7); road C along y = 143 (core 6 m: 137..149, blend 5 m).
+    const auto tile=with_parallel_road(143,0,60);
+    const rg::RoadSurfacePatch off(tile,0,{},true,nullptr,strip_rule(false)),on(tile,0,{},true,nullptr,strip_rule());
+    auto a=terrain(90),b=terrain(90);off.apply(*a);on.apply(*b);
+    // Mid deck (x 120..140, well inside both ends): at y = 132..134 C's blend fill (above 90) is gone with the strip, not without it.
+    for(int x=120;x<=140;++x) for(int y=132;y<=134;++y) {INFO("x="<<x<<" y="<<y);CHECK(at(*a,x,y)>90.3);CHECK(at(*b,x,y)==Catch::Approx(90).margin(.01));}
+    // C's core and its flat shoulder (y 136.5..149.5) and everything beyond the strip's fade (y >= 136) are untouched.
+    for(int x=100;x<=160;++x) for(int y=137;y<=150;++y) {INFO("x="<<x<<" y="<<y);CHECK(a->h[y*256+x]==b->h[y*256+x]);}
+    // Outside the strip's length (the 1.5 m open ends and beyond) nothing differs.
+    for(int y=0;y<256;++y) for(int x=0;x<=100;++x) CHECK(a->h[y*256+x]==b->h[y*256+x]);
+    // The strip only removes fill: nowhere is a cell higher with it.
+    for(std::size_t i=0;i<a->h.size();++i) CHECK(b->h[i]<=a->h[i]);
+}
+TEST_CASE("Strip: a road far below the deck keeps its fill", "[road_surface][deck_end][deck_strip]") {
+    const auto tile=with_parallel_road(143,6,60);   // C is 6 m below the deck's road (the deck is on 2.5 m clearance)
+    const rg::RoadSurfacePatch off(tile,0,{},true,nullptr,strip_rule(false)),on(tile,0,{},true,nullptr,strip_rule());
+    auto a=terrain(80),b=terrain(80);off.apply(*a);on.apply(*b);
+    CHECK(a->h==b->h);
+}
+TEST_CASE("Strip: a neighbouring carriageway on its own deck keeps its approach embankment", "[road_surface][deck_end][deck_strip]") {
+    // Deck A (way 2) at y = 128.5 from x 100; its twin's ground approach (way 5, to x = 100 + 20) runs beside it at y = 134.5, inside A's strip
+    // and fade. Its core and flat shoulder (y 128.5 .. 140.5) are exactly as without the strip rule.
+    const auto tile=with_parallel_road(134.5,0,60,0,120);
+    const rg::RoadSurfacePatch off(tile,0,{},true,nullptr,strip_rule(false)),on(tile,0,{},true,nullptr,strip_rule());
+    auto a=terrain(90),b=terrain(90);off.apply(*a);on.apply(*b);
+    for(int x=105;x<=115;++x) for(int y=129;y<=140;++y) {INFO("x="<<x<<" y="<<y);CHECK(a->h[y*256+x]==b->h[y*256+x]);CHECK(at(*b,x,y)>95);}
+}
+TEST_CASE("Strip: a road keeps a flat shoulder 1 m past its paved edge under the deck", "[road_surface][deck_end][deck_strip]") {
+    // Road C (no shoulder of its own, paved edge y 136.3, strip margin 2.5 m so the strip covers y 135.5): the 1 m flat shoulder reaches
+    // y 135.3, so there C's blend (0.93 at 0.8 m, 0.9 ... further out) is kept exactly; without the flat shoulder it would already fade.
+    const auto tile=with_parallel_road(141.3,0,60,0,256,0);
+    auto rule=strip_rule();rule.strip_margin_m=2.5;
+    const rg::RoadSurfacePatch off(tile,0,{},true,nullptr,strip_rule(false)),on(tile,0,{},true,nullptr,rule);
+    auto a=terrain(90),b=terrain(90);off.apply(*a);on.apply(*b);
+    for(int x=120;x<=140;++x) {INFO("x="<<x);CHECK(at(*a,x,135)>95);CHECK(b->h[135*256+x]==a->h[135*256+x]);}
+    // ... and further out (beyond shoulder + 1 m fade, y 133.5, still in the strip) the fill is gone.
+    for(int x=120;x<=140;++x) CHECK(at(*b,x,133)==Catch::Approx(90).margin(.01));
+}
+TEST_CASE("Strip: never gives back the fill the end planes removed", "[road_surface][deck_end][deck_strip]") {
+    // The approaches' round caps and blends past the end planes are gone with the end-plane rule alone; the strip's flat shoulder
+    // (1 m beyond the road's paved edge) must not put any of it back, so with it nowhere is the ground higher than without it.
+    const auto tile=with_parallel_road(143,0,26);
+    const rg::RoadSurfacePatch plane_only(tile,0,{},true,nullptr,strip_rule(false)),both(tile,0,{},true,nullptr,strip_rule());
+    auto a=terrain(90),b=terrain(90);plane_only.apply(*a);both.apply(*b);
+    for(std::size_t i=0;i<a->h.size();++i) {INFO("cell "<<i);CHECK(b->h[i]<=a->h[i]);}
+    double worst=0;int cells=0;
+    for(int y=0;y<256;++y)for(int x=0;x<256;++x){const double c=x+.5;if(c<=102.5||c>=123.5||std::abs(y+.5-128.5)>4)continue;++cells;worst=std::max(worst,at(*b,x,y)-90);}
+    INFO("worst fill under the short deck "<<worst);
+    CHECK(cells>100);CHECK(worst<=.5);
+}
 TEST_CASE("Declined (unprofiled) bridges get no end plane: the approach keeps its old wrap", "[road_surface][deck_end]") {
     const auto tile=geometry(26,false);   // no bridge entry at all
     const rg::RoadSurfacePatch old_rule(tile,0.06,{},true,nullptr,rg::DeckEndFill{false}),fixed(tile,0.06,{},true,nullptr,rule());
@@ -170,33 +243,36 @@ TEST_CASE("Bend tie: where a road's width changes the carved height is the profi
 #include <map>
 #include <array>
 namespace {
-struct DeckEnds { std::int64_t way; std::uint32_t ref; double x[2],y[2],nx[2],ny[2],len,half; };
+struct DeckEnds { std::int64_t way; std::uint32_t ref; double x[2],y[2],nx[2],ny[2],len,half; std::vector<std::array<double,2>> pts; };
 }
 TEST_CASE("Deck-end fill on the drive_home store", "[.][realdata][deck_end_region]") {
     if(!std::getenv("RG_G2M_HOME")) SKIP("Set RG_G2M_HOME for the local store");
     std::string error;auto config=rg::load_world_config(std::string(RG_SOURCE_DIR)+"/data/world/world_config.json",&error);REQUIRE(config);
     const double radius=std::getenv("RG_DECK_END_RADIUS_M")?std::atof(std::getenv("RG_DECK_END_RADIUS_M")):0;
     // 1. the decks
+    std::vector<std::shared_ptr<const rg::RoadSurfacePatch>> patches;   // one per probed geometry tile, for in_deck_strip_footprint
     std::vector<DeckEnds> decks;std::set<std::pair<std::int64_t,std::uint32_t>> seen;
     {
         auto terrain=rg::WorldTerrain::open(*config,&error);REQUIRE(terrain);
-        std::vector<std::pair<double,double>> probes{{472512,5563220}};
+        std::vector<std::pair<double,double>> probes{{472512,5563220},{457364,5544978}};
         if(radius>0) for(double e=464000-radius;e<=464000+radius;e+=1024) for(double n=5559000-radius;n<=5559000+radius;n+=1024) probes.push_back({e,n});
         for(const auto& [e,n]:probes) {
             const auto geometry=terrain->road_geometry_at(e,n);if(!geometry) continue;
+            patches.push_back(std::make_shared<const rg::RoadSurfacePatch>(*geometry,0.06,rg::RoadSeparation{}));
             for(const auto& entry:geometry->entries) {
                 if(!entry.profile||!entry.profile->attributes.bridge) continue;
                 if(!seen.insert({entry.way_id,entry.stretch.start_ref}).second) continue;
                 const auto& ref=entry.profile->reference;const auto a=ref.at(0),b=ref.at(ref.length_m);if(!a.ok()||!b.ok()) continue;
                 decks.push_back({entry.way_id,entry.stretch.start_ref,{a.value().x,b.value().x},{a.value().y,b.value().y},
-                    {std::cos(a.value().heading),-std::cos(b.value().heading)},{std::sin(a.value().heading),-std::sin(b.value().heading)},ref.length_m,entry.profile->attributes.width_mm/2000.0});
+                    {std::cos(a.value().heading),-std::cos(b.value().heading)},{std::sin(a.value().heading),-std::sin(b.value().heading)},ref.length_m,entry.profile->attributes.width_mm/2000.0,{}});
+                for(double st=0;st<=ref.length_m;st+=1){const auto q=ref.at(st);if(q.ok())decks.back().pts.push_back({q.value().x,q.value().y});}
             }
         }
     }
     std::printf("DECK_END decks=%zu\n",decks.size());
     // 2. tiles per variant
-    const auto fetch=[&](bool roads,bool rule){
-        auto c=*config;c.physics.road_surfaces.enabled=roads;if(!roads)c.physics.road_surfaces.tiers.clear();c.deck_end_fill_enabled=rule;
+    const auto fetch=[&](bool roads,bool rule,bool strip){
+        auto c=*config;c.physics.road_surfaces.enabled=roads;if(!roads)c.physics.road_surfaces.tiers.clear();c.deck_end_fill_enabled=rule;c.deck_strip_fill_enabled=strip;
         auto terrain=rg::WorldTerrain::open(c,&error);
         if(!terrain) std::printf("OPEN_FAILED roads=%d rule=%d: %s\n",roads?1:0,rule?1:0,error.c_str());
         REQUIRE(terrain);
@@ -211,7 +287,7 @@ TEST_CASE("Deck-end fill on the drive_home store", "[.][realdata][deck_end_regio
         }
         return tiles;
     };
-    const auto dem=fetch(false,true),old_rule=fetch(true,false),new_rule=fetch(true,true);
+    const auto dem=fetch(false,true,false),old_rule=fetch(true,true,false),new_rule=fetch(true,true,true);   // old_rule = the end-plane rule alone (4025bd84)
     const auto height=[](const auto& tiles,double e,double n)->double{
         const int tx=static_cast<int>(std::floor(e/256)),ty=static_cast<int>(std::floor(n/256));const auto it=tiles.find({tx,ty});
         if(it==tiles.end()||!it->second) return std::nan("");
@@ -220,7 +296,7 @@ TEST_CASE("Deck-end fill on the drive_home store", "[.][realdata][deck_end_regio
     };
     // 3. the strict measure: cells more than 2.5 m past one end plane AND more than 2.5 m before the other, within the deck's
     //    half width + 11 m (shoulder + blend of the common ways) of its axis, fill = carved - smoothed DEM.
-    long cells[2]={0,0},cells2[2]={0,0};std::map<std::int64_t,std::array<long,4>> per_deck;int ends_with[2]={0,0},ends_with2[2]={0,0},total_ends=0;double worst[2]={0,0};
+    long cells[2]={0,0},cells2[2]={0,0};std::map<std::int64_t,std::array<long,6>> per_deck;int ends_with[2]={0,0},ends_with2[2]={0,0},total_ends=0;double worst[2]={0,0};
     for(const auto& d:decks) {
         bool end_hit[2][2]={{false,false},{false,false}},end_hit2[2][2]={{false,false},{false,false}};
         const double ax=d.x[1]-d.x[0],ay=d.y[1]-d.y[0],al=std::hypot(ax,ay);if(al<1e-6) continue;total_ends+=2;
@@ -234,6 +310,8 @@ TEST_CASE("Deck-end fill on the drive_home store", "[.][realdata][deck_end_regio
             const int nearer=s0<=s1?0:1;
             for(int v=0;v<2;++v) {
                 const double fill=height(v?new_rule:old_rule,ce,cn)-base;
+                if(v==1&&fill>.5&&d.way==25995993&&std::getenv("RG_DECK_END_DUMP")) std::printf("REMAIN E %.1f N %.1f fill %.2f s0 %.1f s1 %.1f lat %.1f\n",ce,cn,fill,s0,s1,((ce-d.x[0])*ay-(cn-d.y[0])*ax)/al);
+                if(fill>.5&&std::abs(((ce-d.x[0])*ay-(cn-d.y[0])*ax)/al)<=d.half+1)++per_deck[d.way][static_cast<std::size_t>(4+v)];
                 if(fill>.5){++cells[v];++per_deck[d.way][static_cast<std::size_t>(v)];worst[v]=std::max(worst[v],fill);end_hit[v][nearer]=true;}
                 if(fill>2){++cells2[v];++per_deck[d.way][static_cast<std::size_t>(2+v)];end_hit2[v][nearer]=true;}
             }
@@ -248,10 +326,25 @@ TEST_CASE("Deck-end fill on the drive_home store", "[.][realdata][deck_end_regio
             std::printf("\n");
         }
         {
-            std::printf("DECK_END_DECK way=%lld length=%.1f ends E %.1f N %.1f / E %.1f N %.1f\n",static_cast<long long>(d.way),d.len,d.x[0],d.y[0],d.x[1],d.y[1]);
+            std::printf("DECK_END_DECK way=%lld half=%.2f length=%.1f ends E %.1f N %.1f / E %.1f N %.1f\n",static_cast<long long>(d.way),d.half,d.len,d.x[0],d.y[0],d.x[1],d.y[1]);
         }
     }
-    for(const auto& [way,c]:per_deck) std::printf("DECK_END_COUNTS way=%lld off: >0.5m %ld (>2m %ld)  on: >0.5m %ld (>2m %ld)\n",static_cast<long long>(way),c[0],c[2],c[1],c[3]);
+    // 4. cells that differ between the end-plane rule alone and the strip rule: how many lie outside every deck's strip (paved half width
+    //    + 2 m + 1 m of sampling slack from the deck's reference line), and how many are higher with the strip.
+    {
+        long changed=0,outside=0,raised=0,lowered=0;double worst_raise=0;
+        for(const auto& [key,tile_a]:old_rule) {
+            const auto it=new_rule.find(key);if(it==new_rule.end()||!tile_a||!it->second) continue;
+            for(int y=0;y<256;++y)for(int x=0;x<256;++x){
+                const auto ha=tile_a->h[static_cast<std::size_t>(y)*256+x],hb=it->second->h[static_cast<std::size_t>(y)*256+x];
+                if(ha==hb) continue;++changed;if(hb>ha){++raised;worst_raise=std::max(worst_raise,(hb-ha)/256.0);}else ++lowered;
+                const double ce=key.first*256.0+x+.5,cn=key.second*256.0+y+.5;bool inside=false;for(const auto& pt:patches) if(pt->in_deck_strip_footprint(ce,cn)){inside=true;break;}
+                if(!inside){++outside;if(std::getenv("RG_DECK_END_DUMP"))std::printf("OUTSIDE E %.1f N %.1f dh %.2f\n",ce,cn,(hb-ha)/256.0);}
+            }
+        }
+        std::printf("DECK_STRIP changed=%ld lowered=%ld raised=%ld (worst +%.2f m) outside every strip=%ld\n",changed,lowered,raised,worst_raise,outside);
+    }
+    for(const auto& [way,c]:per_deck) std::printf("DECK_END_COUNTS way=%lld off: >0.5m %ld (>2m %ld)  on: >0.5m %ld (>2m %ld)  under the deck (lateral <= half+1): %ld -> %ld\n",static_cast<long long>(way),c[0],c[2],c[1],c[3],c[4],c[5]);
     std::printf("DECK_END ends=%d  rule off: cells>0.5m %ld (>2m %ld) ends with fill %d (>2m %d) worst %.2f m | rule on: cells>0.5m %ld (>2m %ld) ends with fill %d (>2m %d) worst %.2f m\n",
         total_ends,cells[0],cells2[0],ends_with[0],ends_with2[0],worst[0],cells[1],cells2[1],ends_with[1],ends_with2[1],worst[1]);
     CHECK(cells[1]<=cells[0]);

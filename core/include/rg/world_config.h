@@ -176,6 +176,7 @@ struct WorldConfig {
     // "deck_end_fill" block: no road fill past the end plane of a profiled bridge deck (rg::DeckEndFill; geo2map ae4d97e values [D]).
     bool deck_end_fill_enabled=true;
     double deck_end_fill_start_m=1.5, deck_end_fill_fade_m=1.0, deck_end_fill_reach_m=30.0, deck_end_fill_forward_cos=0.5;
+    bool deck_strip_fill_enabled=true; double deck_strip_margin_m=1.0, deck_strip_clearance_m=2.5, deck_strip_shoulder_m=1.0;
     PhysicsTerrainConfig physics;
     std::string surface_map; // resolved to an absolute path (see below)
     std::string palette;     // resolved to an absolute path (see below)

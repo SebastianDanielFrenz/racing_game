@@ -5,6 +5,7 @@
 #include <charconv>
 #include <limits>
 #include <cstdio>
+#include <set>
 #include <cstdlib>
 namespace rg {
 namespace {
@@ -90,8 +91,31 @@ RoadSurfacePatch::RoadSurfacePatch(const g2m::RoadGeomTile& geometry,double verg
         std::fprintf(stderr,"RG_LANE_LOG encoding=%u entries=%zu cross_sections=%zu lane_records=%zu gores=%zu components=%zu decks=%zu\n",
             static_cast<unsigned>(geometry.encoding),geometry.entries.size(),with_xs,with_lane,geometry.lane_surfaces.gores.size(),geometry.lane_surfaces.components.size(),decks.size());
     }
+    const auto stretch_nodes=[&](const g2m::RoadGeomEntry& entry)->std::pair<std::int64_t,std::int64_t> {
+        const auto& ways=geometry.source.graph.ways;
+        auto it=std::lower_bound(ways.begin(),ways.end(),entry.way_id,[](const auto& w,auto id){return w.osm_id<id;});
+        const g2m::RoadGraphWay* w=(it!=ways.end()&&it->osm_id==entry.way_id)?&*it:nullptr;
+        if(!w) return {0,0};
+        const auto node=[&](std::uint32_t ref){return ref<w->node_ids.size()?w->node_ids[ref]:std::int64_t{0};};
+        return {node(entry.stretch.start_ref),node(entry.stretch.end_ref)};
+    };
+    // Deck strips: which nodes carry a profiled ground road, and how many profiled deck ends meet at a node. A deck end is open
+    // (the strip starts fill_start inside it) unless a further profiled span, and no ground road, carries on there.
+    std::set<std::int64_t> ground_at;std::map<std::int64_t,int> spans_at;
+    if(deck_end_.enabled&&deck_end_.strip_enabled) for(const auto& entry:geometry.entries) {
+        if(!entry.profile) continue;
+        const auto nodes=stretch_nodes(entry);
+        for(const auto node:{nodes.first,nodes.second}) {if(node==0) continue;if(entry.profile->attributes.bridge) ++spans_at[node];else ground_at.insert(node);}
+    }
+    const auto span_goes_on=[&](std::int64_t node){const auto it=spans_at.find(node);return it!=spans_at.end()&&it->second>=2&&ground_at.count(node)==0;};
     for(const auto& deck:decks) {
         if(deck->tunnel_floor)continue;
+        bool strip=false,open_from=true,open_to=true;
+        if(deck_end_.enabled&&deck_end_.strip_enabled&&!deck->inferred) for(const auto& entry:geometry.entries) {
+            if(entry.way_id!=deck->way_id||entry.stretch.start_ref!=deck->start_ref) continue;
+            if(entry.profile&&entry.profile->attributes.bridge) {strip=true;const auto nodes=stretch_nodes(entry);open_from=!span_goes_on(nodes.first);open_to=!span_goes_on(nodes.second);}
+            break;
+        }
         // R6: the deck's entry (same way and stretch) carries the section-9 lane record its cross-section was solved with.
         const g2m::LaneSurfaceRecord* deck_lane=nullptr;
         for(std::size_t ei=0;ei<geometry.entries.size();++ei)if(geometry.entries[ei].way_id==deck->way_id&&geometry.entries[ei].stretch.start_ref==deck->start_ref){deck_lane=g2m::lane_record_of(geometry,ei);break;}
@@ -104,8 +128,9 @@ RoadSurfacePatch::RoadSurfacePatch(const g2m::RoadGeomTile& geometry,double verg
             const auto f=deck->cross_section?g2m::carve_footprint(*deck->cross_section,deck->start_station+total*(i-.5)/(rows-1),deck_lane):g2m::CarveFootprint{};
             DeckCut cut{m.origin[0]+m.positions[a],m.origin[1]+m.positions[a+1],m.positions[a+2],
                 m.origin[0]+m.positions[b],m.origin[1]+m.positions[b+1],m.positions[b+2],
-                half_width,deck->crown,total*(i-1)/(rows-1),total,f.crown,(f.roadbed_left+f.roadbed_right)*.5-f.crown_pivot,deck->cross_section.has_value()};
-            const auto index=deck_cuts_.size();deck_cuts_.push_back(cut);const double radius=cut.half_width+1;
+                half_width,deck->crown,total*(i-1)/(rows-1),total,f.crown,(f.roadbed_left+f.roadbed_right)*.5-f.crown_pivot,deck->cross_section.has_value(),strip,open_from,open_to};
+            if(strip) any_strip_=true;
+            const auto index=deck_cuts_.size();deck_cuts_.push_back(cut);const double radius=cut.half_width+1+(strip?deck_end_.strip_margin_m+deck_end_.fill_fade_m:0.0);
             for(int y=bin(std::min(cut.y0,cut.y1)-radius);y<=bin(std::max(cut.y0,cut.y1)+radius);++y)
                 for(int x=bin(std::min(cut.x0,cut.x1)-radius);x<=bin(std::max(cut.x0,cut.x1)+radius);++x)cut_bins_[{x,y}].push_back(index);
         }
@@ -113,14 +138,6 @@ RoadSurfacePatch::RoadSurfacePatch(const g2m::RoadGeomTile& geometry,double verg
     // Deck-end fill rule: the end planes of every PROFILED bridge (declined decks have none: nothing is built there), per OSM
     // end node of the bridge stretch: the deck end point and the unit normal into the deck.
     std::map<std::int64_t,std::vector<DeckPlane>> bridge_ends;
-    const auto stretch_nodes=[&](const g2m::RoadGeomEntry& entry)->std::pair<std::int64_t,std::int64_t> {
-        const auto& ways=geometry.source.graph.ways;
-        auto it=std::lower_bound(ways.begin(),ways.end(),entry.way_id,[](const auto& w,auto id){return w.osm_id<id;});
-        const g2m::RoadGraphWay* w=(it!=ways.end()&&it->osm_id==entry.way_id)?&*it:nullptr;
-        if(!w) return {0,0};
-        const auto node=[&](std::uint32_t ref){return ref<w->node_ids.size()?w->node_ids[ref]:std::int64_t{0};};
-        return {node(entry.stretch.start_ref),node(entry.stretch.end_ref)};
-    };
     if(deck_end_.enabled) for(const auto& entry:geometry.entries) {
         if(!entry.profile||!entry.profile->attributes.bridge) continue;
         const auto nodes=stretch_nodes(entry);const auto& ref=entry.profile->reference;
@@ -239,6 +256,17 @@ void RoadSurfacePatch::bed_points(std::vector<std::array<double, 3>>& out, int s
         out.push_back({s.x0, s.y0, s.z0});
     }
 }
+bool RoadSurfacePatch::in_deck_strip_footprint(double e,double n) const {
+    if(!any_strip_) return false;
+    const auto found=cut_bins_.find({bin(e),bin(n)});if(found==cut_bins_.end()) return false;
+    for(const auto index:found->second) {
+        const auto& c=deck_cuts_[index];if(!c.strip) continue;
+        const double dx=c.x1-c.x0,dy=c.y1-c.y0,l2=dx*dx+dy*dy;if(l2<1e-12) continue;
+        const double t=((e-c.x0)*dx+(n-c.y0)*dy)/l2;if(t<0||t>1) continue;
+        if(std::abs((dx*(n-c.y0)-dy*(e-c.x0))/std::sqrt(l2))<c.half_width+deck_end_.strip_margin_m+deck_end_.fill_fade_m) return true;
+    }
+    return false;
+}
 std::size_t RoadSurfacePatch::apply(g2m::HeightTile& tile) const {
     std::size_t changed=0;
     const double spacing=std::ldexp(1.0,tile.key.level);
@@ -292,7 +320,50 @@ std::size_t RoadSurfacePatch::apply(g2m::HeightTile& tile) const {
         }
         if(roads.empty()) continue;
         // Each nearby road's own surface height at this cell (camber, verge drop; no terrain blend yet).
-        struct Road { const Segment* segment; double score, fraction, d, z, wall; bool protects, kept; double bed_z; };
+        struct Road { const Segment* segment; double score, fraction, d, z, wall; bool protects, kept; double bed_z, under; };
+        // Deck strips (see DeckEndFill): how much of a FILL of a road whose surface here is z_road a profiled deck above takes away
+        // (0 none, 1 all). The side edge, the open ends and the height below the deck each fade over fill_fade_m; the strongest deck wins.
+        const std::vector<std::size_t>* strip_cuts=nullptr;
+        if(any_strip_) {const auto found=cut_bins_.find({bin(e),bin(n)});if(found!=cut_bins_.end()) strip_cuts=&found->second;}
+        const auto strip_under=[&](double z_road)->double {
+            if(!strip_cuts) return 0.0;
+            double strongest=0;
+            for(const auto index:*strip_cuts) {
+                const auto& c=deck_cuts_[index];if(!c.strip) continue;
+                const double dx=c.x1-c.x0,dy=c.y1-c.y0,l2=dx*dx+dy*dy;if(l2<1e-12) continue;
+                const double t=((e-c.x0)*dx+(n-c.y0)*dy)/l2;if(t<0||t>1) continue;
+                const double len=std::sqrt(l2),signed_t=(dx*(n-c.y0)-dy*(e-c.x0))/len;
+                const double beside=std::max(std::abs(signed_t)-(c.half_width+deck_end_.strip_margin_m),0.0);
+                if(!(beside<deck_end_.fill_fade_m)) continue;
+                const double station=c.from+t*len;
+                double edge=std::numeric_limits<double>::infinity();
+                if(c.open_from) edge=station;
+                if(c.open_to) edge=std::min(edge,c.total-station);
+                if(!(edge>deck_end_.fill_start_m)) continue;
+                const double lateral=std::clamp(std::abs(signed_t),0.0,c.half_width);
+                double top=c.z0+(c.z1-c.z0)*t-c.crown*(std::sqrt(lateral*lateral+.25)-.5);
+                if(c.canonical) top=c.z0+(c.z1-c.z0)*t+g2m::road_crown_m(c.crown_kind,c.crown,c.crown_offset+std::clamp(signed_t,-c.half_width,c.half_width),.5)-g2m::road_crown_m(c.crown_kind,c.crown,c.crown_offset,.5);
+                const double high=(z_road-(top-deck_end_.clearance_m))/deck_end_.fill_fade_m;
+                if(!(high>0)) continue;
+                const double side=beside>0?1-smooth(beside/deck_end_.fill_fade_m):1.0;
+                const double along=edge<deck_end_.fill_start_m+deck_end_.fill_fade_m?smooth((edge-deck_end_.fill_start_m)/deck_end_.fill_fade_m):1.0;
+                const double height=high<1?smooth(high):1.0;
+                strongest=std::max(strongest,side*along*height);
+            }
+            return strongest;
+        };
+        // A road's weight at distance d from its segment: its core and blend, and under a deck strip the flat shoulder
+        // (shoulder_m past its paved edge, at least its core) with the fill ramping out over fill_fade_m. `wall` is what the end
+        // planes (and grade separation) left of it, so the strip never gives back what they took.
+        const auto road_weight=[&](const Segment& sg,double dist,double wall,double under)->double {
+            const double core=sg.half_width+sg.shoulder;
+            const double w0=(dist<=core?1:1-smooth((dist-core)/std::max(.001,sg.blend)))*wall;
+            if(!(under>0)) return w0;
+            const double beyond=dist-std::max(sg.half_width+deck_end_.shoulder_m,core);
+            const double shoulder=beyond>0?(beyond>=deck_end_.fill_fade_m?0.0:1-smooth(beyond/deck_end_.fill_fade_m)):1.0;
+            // The strip only takes fill away: where the road's own blend is already below its flat shoulder it keeps that blend.
+            return std::min(w0,w0+(shoulder*wall-w0)*under);
+        };
         std::vector<Road> near; near.reserve(roads.size());
         for(const auto& [id,c]:roads) {
             (void)id;const auto& r=*c.segment;const double d=c.score*(r.half_width+r.shoulder);
@@ -315,7 +386,8 @@ std::size_t RoadSurfacePatch::apply(g2m::HeightTile& tile) const {
             // own body (a hairpin or a short deck's far approach), keep their weight. The raw terrain is the smoothed DEM here.
             double wall=c.wall;
             if(c.fill_left<1&&z>raw/256.0&&!on_road_body) wall*=c.fill_left;
-            near.push_back({&r,c.score,c.fraction,d,z,wall,!r.tunnel&&d<=r.half_width+r.shoulder+separation_.margin_m,true,bed_z});
+            const double under=(z>raw/256.0&&!on_road_body&&!r.tunnel)?strip_under(z):0.0;   // fill only, and not on a road's own body (cores stay)
+            near.push_back({&r,c.score,c.fraction,d,z,wall,!r.tunnel&&d<=r.half_width+r.shoulder+separation_.margin_m,true,bed_z,under});
         }
         // Grade separation (RoadSeparation): inside a road's protected footprint, a road more than clearance_m above it
         // is on a structure here and must not lift the terrain, and one more than clearance_m below it (that does not
@@ -375,8 +447,7 @@ std::size_t RoadSurfacePatch::apply(g2m::HeightTile& tile) const {
         if(!best) continue;
         const auto& s=*best->segment; const double distance=best->score, d=best->d;
         const double road=best->z;
-        const double core=s.half_width+s.shoulder;
-        const double weight=(d<=core ? 1 : 1-smooth((d-core)/std::max(.001,s.blend)))*best->wall;
+        const double weight=road_weight(s,d,best->wall,best->under);
         double height=raw/256.0+(road-raw/256.0)*weight;
         // Nearest-road ownership is discontinuous where ramps merge. Blend
         // the nearest sample from each road across that ownership boundary,
@@ -390,8 +461,7 @@ std::size_t RoadSurfacePatch::apply(g2m::HeightTile& tile) const {
             if(other.layer!=s.layer || other.tunnel!=s.tunnel) continue;
             const double proximity=1-smooth((candidate.score-distance)/transition);
             if(proximity<=0) continue;
-            const double oc=other.half_width+other.shoulder;
-            const double influence=(candidate.d<=oc?1:1-smooth((candidate.d-oc)/std::max(.001,other.blend)))*candidate.wall;
+            const double influence=road_weight(other,candidate.d,candidate.wall,candidate.under);
             sum+=proximity*(raw/256.0+(candidate.z-raw/256.0)*influence);weights+=proximity;
         }
         if(weights>0) height=sum/weights;
