@@ -186,6 +186,11 @@ struct SessionConfig {
     // Optional immutable, already-loaded definition for rebuilding a world.
     // Engine maps remain shared/const; each world creates fresh runtime state.
     std::shared_ptr<const ps::vehicle::VehicleDesc> vehicle_definition;
+    // A fresh Session is a fresh spawn: the engine thermal model (coolant, oil, block metal) starts cold-soaked at the
+    // environment's air temperature at the first tick, whatever the vehicle file's engine_thermal_start says (the files stay
+    // "warm" for the cooling-upgrade analysis and physics tests). false keeps the file's own start. A relocation, reset to
+    // spawn or flip of the same Session never resets the thermal state (World::reset_vehicle leaves it alone).
+    bool engine_cold_start = true;
     bool engine_map_cache_enabled = true; // Persistent simulated-engine maps, matching the physics demo.
     // Non-empty: the .psmaps cache directory to use (R6: a materialised garage setup lives outside
     // physics_sim's tree, so the path-derived default would put its cache in the work directory).

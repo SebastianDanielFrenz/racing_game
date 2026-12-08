@@ -60,6 +60,7 @@ rg::SessionConfig sedan(unsigned workers = 2) {
     config.vehicle_json_path = kRoot + "/data/vehicles/car_sedan.json";
     config.surface_table_path = kRoot + "/data/surfaces/surfaces.json";
     config.job_workers = workers;
+    config.engine_cold_start = false; // these tests set their own hot start; a cold-soaked spawn is test_cold_start.cpp's subject
     return config;
 }
 

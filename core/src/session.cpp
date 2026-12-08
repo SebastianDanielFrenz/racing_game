@@ -397,6 +397,9 @@ void Session::build_world_contents(const SessionConfig& config) {
                 static_cast<int>(ps::vehicle::traction_default_channel_value(vehicle_desc_.traction_control,vehicle_desc_.assist_unit)),
                 ps::vehicle::find_aero_control_surface(vehicle_desc_.aero,vehicle_desc_.assist_unit)?"fitted":"no");
     apply_aero_map_selection(config.aero_map_selection_path,vehicle_desc_);
+    // Spawn: cold soak at the air temperature of the first tick (physics_sim EngineThermal::begin_tick consumes it).
+    if (config.engine_cold_start && vehicle_desc_.powertrain.thermal)
+        vehicle_desc_.powertrain.thermal->start = ps::drivetrain::ThermalStartKind::Ambient;
     vehicle_id_ = world_->create_vehicle(vehicle_desc_, chassis_body_);
     have_vehicle_ = true;
     if (!config.soil_bearing_path.empty()) {
