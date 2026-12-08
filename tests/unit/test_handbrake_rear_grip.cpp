@@ -15,6 +15,8 @@
 #include "ps/vehicle/vehicle_reset.h"
 #include "ps/world/world.h"
 
+#include "test_env.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -109,10 +111,8 @@ TEST_CASE("handbrake vs rear grip torque per game car", "[.][diag][vehicle][brak
     REQUIRE(cat.has_value());
     std::string cars = "car_runabout,car_generic_suv";
     {
-        char* buf = nullptr;
-        std::size_t len = 0;
-        if (_dupenv_s(&buf, &len, "RG_DIAG_CARS") == 0 && buf != nullptr && *buf != 0) cars = buf;
-        std::free(buf);
+        const auto env = rg_test::get_env("RG_DIAG_CARS");
+        if (env && !env->empty()) cars = *env;
     }
     std::stringstream ss(cars);
     std::string id;

@@ -19,6 +19,8 @@
 #include "ps/drivetrain/powertrain_state.h"
 #include "ps/world/world.h"
 
+#include "test_env.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
@@ -36,11 +38,7 @@ namespace {
 namespace fs = std::filesystem;
 const std::string kRoot = RG_SOURCE_DIR;
 std::string env_or(const char* name, const char* fallback) {
-    char* buf = nullptr;
-    std::size_t n = 0;
-    std::string out = fallback;
-    if (_dupenv_s(&buf, &n, name) == 0 && buf) { out = buf; std::free(buf); }
-    return out;
+    return rg_test::env_or(name, fallback);
 }
 
 struct Fx {

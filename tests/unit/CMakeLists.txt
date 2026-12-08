@@ -144,6 +144,7 @@ add_executable(rg_unit_tests
   test_tc_owner_repro.cpp
   test_engine_thermal_info.cpp
   test_game_car_thermal.cpp
+  test_cold_start.cpp
   test_assist_info.cpp
   test_regen_info.cpp
   test_dashboard_info.cpp
