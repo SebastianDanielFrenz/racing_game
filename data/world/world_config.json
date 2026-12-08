@@ -61,7 +61,12 @@
     "fill_start_m": 1.5,
     "fill_fade_m": 1.0,
     "reach_m": 30.0,
-    "forward_cos": 0.5
+    "forward_cos": 0.5,
+    "strip_enabled": true,
+    "strip_margin_m": 1.0,
+    "clearance_m": 2.5,
+    "shoulder_m": 1.0,
+    "_strip_source": "geo2map 8c20dcd (merge 0e8eb82) deck_end.strip_margin_mm 1000, clearance_mm 2500 and wall.high_shoulder_mm 1000, all [D]: inside a profiled deck's strip (paved width + strip_margin, from fill_start inside an open end) the fill of any road not at least clearance_m below the deck fades out, except a flat shoulder_m past its paved edge (at least its core), over fill_fade_m. strip_enabled=false is the end-plane rule only."
   },
   "road_separation": {
     "clearance_m": 2.5,
