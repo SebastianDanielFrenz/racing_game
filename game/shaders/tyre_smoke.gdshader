@@ -9,7 +9,12 @@ shader_type spatial;
 //   - stops at opaque scene geometry using the depth texture;
 //   - fewer steps for a far grid (steps near/far from the JSON);
 //   - works on Mobile, Forward+ and in stereo (CAMERA_POSITION_WORLD and the depth reconstruction are per eye).
-render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, fog_disabled;
+// S2e: depth_test_disabled + only the BACK faces of the box are shaded. With the depth test on, the box's far faces below the
+// road (and behind the car) fail it, so a camera inside or near the cloud lost every ray that leaves the box through a face
+// the road hides: a box around the camera in which no smoke showed. Back faces exist for every ray that meets the box (also
+// when the camera is inside, or the front face is cut by the near plane); the march itself stops at opaque geometry with the
+// depth texture, so no hardware depth test is needed.
+render_mode unshaded, cull_disabled, depth_draw_never, depth_test_disabled, blend_mix, fog_disabled;
 
 uniform sampler3D density_tex : filter_linear, repeat_disable;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
@@ -66,10 +71,8 @@ void fragment() {
 	vec3 rdl = (world_to_local * vec4(rd, 0.0)).xyz;
 	rdl = normalize(rdl);
 	vec3 half_box = box_size * 0.5;
-	// Draw the near face from outside and the far face from inside: the chase camera can end up inside a big cloud,
-	// and a single cull mode then loses the whole volume (the "smoke blips and vanishes" symptom).
-	bool inside = all(lessThan(abs(ro) - half_box, vec3(0.0)));
-	if (FRONT_FACING == inside) {
+	// Only the far (back) faces run the march, from the camera (inside) or from the near intersection (outside).
+	if (FRONT_FACING) {
 		discard;
 	}
 	vec3 inv = 1.0 / rdl;
