@@ -187,6 +187,9 @@ public:
     void apply(const VehicleContext& context, ChannelSink& channels);
     void discard_pending();
     void configure_cabin(const CabinConfig& config);
+    // Hold-to-fire actions (data/controls/actions.json "hold_s"): a Hold level of `id` that stays down for `seconds` (summed by
+    // advance()) fires one Press, once per hold; a shorter tap does nothing. 0 or an unknown id clears the requirement.
+    void set_hold_requirement(std::string_view id, double seconds);
     void advance(const VehicleContext& context, ChannelSink& channels, double dt);
     // A vehicle change resets the cabin; the headlamp switch position is the player's and is kept.
     void configure_auto_shift(bool enabled) {
@@ -216,6 +219,9 @@ private:
     void update_auto_lights(double lux, double dt);
     void apply_light_mode();
     std::array<bool, 20> held_{};
+    std::array<double, 20> hold_need_s_{};
+    std::array<double, 20> hold_time_s_{};
+    std::array<bool, 20> hold_fired_{};
     std::vector<ActionEvent> pending_;
 };
 

@@ -92,6 +92,7 @@ void RgDriverActions::configure_cabin(const godot::Dictionary& d) {
     c.auto_lights_off_delay_s = d.get("auto_lights_off_delay_s",c.auto_lights_off_delay_s);
     try { actions_.configure_cabin(c); } catch (const std::exception& e) { ERR_PRINT(e.what()); }
 }
+void RgDriverActions::set_hold_requirement(const godot::String& id, double seconds) { actions_.set_hold_requirement(id.utf8().get_data(), seconds); }
 godot::Array RgDriverActions::advance(const godot::Dictionary& snapshot, const godot::Dictionary& channels, bool enabled, double dt) {
     Sink sink(channels.duplicate());
     actions_.advance({convert(snapshot),enabled},sink,dt);
@@ -137,6 +138,7 @@ void RgDriverActions::_bind_methods() {
     ClassDB::bind_method(D_METHOD("submit", "id", "kind", "value", "source"), &RgDriverActions::submit);
     ClassDB::bind_method(D_METHOD("apply", "snapshot", "channels", "driving_enabled"), &RgDriverActions::apply);
     ClassDB::bind_method(D_METHOD("configure_cabin", "values"), &RgDriverActions::configure_cabin);
+    ClassDB::bind_method(D_METHOD("set_hold_requirement", "id", "seconds"), &RgDriverActions::set_hold_requirement);
     ClassDB::bind_method(D_METHOD("advance", "snapshot", "channels", "enabled", "dt"), &RgDriverActions::advance);
     ClassDB::bind_method(D_METHOD("discard_pending"), &RgDriverActions::discard_pending);
     ClassDB::bind_method(D_METHOD("configure_auto_shift", "enabled"), &RgDriverActions::configure_auto_shift);

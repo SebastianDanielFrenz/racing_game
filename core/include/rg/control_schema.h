@@ -46,6 +46,9 @@ struct ActionDef {
     std::string negative_label;                // signed axes: "Left"
     std::string positive_label;                // signed axes: "Right"
     std::uint32_t modes = 0;
+    // Button: seconds the player must keep the input down before the action fires (0 = fires at once). Generic: any
+    // binding of the action, keyboard or pad, needs the hold; a shorter tap does nothing. The consumer (DriverActions) times it.
+    double hold_s = 0.0;
     // Built-in aliases that can never be removed or rebound: the menu actions keep Enter /
     // Esc and pad A / B on top of whatever the player binds, so the menu can never be
     // rebound into a dead end. Empty for every other action.

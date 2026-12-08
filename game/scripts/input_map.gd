@@ -180,6 +180,12 @@ func configure_vehicle(path: String, auto_shift_default = null) -> void:
 var cabin_config: Dictionary = {}
 
 func _ready() -> void:
+	# Hold-to-fire actions: actions.json "hold_s" (any binding, keyboard or pad; rg_core times it).
+	var schema = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://../data/controls/actions.json")))
+	if schema is Dictionary:
+		for entry in schema.get("actions", []):
+			if entry is Dictionary and float(entry.get("hold_s", 0.0)) > 0.0:
+				driver_actions.set_hold_requirement(str(entry.get("id", "")), float(entry["hold_s"]))
 	var cfg = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://../data/controls/cabin.json")))
 	if cfg is Dictionary:
 		# Automatic headlamps: data/world/headlights.json "auto" (the light sensor reads light_exposure.gd).
