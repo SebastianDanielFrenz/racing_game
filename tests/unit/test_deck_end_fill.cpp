@@ -117,7 +117,7 @@ TEST_CASE("A hairpin that returns past the deck end keeps its own road body", "[
 // ---- Deck strip (geo2map 8c20dcd, merge 0e8eb82): under a profiled deck the fill of a road not 2.5 m below it is faded out ----
 // Recorded sabotages of the strip rule (temporary edits, reverted):
 //   S1 strip never acts (strip_under returns 0)                          -> "Strip: a parallel road's fill" fails
-//   S2 the shoulder ignores `wall` (shoulder*1: gives the end plane's fill back) -> "Strip: never gives back" fails
+//   S2 the strip may raise (no min(w0, ...) clamp: return w0+(shoulder-w0)*under)  -> "Strip: a road keeps a flat shoulder" fails (y 135 is 0.95 m higher with the strip). The shoulder term itself carries no `wall` factor: under the clamp it was unobservable, so it was dropped.
 //   S3 no height test (a road 6 m below the deck is faded too)            -> "Strip: a road far below" fails
 //   S4 no flat shoulder (shoulder = 0 beyond the core)                    -> "Strip: a road keeps a flat shoulder" fails
 namespace {
@@ -333,12 +333,22 @@ TEST_CASE("Deck-end fill on the drive_home store", "[.][realdata][deck_end_regio
     //    + 2 m + 1 m of sampling slack from the deck's reference line), and how many are higher with the strip.
     {
         long changed=0,outside=0,raised=0,lowered=0;double worst_raise=0;
+        // The strip footprint is measured on the geometry the game itself uses for that tile (road_geometry_at its centre, like the carve),
+        // not on the probe-grid geometry: a deck near a tile's edge is in the tile's geometry but may be missing from a probe far away.
+        auto footprint_terrain=rg::WorldTerrain::open(*config,&error);REQUIRE(footprint_terrain);
+        std::map<std::pair<int,int>,std::shared_ptr<const rg::RoadSurfacePatch>> tile_patches;
+        const auto tile_patch=[&](int tx,int ty)->std::shared_ptr<const rg::RoadSurfacePatch> {
+            const auto found=tile_patches.find({tx,ty});if(found!=tile_patches.end()) return found->second;
+            std::shared_ptr<const rg::RoadSurfacePatch> patch;
+            if(const auto geometry=footprint_terrain->road_geometry_at(tx*256.0+128,ty*256.0+128)) patch=std::make_shared<const rg::RoadSurfacePatch>(*geometry,0.06,rg::RoadSeparation{});
+            return tile_patches[{tx,ty}]=patch;
+        };
         for(const auto& [key,tile_a]:old_rule) {
             const auto it=new_rule.find(key);if(it==new_rule.end()||!tile_a||!it->second) continue;
             for(int y=0;y<256;++y)for(int x=0;x<256;++x){
                 const auto ha=tile_a->h[static_cast<std::size_t>(y)*256+x],hb=it->second->h[static_cast<std::size_t>(y)*256+x];
                 if(ha==hb) continue;++changed;if(hb>ha){++raised;worst_raise=std::max(worst_raise,(hb-ha)/256.0);}else ++lowered;
-                const double ce=key.first*256.0+x+.5,cn=key.second*256.0+y+.5;bool inside=false;for(const auto& pt:patches) if(pt->in_deck_strip_footprint(ce,cn)){inside=true;break;}
+                const double ce=key.first*256.0+x+.5,cn=key.second*256.0+y+.5;bool inside=false;{const auto pt=tile_patch(key.first,key.second);if(pt&&pt->in_deck_strip_footprint(ce,cn)) inside=true;}
                 if(!inside){++outside;if(std::getenv("RG_DECK_END_DUMP"))std::printf("OUTSIDE E %.1f N %.1f dh %.2f\n",ce,cn,(hb-ha)/256.0);}
             }
         }

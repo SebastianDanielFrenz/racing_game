@@ -362,7 +362,7 @@ std::size_t RoadSurfacePatch::apply(g2m::HeightTile& tile) const {
             const double beyond=dist-std::max(sg.half_width+deck_end_.shoulder_m,core);
             const double shoulder=beyond>0?(beyond>=deck_end_.fill_fade_m?0.0:1-smooth(beyond/deck_end_.fill_fade_m)):1.0;
             // The strip only takes fill away: where the road's own blend is already below its flat shoulder it keeps that blend.
-            return std::min(w0,w0+(shoulder*wall-w0)*under);
+            return std::min(w0,w0+(shoulder-w0)*under);
         };
         std::vector<Road> near; near.reserve(roads.size());
         for(const auto& [id,c]:roads) {
