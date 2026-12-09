@@ -174,6 +174,7 @@ void RgSimulation::teardown_current() {
     modes_.set_drone_target(std::nullopt);
     cancel_init();                   // R2.2 R9: cancel-then-join
     reap_init_thread(/*wait=*/true); // joins any in-flight worker first (see its own doc comment)
+    if (session_) cheat_carry_ = session_->weather_cheat_carry(); // a Change car keeps the cheat the player set
     if (session_) session_->stop();
     cancel_terrain_waits(); // before session_.reset() joins the loader threads
     save_damage(); // a world reload / Change car of the same car reloads it from this file
@@ -202,6 +203,7 @@ void RgSimulation::reap_init_thread(bool wait) {
         origin_rebase_ = &session_->origin_rebase();
         apply_shell_flags_to_session();
         apply_tyre_smoke_to_session();
+        session_->restore_weather_cheat(cheat_carry_); // queued before the first step: the car soaks at the cheated air
         if (pending_flat_spawn_) {
             session_->request_relocate(pending_flat_spawn_->x, pending_flat_spawn_->y,
                                        pending_flat_spawn_->yaw_deg * (3.14159265358979323846 / 180.0));
