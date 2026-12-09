@@ -5,6 +5,7 @@
 //  S2 follow_air_change shifts every lump (band ignored)            -> warm-engine and 7 K cases fail
 //  S3 note_air_before_cheat never records                           -> owner case fails (engine stays at the natural air)
 //  S4 normal weather does not call note_air_before_cheat            -> clear case fails
+//  S5 the new Session is not given the carry (Change car)         -> Change-car case fails (engine at the natural air, no cheat)
 #include "rg/climate.h"
 #include "rg/engine_soak.h"
 #include "rg/session.h"
@@ -128,5 +129,37 @@ TEST_CASE("engine soak: a warm engine is untouched, a lump 4 K off follows, one 
         CHECK(thermal(s).coolant_c == Catch::Approx(before.coolant_c).margin(0.7));
         // The oil (7 K off the natural air) now sits within the band of the cheated air, so clearing moves it back too.
         CHECK(thermal(s).oil_c == Catch::Approx(before.oil_c - delta).margin(0.7));
+    }
+}
+
+// "Change car" builds a new Session (RgSimulation::teardown_current -> initialize). The cheat belongs to the game: the holder
+// takes weather_cheat_carry() from the old Session and gives it to the new one before its first step (owner try 8).
+TEST_CASE("engine soak: Change car under an active cheat - the new car soaks at the cheated air",
+          "[session][thermal][weather_cheat]") {
+    rg::Session::WeatherCheatCarry carry;
+    {
+        rg::Session old_car(config());
+        run(old_car, 30);
+        cheat_air(old_car, -30.0);
+        run(old_car, 30);
+        carry = old_car.weather_cheat_carry();
+        REQUIRE_FALSE(carry.empty());
+    }
+    SECTION("carry handed over: the new car starts at the cheated air") {
+        rg::Session s(config());
+        s.restore_weather_cheat(carry); // S5: delete this line -> the car soaks at the natural air
+        run(s, 30);
+        CHECK(air_c(s) == Catch::Approx(-30.0).margin(0.5));
+        CHECK(thermal(s).coolant_c == Catch::Approx(-30.0).margin(1.0));
+        CHECK(thermal(s).oil_c == Catch::Approx(-30.0).margin(1.0));
+        CHECK(s.weather_cheat_active());
+    }
+    SECTION("a cleared cheat is not carried") {
+        rg::Session old_car(config());
+        run(old_car, 5);
+        cheat_air(old_car, -30.0);
+        run(old_car, 5);
+        old_car.restore_normal_weather();
+        CHECK(old_car.weather_cheat_carry().empty());
     }
 }

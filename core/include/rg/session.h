@@ -524,6 +524,16 @@ public:
     void set_snow_depth_m(double depth_m);
     void restore_normal_weather();
     [[nodiscard]] bool weather_cheat_active() const { return cheat_active_.load(std::memory_order_relaxed); }
+    // A "Change car" builds a new Session; the cheat the player set belongs to the game, not to the old Session. The holder
+    // takes the carry from the old Session (any thread) and gives it to the new one before its first step, so a car spawned
+    // under an active cheat soaks at the cheated air. restore_weather_cheat queues the same requests the panel would.
+    struct WeatherCheatCarry {
+        std::optional<ps::environment::WeatherPresetDesc> preset;
+        std::optional<double> snow_depth_m;
+        [[nodiscard]] bool empty() const { return !preset && !snow_depth_m; }
+    };
+    [[nodiscard]] WeatherCheatCarry weather_cheat_carry() const;
+    void restore_weather_cheat(const WeatherCheatCarry& carry);
     bool weather_installed() const { return weather_installed_; }
     // The weather now, read on the caller's thread: only while the real-time loop is NOT running (tests); the loop
     // publishes the same in FrameSnapshot::weather.
@@ -1032,7 +1042,8 @@ private:
     void follow_cheat_air_change();
     // Live physics weather overrides (stepping thread): id and the environment time it is fully ramped in.
     std::vector<std::pair<int, double>> weather_overrides_;
-    std::mutex weather_mutex_;
+    mutable std::mutex weather_mutex_;
+    WeatherCheatCarry held_cheat_; // what the player's cheat holds now (weather_mutex_)
     WeatherRequests weather_requests_;
     std::atomic<bool> weather_pending_{false};
     // Damage model (stepping thread), its published report (mutex) and a pending repair.

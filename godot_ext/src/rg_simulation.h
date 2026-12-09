@@ -504,6 +504,7 @@ private:
     rg::DashboardConfig dashboard_config_;
     rg::WetLookFilter wet_look_;
     std::optional<rg::TyreSmokeConfig> tyre_smoke_cfg_;
+    rg::Session::WeatherCheatCarry cheat_carry_; // the player's weather cheat, handed from one Session to the next (Change car)
     std::vector<rg::TyreSmokeWheel> tyre_smoke_wheels_;
     const void* tyre_smoke_owner_ = nullptr;
     std::string tyre_smoke_path_; // re-applied to every new Session (load_tyre_smoke runs before the world loads)

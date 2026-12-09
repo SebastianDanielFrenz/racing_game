@@ -2351,6 +2351,7 @@ void Session::set_custom_weather(const ps::environment::WeatherPresetDesc& prese
     if (!weather_installed_) return;
     std::lock_guard<std::mutex> lock(weather_mutex_);
     weather_requests_.cheat = preset;
+    held_cheat_.preset = preset;
     weather_requests_.normal = false;
     weather_pending_.store(true, std::memory_order_release);
 }
@@ -2359,6 +2360,7 @@ void Session::set_snow_depth_m(double depth_m) {
     if (!weather_installed_ || !std::isfinite(depth_m) || depth_m < 0) return;
     std::lock_guard<std::mutex> lock(weather_mutex_);
     weather_requests_.snow_depth_m = depth_m;
+    held_cheat_.snow_depth_m = depth_m;
     weather_requests_.normal = false;
     weather_pending_.store(true, std::memory_order_release);
 }
@@ -2368,8 +2370,19 @@ void Session::restore_normal_weather() {
     std::lock_guard<std::mutex> lock(weather_mutex_);
     weather_requests_.cheat.reset();
     weather_requests_.snow_depth_m.reset();
+    held_cheat_ = {};
     weather_requests_.normal = true;
     weather_pending_.store(true, std::memory_order_release);
+}
+
+Session::WeatherCheatCarry Session::weather_cheat_carry() const {
+    std::lock_guard<std::mutex> lock(weather_mutex_);
+    return held_cheat_;
+}
+
+void Session::restore_weather_cheat(const WeatherCheatCarry& carry) {
+    if (carry.preset) set_custom_weather(*carry.preset);
+    if (carry.snow_depth_m) set_snow_depth_m(*carry.snow_depth_m);
 }
 
 // The air temperature the engine thermal model uses is the vehicle's own air sample (VehicleAir::temperature_k).
