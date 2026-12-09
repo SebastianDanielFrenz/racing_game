@@ -408,6 +408,8 @@
   "fuels": ["../../external/physics_sim/data/fuels/e85.json", "../../external/physics_sim/data/fuels/e5.json"],
   "ignition": "spark",
   "idle_rpm": 950.0,
+  "fire_rpm": 100,
+  "starter": { "stall_torque_nm": 280.0, "free_speed_rpm": 400.0, "interlock": "clutch_or_neutral" },
   "initial_state": "running",
   "limiter": {
     "type": "fuel_cut",
