@@ -18,6 +18,7 @@ const TINT_ALPHA := 0.45        # x the scrim role's alpha (about 0.3 overall): 
 const G_FULL := 1.5             # the outer ring of the g circle, in g (presentation)
 const TEMP_COLD_C := 40.0       # presentation colour range of the temperature strip: cold (info) ... hot (danger)
 const TEMP_HOT_C := 110.0
+const TREAD_LEGAL_MM := 1.6     # the tread bar is the usable tread: new (full, green) ... legal minimum (empty, red)
 const TREAD_NEW_MM := 8.0       # presentation colour range of the tread strip: full (good) ... worn (danger)
 const CELL_W := 92.0
 const RATE_WINDOW_S := 0.1      # the losses' power is the energy change over this much sim time (owner: no visible smoothing)
@@ -115,7 +116,13 @@ class Bar extends Control:
 		draw_rect(Rect2(Vector2.ZERO, size), BarTheme.role(&"gauge_track"))
 		var width := size.x * clampf(fraction, 0.0, 1.0)
 		if width > 0.0:
-			draw_rect(Rect2(Vector2.ZERO, Vector2(width, size.y)), BarTheme.role(fill_role))
+			draw_rect(Rect2(Vector2.ZERO, Vector2(width, size.y)), health_color(fraction) if fill_role == &"health" else BarTheme.role(fill_role))
+	# Part health 1 -> 0: green -> yellow -> red, interpolated from the exact value (the theme's good/warning/danger roles).
+	static func health_color(h: float) -> Color:
+		h = clampf(h, 0.0, 1.0)
+		if h >= 0.5:
+			return BarTheme.role(&"warning").lerp(BarTheme.role(&"good"), (h - 0.5) * 2.0)
+		return BarTheme.role(&"danger").lerp(BarTheme.role(&"warning"), h * 2.0)
 
 var simulation: Node
 var vehicle_name := ""
@@ -515,14 +522,14 @@ func _engine_temps(d: Dictionary, g: Dictionary) -> Array:
 
 func _engine_damage(d: Dictionary, g: Dictionary) -> Array:
 	var r: Array = []
-	r.append(_sec("Damage"))
+	r.append(_sec("Part health"))
 	if g.has("wear_friction_scale"):
 		r.append(_row("d_friction", "Engine friction", "x" + _n(g["wear_friction_scale"], 2, "")))
 	var dmg: Dictionary = simulation.get_damage_state() if simulation.has_method("get_damage_state") else {}
 	if bool(dmg.get("present", false)):
 		for p: Dictionary in dmg["parts"]:
 			var health := float(p["health"])
-			r.append(_row("d_" + str(p["id"]), str(p["label"]), "SEIZED" if bool(p["seized"]) else _pct(health), health, &"gauge_fill" if health > 0.5 else &"danger"))
+			r.append(_row("d_" + str(p["id"]), str(p["label"]), "SEIZED" if bool(p["seized"]) else _pct(health), health, &"health"))
 	else:
 		r.append(_row("d_none", "Part wear", "none fitted"))
 	var wheels: Array = d["wheels"]
@@ -531,7 +538,7 @@ func _engine_damage(d: Dictionary, g: Dictionary) -> Array:
 		var w: Dictionary = wheels[i]
 		if w.has("tread_mm"):
 			treads += 1
-			r.append(_row("d_tread%d" % i, "Tread " + str(w["name"]), _n(w["tread_mm"], 2, " mm"), clampf(float(w["tread_mm"]) / TREAD_NEW_MM, 0.0, 1.0), &"gauge_fill"))
+			r.append(_row("d_tread%d" % i, "Tread " + str(w["name"]), _n(w["tread_mm"], 2, " mm"), clampf((float(w["tread_mm"]) - TREAD_LEGAL_MM) / (TREAD_NEW_MM - TREAD_LEGAL_MM), 0.0, 1.0), &"health"))
 	if treads == 0:
 		r.append(_row("d_tread_none", "Tyre wear", "none fitted"))
 	return r
