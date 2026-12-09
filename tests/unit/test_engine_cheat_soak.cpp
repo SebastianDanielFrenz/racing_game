@@ -6,6 +6,7 @@
 //  S3 note_air_before_cheat never records                           -> owner case fails (engine stays at the natural air)
 //  S4 normal weather does not call note_air_before_cheat            -> clear case fails
 //  S5 the new Session is not given the carry (Change car)         -> Change-car case fails (engine at the natural air, no cheat)
+//  S6 finish_relocation does not call apply_weather_requests      -> respawn case fails (cheat not in force when priming ticks run)
 #include "rg/climate.h"
 #include "rg/engine_soak.h"
 #include "rg/session.h"
@@ -162,4 +163,26 @@ TEST_CASE("engine soak: Change car under an active cheat - the new car soaks at 
         old_car.restore_normal_weather();
         CHECK(old_car.weather_cheat_carry().empty());
     }
+}
+
+// Respawn / garage respawn / Change car in terrain mode: the first tick attempt is a relocation whose priming ticks step the
+// World with the engine already built. The queued cheat must be applied before them (try 12). Flat mode has no priming ticks,
+// so the observable is that the relocation attempt itself has put the cheat in force.
+TEST_CASE("engine soak: a relocation attempt applies a queued cheat before its priming ticks",
+          "[session][thermal][weather_cheat]") {
+    rg::Session::WeatherCheatCarry carry;
+    {
+        rg::Session old_car(config());
+        run(old_car, 5);
+        cheat_air(old_car, -30.0);
+        carry = old_car.weather_cheat_carry();
+    }
+    rg::Session s(config());
+    s.restore_weather_cheat(carry);
+    s.request_relocate(0.0, 0.0, 0.0);
+    s.step(); // the relocation attempt (S6: without apply_weather_requests in finish_relocation the cheat is not yet in force)
+    CHECK(s.weather_cheat_active());
+    run(s, 30);
+    CHECK(thermal(s).coolant_c == Catch::Approx(-30.0).margin(1.0));
+    CHECK(thermal(s).oil_c == Catch::Approx(-30.0).margin(1.0));
 }

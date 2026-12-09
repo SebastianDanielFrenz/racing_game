@@ -744,6 +744,10 @@ void Session::finish_relocation() {
     if(truck_state_.active)world_->backend().set_motion(truck_body_,ps::Motion{});
     const RelocateTarget target = *relocation_;
     relocation_.reset();
+    // A relocation's priming ticks step the World (terrain mode) before the normal tick path reaches apply_weather_requests:
+    // a weather cheat queued by a Change car / garage respawn must be in force first, or the new engine soaks at the natural
+    // air during those ticks (owner try 12: respawn at -30 C came up at 4 C).
+    apply_weather_requests();
     // The speed hint steers the streaming after the gate (physics_interest_points) until the player is that fast.
     hint_until_s_ = -1.0;
     if (target.speed_mps > 0.0 && terrain_) {
