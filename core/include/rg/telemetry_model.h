@@ -32,8 +32,8 @@ struct TelemetryValue {
     void set(double v) { present = true; value = v; }
 };
 
-enum class TelemetryTab : int { General = 0, Tyres = 1, Suspension = 2 };
-inline constexpr int kTelemetryTabCount = 3;
+enum class TelemetryTab : int { General = 0, Tyres = 1, Suspension = 2, Engine = 3 };
+inline constexpr int kTelemetryTabCount = 4;
 
 // A number for display: `decimals` places (clamped to 0..6), never "-0" / "-0.0" (a value that rounds to zero prints as
 // zero without a sign, also with `plus`), "+" for positive values when `plus`, "-" for a non-finite value.
@@ -100,6 +100,26 @@ struct TelemetryRawInputs {
     double steer = 0.0, throttle = 0.0, brake = 0.0, clutch = 0.0, handbrake = 0.0;
 };
 
+// One line of the Engine tab's energy ledger: cumulative joules since the vehicle was created (the overlay differences two
+// samples for a power). `group` is one of fuel / engine / driveline / tyres / brakes / electric / output.
+struct TelemetryLoss {
+    std::string id, group, label;
+    double energy_j = 0.0;
+};
+
+// The Engine tab (owner request 2026-12-09): where the energy goes, temperatures, wear. Straight copies of
+// PowertrainEnergy / EngineThermalSnapshot / EngineSoundState; the only arithmetic is summing ledger terms of one
+// group, a sign flip (the pumping and friction work are booked <= 0, shown as a loss) and K -> C.
+struct TelemetryEngine {
+    bool present = false;
+    double sim_time_s = 0.0;
+    std::vector<TelemetryLoss> ledger;
+    TelemetryValue drag_power_w;          // aero drag force * airspeed (cars with aero only)
+    TelemetryValue metal_c, thermostat_opening, fan_on, fan_power_w, radiator_heat_w, wall_heat_w, friction_heat_w, coolant_flow_l_min;
+    TelemetryValue charge_c, exhaust_port_c, turbine_inlet_c, exhaust_wall_c; // turbo / compressor-fed engines only
+    TelemetryValue wear_friction_scale, radiator_ua_scale, fan_flow_scale;    // thermal model's health factors
+};
+
 struct TelemetryModel {
     bool valid = false; // false: no vehicle snapshot to show
 
@@ -131,6 +151,9 @@ struct TelemetryModel {
 
     // ---- Tyres and Suspension
     std::vector<TelemetryWheel> wheels;
+
+    // ---- Engine tab
+    TelemetryEngine engine;
 };
 
 [[nodiscard]] TelemetryModel build_telemetry(const FrameSnapshot& snapshot, const TelemetryStatic& vehicle,

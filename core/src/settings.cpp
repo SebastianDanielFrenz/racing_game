@@ -224,7 +224,7 @@ std::vector<SettingDef> build_schema() {
                           "switches it too; the tab keys change the page.",
                           false));
     {
-        SettingDef tab = make_int("graphics", "telemetry_tab", "Telemetry tab", "The telemetry overlay's last page.", 0, 0, 2, 1);
+        SettingDef tab = make_int("graphics", "telemetry_tab", "Telemetry tab", "The telemetry overlay's last page.", 0, 0, 3, 1);
         tab.shown = false;
         s.push_back(std::move(tab));
     }

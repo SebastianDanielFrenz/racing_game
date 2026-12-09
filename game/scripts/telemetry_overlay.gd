@@ -1,5 +1,5 @@
 extends CanvasLayer
-# game/scripts/telemetry_overlay.gd - the optional telemetry overlay (RACE-12 / RACE-13 / RACE-14: General, Tyres, Suspension),
+# game/scripts/telemetry_overlay.gd - the optional telemetry overlay (RACE-12 / RACE-13 / RACE-14: General, Tyres, Suspension; Engine),
 # a see-through full-screen layout (about 5 % margins, light tint) in the spirit of a racing-game telemetry screen.
 # It only DRAWS: every number comes from RgSimulation.get_telemetry (rg/telemetry_model.h, filled from the published tick),
 # and a key the dictionary does not have means the car or the physics does not provide it, so the row is not shown.
@@ -20,6 +20,10 @@ const TEMP_COLD_C := 40.0       # presentation colour range of the temperature s
 const TEMP_HOT_C := 110.0
 const TREAD_NEW_MM := 8.0       # presentation colour range of the tread strip: full (good) ... worn (danger)
 const CELL_W := 92.0
+const RATE_WINDOW_S := 1.0      # the losses' power is the energy change over this much sim time (short time mean)
+const ENGINE_REFRESH_S := 0.2   # the Engine tab updates at 5 Hz
+const LOSS_GROUPS := [["fuel", "Fuel"], ["engine", "Engine"], ["driveline", "Driveline"], ["tyres", "Tyres"], ["brakes", "Brakes"], ["electric", "Electric"], ["output", "Output"]]
+const SPLIT_ROLES := [&"danger", &"warning", &"info", &"text_on_scene", &"gauge_fill"] # presentation colours of the split bar
 
 # The three-cell strip: a flat colour per zone (inner / middle / outer, or one cell), set by the overlay.
 class Zones extends Control:
@@ -38,6 +42,28 @@ class Zones extends Control:
 		var w := (size.x - gap * float(n - 1)) / float(n)
 		for i in range(n):
 			draw_rect(Rect2(Vector2(float(i) * (w + gap), 0.0), Vector2(w, size.y)), colours[i])
+
+# A stacked bar: segments of the given fractions (summing to <= 1) in the given colours, the rest left as the track.
+class StackBar extends Control:
+	const SbTheme := preload("res://scripts/ui/ui_theme.gd")
+	var fractions := PackedFloat32Array(): set = _set_fractions
+	var roles: Array = []
+	func _init(minimum_width: float = 200.0) -> void:
+		custom_minimum_size = Vector2(minimum_width, 14.0)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _ready() -> void:
+		SbTheme.follow(self)
+	func _set_fractions(value: PackedFloat32Array) -> void:
+		fractions = value
+		queue_redraw()
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), SbTheme.role(&"gauge_track"))
+		var x := 0.0
+		for i in range(fractions.size()):
+			var w := size.x * clampf(fractions[i], 0.0, 1.0)
+			if w > 0.0 and x < size.x:
+				draw_rect(Rect2(Vector2(x, 0.0), Vector2(minf(w, size.x - x), size.y)), SbTheme.role(roles[i % roles.size()]))
+			x += w
 
 # The g circle: a dot at the car-frame acceleration (screen right = car right, up = forward acceleration).
 class GCircle extends Control:
@@ -107,6 +133,8 @@ var _cells: Dictionary = {}  # key -> {"label": Label, "bar": Bar or null, "role
 var _zone_nodes: Dictionary = {} # key -> Zones
 var _gcircle: GCircle
 var _accum := REFRESH_S
+var _samples: Array = []     # Engine tab: [{t, e: {ledger id: joules}}], the last RATE_WINDOW_S of sim time
+var _stack: StackBar
 
 func _ready() -> void:
 	layer = 25 # above the HUD, minimap and dials
@@ -129,7 +157,7 @@ func _ready() -> void:
 	_tabs = UiWordTabs.new()
 	_tabs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(_tabs)
-	var names: PackedStringArray = simulation.get_telemetry_tab_names() if simulation != null else PackedStringArray(["General", "Tyres", "Suspension"])
+	var names: PackedStringArray = simulation.get_telemetry_tab_names() if simulation != null else PackedStringArray(["General", "Tyres", "Suspension", "Engine"])
 	for i in range(names.size()):
 		var button := _tabs.add_tab(StringName("tab%d" % i), null, names[i])
 		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -203,7 +231,7 @@ func step_tab(delta: int) -> void:
 
 func _process(delta: float) -> void:
 	_accum += delta
-	if _accum < REFRESH_S:
+	if _accum < (ENGINE_REFRESH_S if tab == 3 else REFRESH_S):
 		return
 	_accum = 0.0
 	refresh()
@@ -365,6 +393,162 @@ func _column(items: Array) -> VBoxContainer:
 		box.add_child(line)
 		_cells[item["key"]] = {"label": value_label, "bar": bar, "role": &"text_on_scene"}
 	return box
+
+# ---- Engine -----------------------------------------------------------------------------------------------------------
+# Three columns: where the energy goes (power over the last second and energy since the car was created, per ledger line,
+# grouped), the fuel-to-wheel split (stacked bar of the fuel energy), and temperatures / wear. Every number is the physics'
+# own (RgSimulation.get_telemetry "engine"; wear from get_damage_state and the wheels); a line the car has no model for is
+# not shown, and a missing model is named "none fitted". The only arithmetic here is the rate = energy change / sim time.
+
+static func _energy_text(j: float) -> String:
+	var a := absf(j)
+	if a >= 1.0e9: return String.num(j / 1.0e9, 2) + " GJ"
+	if a >= 1.0e6: return String.num(j / 1.0e6, 1) + " MJ"
+	if a >= 1.0e3: return String.num(j / 1.0e3, 1) + " kJ"
+	return String.num(j, 0) + " J"
+
+func _record_energy(g: Dictionary) -> Dictionary:
+	var t := float(g["sim_time_s"])
+	var e := {}
+	for row: Dictionary in g["ledger"]:
+		e[str(row["id"])] = float(row["energy_j"])
+	if not _samples.is_empty() and t < float(_samples[-1]["t"]):
+		_samples.clear() # the world was reset
+	_samples.append({"t": t, "e": e})
+	while _samples.size() > 2 and t - float(_samples[1]["t"]) >= RATE_WINDOW_S:
+		_samples.pop_front()
+	return e
+
+# kW of one ledger line over the window; NAN until two samples exist.
+func _rate_kw(id: String) -> float:
+	if _samples.size() < 2:
+		return NAN
+	var a: Dictionary = _samples[0]
+	var b: Dictionary = _samples[-1]
+	var dt := float(b["t"]) - float(a["t"])
+	if dt < 0.05 or not a["e"].has(id) or not b["e"].has(id):
+		return NAN
+	return (float(b["e"][id]) - float(a["e"][id])) / dt / 1000.0
+
+func _kw_text(kw: float) -> String:
+	return "-" if is_nan(kw) else _n(kw, 1, " kW")
+
+func _show_engine(d: Dictionary) -> void:
+	if not d.has("engine"):
+		_samples.clear()
+		_clear()
+		return
+	var g: Dictionary = d["engine"]
+	var energy := _record_energy(g)
+	var losses: Array = []
+	for grp: Array in LOSS_GROUPS:
+		var first := true
+		for row: Dictionary in g["ledger"]:
+			if str(row["group"]) != grp[0]:
+				continue
+			if first:
+				losses.append(_sec(str(grp[1])))
+				first = false
+			var id := str(row["id"])
+			losses.append(_row("l_" + id, str(row["label"]), "%s   %s" % [_kw_text(_rate_kw(id)), _energy_text(float(row["energy_j"]))]))
+	if g.has("drag_power_w"):
+		losses.append(_sec("Aero"))
+		losses.append(_row("l_drag", "Drag", _n(float(g["drag_power_w"]) / 1000.0, 1, " kW")))
+	# fuel to wheel: shares of the fuel energy burnt since spawn
+	var split: Array = []
+	var fuel_in: float = float(energy.get("fuel_in", 0.0))
+	var mid: Array = []
+	if fuel_in > 0.0:
+		var shares: Array = [
+			["Heat", float(energy.get("heat", 0.0))],
+			["Pump+frict", float(energy.get("pumping", 0.0)) + float(energy.get("friction", 0.0))],
+			["Driveline", float(energy.get("clutch", 0.0)) + float(energy.get("gearbox", 0.0)) + float(energy.get("diff", 0.0)) + float(energy.get("converter", 0.0)) + float(energy.get("pto", 0.0)) + float(energy.get("shaft", 0.0)) + float(energy.get("solver", 0.0))],
+			["Tyre slip", float(energy.get("tyre", 0.0))],
+			["Brakes", float(energy.get("brake", 0.0))],
+		]
+		mid.append(_sec("Fuel to wheel"))
+		var fr := PackedFloat32Array()
+		for sh: Array in shares:
+			fr.append(maxf(0.0, float(sh[1]) / fuel_in))
+			mid.append(_row("s_" + str(sh[0]), str(sh[0]), _pct(float(sh[1]) / fuel_in), clampf(float(sh[1]) / fuel_in, 0.0, 1.0)))
+		var wheel := float(energy.get("wheel_out", 0.0)) / fuel_in
+		fr.append(maxf(0.0, wheel))
+		mid.append(_row("s_wheel", "Wheel work", _pct(wheel), clampf(wheel, 0.0, 1.0)))
+		split = [fr]
+	var right: Array = _engine_right(d, g)
+	var sig := "e%d|%d" % [1 if fuel_in > 0.0 else 0, 0]
+	for col: Array in [losses, mid, right]:
+		for item: Dictionary in col:
+			sig += "|" + str(item["key"])
+	if sig != _signature:
+		_free_body()
+		_signature = sig
+		_build_engine(losses, mid, right, not split.is_empty())
+	for col: Array in [losses, mid, right]:
+		for item: Dictionary in col:
+			if not item.has("section"):
+				_put(str(item["key"]), str(item["text"]), item["role"], float(item["bar"]))
+	if not split.is_empty() and _stack != null:
+		_stack.fractions = split[0]
+
+func _engine_right(d: Dictionary, g: Dictionary) -> Array:
+	var r: Array = []
+	r.append(_sec("Temperature"))
+	var any := false
+	for f: Array in [["coolant_c", "Coolant", d], ["metal_c", "Metal", g], ["oil_c", "Oil", d], ["charge_c", "Intake charge", g], ["exhaust_port_c", "Exhaust port", g], ["turbine_inlet_c", "Turbine in", g], ["exhaust_wall_c", "Exhaust wall", g]]:
+		var src: Dictionary = f[2]
+		if src.has(f[0]):
+			any = true
+			r.append(_row("t_" + str(f[0]), str(f[1]), _n(src[f[0]], 0, " C")))
+	if g.has("thermostat_opening"): r.append(_row("t_thermostat", "Thermostat", _pct(g["thermostat_opening"]), g["thermostat_opening"], &"gauge_fill"))
+	if g.has("fan_on"): r.append(_row("t_fan", "Fan", ("on %s" % _n(float(g.get("fan_power_w", 0.0)) / 1000.0, 1, " kW")) if float(g["fan_on"]) >= 0.5 else "off"))
+	if g.has("radiator_heat_w"): r.append(_row("t_radiator", "Radiator heat", _n(float(g["radiator_heat_w"]) / 1000.0, 1, " kW")))
+	if g.has("wall_heat_w"): r.append(_row("t_wall", "Wall heat", _n(float(g["wall_heat_w"]) / 1000.0, 1, " kW")))
+	if g.has("friction_heat_w"): r.append(_row("t_friction", "Friction heat", _n(float(g["friction_heat_w"]) / 1000.0, 1, " kW")))
+	if not any:
+		r.append(_row("t_none", "Thermal model", "none fitted"))
+	r.append(_sec("Damage"))
+	if g.has("wear_friction_scale"):
+		r.append(_row("d_friction", "Engine friction", "x" + _n(g["wear_friction_scale"], 2, "")))
+		r.append(_row("d_radiator", "Radiator", _pct(g["radiator_ua_scale"]), g["radiator_ua_scale"], &"gauge_fill"))
+		r.append(_row("d_fan", "Fan flow", _pct(g["fan_flow_scale"]), g["fan_flow_scale"], &"gauge_fill"))
+	var dmg: Dictionary = simulation.get_damage_state() if simulation.has_method("get_damage_state") else {}
+	if bool(dmg.get("present", false)):
+		for p: Dictionary in dmg["parts"]:
+			var health := float(p["health"])
+			r.append(_row("d_" + str(p["id"]), str(p["label"]), "SEIZED" if bool(p["seized"]) else _pct(health), health, &"gauge_fill" if health > 0.5 else &"danger"))
+	else:
+		r.append(_row("d_none", "Part wear", "none fitted"))
+	var wheels: Array = d["wheels"]
+	var treads := 0
+	for i in range(wheels.size()):
+		var w: Dictionary = wheels[i]
+		if w.has("tread_mm"):
+			treads += 1
+			r.append(_row("d_tread%d" % i, "Tread " + str(w["name"]), _n(w["tread_mm"], 2, " mm"), clampf(float(w["tread_mm"]) / TREAD_NEW_MM, 0.0, 1.0), &"gauge_fill"))
+	if treads == 0:
+		r.append(_row("d_tread_none", "Tyre wear", "none fitted"))
+	return r
+
+func _build_engine(losses: Array, mid: Array, right: Array, with_split: bool) -> void:
+	var cols := HBoxContainer.new()
+	cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override(&"separation", int(UiTheme.token(&"space.xl")))
+	_body.add_child(cols)
+	var lcol := _column(losses)
+	lcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(lcol)
+	if with_split:
+		var mcol := _column(mid)
+		_stack = StackBar.new(UiTheme.token(&"space.xxl") * 6.0)
+		_stack.roles = SPLIT_ROLES
+		mcol.add_child(_stack)
+		mcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cols.add_child(mcol)
+	var rcol := _column(right)
+	rcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(rcol)
 
 # ---- Tyres and Suspension ---------------------------------------------------------------------------------------------
 # One block per wheel in the screen corners (FL top-left, FR top-right, RL bottom-left, RR bottom-right); the centre stays
@@ -627,6 +811,7 @@ func _free_body() -> void:
 	_cells.clear()
 	_zone_nodes.clear()
 	_gcircle = null
+	_stack = null
 
 # Text over the scene: the on-scene role with its outline; `muted` dims it, `role` picks a colour role.
 func _text(text: String, size_token: StringName, muted := false, role: StringName = &"text_on_scene") -> Label:
