@@ -402,12 +402,12 @@ func _column(items: Array) -> VBoxContainer:
 # own (RgSimulation.get_telemetry "engine"; wear from get_damage_state and the wheels); a line the car has no model for is
 # not shown, and a missing model is named "none fitted". The only arithmetic here is the rate = energy change / sim time.
 
-static func _energy_text(j: float) -> String:
+func _energy_text(j: float) -> String:
 	var a := absf(j)
-	if a >= 1.0e9: return String.num(j / 1.0e9, 2) + " GJ"
-	if a >= 1.0e6: return String.num(j / 1.0e6, 1) + " MJ"
-	if a >= 1.0e3: return String.num(j / 1.0e3, 1) + " kJ"
-	return String.num(j, 0) + " J"
+	if a >= 1.0e9: return _n(j / 1.0e9, 2, " GJ")
+	if a >= 1.0e6: return _n(j / 1.0e6, 1, " MJ")
+	if a >= 1.0e3: return _n(j / 1.0e3, 1, " kJ")
+	return _n(j, 0, " J")
 
 func _record_energy(g: Dictionary) -> Dictionary:
 	var t := float(g["sim_time_s"])
@@ -460,7 +460,7 @@ func _show_engine(d: Dictionary) -> void:
 	var split: Array = []
 	var fuel_in: float = float(energy.get("fuel_in", 0.0))
 	var mid: Array = []
-	if fuel_in > 0.0:
+	if energy.has("fuel_in"): # a fuel model is fitted: the rows exist before the engine has burnt anything
 		var shares: Array = [
 			["Heat", float(energy.get("heat", 0.0))],
 			["Pump+frict", float(energy.get("pumping", 0.0)) + float(energy.get("friction", 0.0))],
@@ -470,30 +470,32 @@ func _show_engine(d: Dictionary) -> void:
 		]
 		mid.append(_sec("Fuel to wheel"))
 		var fr := PackedFloat32Array()
+		var denom := maxf(fuel_in, 1.0) # nothing burnt yet: every share reads 0 %
 		for sh: Array in shares:
-			fr.append(maxf(0.0, float(sh[1]) / fuel_in))
-			mid.append(_row("s_" + str(sh[0]), str(sh[0]), _pct(float(sh[1]) / fuel_in), clampf(float(sh[1]) / fuel_in, 0.0, 1.0)))
-		var wheel := float(energy.get("wheel_out", 0.0)) / fuel_in
+			fr.append(maxf(0.0, float(sh[1]) / denom))
+			mid.append(_row("s_" + str(sh[0]), str(sh[0]), _pct(float(sh[1]) / denom), clampf(float(sh[1]) / denom, 0.0, 1.0)))
+		var wheel := float(energy.get("wheel_out", 0.0)) / denom
 		fr.append(maxf(0.0, wheel))
 		mid.append(_row("s_wheel", "Wheel work", _pct(wheel), clampf(wheel, 0.0, 1.0)))
 		split = [fr]
-	var right: Array = _engine_right(d, g)
-	var sig := "e%d|%d" % [1 if fuel_in > 0.0 else 0, 0]
-	for col: Array in [losses, mid, right]:
+	var temps: Array = _engine_temps(d, g)
+	var damage: Array = _engine_damage(d, g)
+	var sig := "e"
+	for col: Array in [losses, mid, temps, damage]:
 		for item: Dictionary in col:
 			sig += "|" + str(item["key"])
 	if sig != _signature:
 		_free_body()
 		_signature = sig
-		_build_engine(losses, mid, right, not split.is_empty())
-	for col: Array in [losses, mid, right]:
+		_build_engine(losses, mid, temps, damage)
+	for col: Array in [losses, mid, temps, damage]:
 		for item: Dictionary in col:
 			if not item.has("section"):
 				_put(str(item["key"]), str(item["text"]), item["role"], float(item["bar"]))
 	if not split.is_empty() and _stack != null:
 		_stack.fractions = split[0]
 
-func _engine_right(d: Dictionary, g: Dictionary) -> Array:
+func _engine_temps(d: Dictionary, g: Dictionary) -> Array:
 	var r: Array = []
 	r.append(_sec("Temperature"))
 	var any := false
@@ -509,11 +511,13 @@ func _engine_right(d: Dictionary, g: Dictionary) -> Array:
 	if g.has("friction_heat_w"): r.append(_row("t_friction", "Friction heat", _n(float(g["friction_heat_w"]) / 1000.0, 1, " kW")))
 	if not any:
 		r.append(_row("t_none", "Thermal model", "none fitted"))
+	return r
+
+func _engine_damage(d: Dictionary, g: Dictionary) -> Array:
+	var r: Array = []
 	r.append(_sec("Damage"))
 	if g.has("wear_friction_scale"):
 		r.append(_row("d_friction", "Engine friction", "x" + _n(g["wear_friction_scale"], 2, "")))
-		r.append(_row("d_radiator", "Radiator", _pct(g["radiator_ua_scale"]), g["radiator_ua_scale"], &"gauge_fill"))
-		r.append(_row("d_fan", "Fan flow", _pct(g["fan_flow_scale"]), g["fan_flow_scale"], &"gauge_fill"))
 	var dmg: Dictionary = simulation.get_damage_state() if simulation.has_method("get_damage_state") else {}
 	if bool(dmg.get("present", false)):
 		for p: Dictionary in dmg["parts"]:
@@ -532,25 +536,32 @@ func _engine_right(d: Dictionary, g: Dictionary) -> Array:
 		r.append(_row("d_tread_none", "Tyre wear", "none fitted"))
 	return r
 
-func _build_engine(losses: Array, mid: Array, right: Array, with_split: bool) -> void:
-	var cols := HBoxContainer.new()
-	cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override(&"separation", int(UiTheme.token(&"space.xl")))
-	_body.add_child(cols)
-	var lcol := _column(losses)
-	lcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cols.add_child(lcol)
-	if with_split:
-		var mcol := _column(mid)
-		_stack = StackBar.new(UiTheme.token(&"space.xxl") * 6.0)
-		_stack.roles = SPLIT_ROLES
-		mcol.add_child(_stack)
-		mcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cols.add_child(mcol)
-	var rcol := _column(right)
-	rcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cols.add_child(rcol)
+# Four blocks in the screen corners like the Tyres tab (the centre stays free for the car): losses top-left, temperatures
+# top-right, fuel-to-wheel bottom-left, damage bottom-right.
+func _build_engine(losses: Array, mid: Array, temps: Array, damage: Array) -> void:
+	var rows: Array = [[losses, temps], [mid, damage]]
+	for r in range(2):
+		if r == 1:
+			var gap := Control.new() # the free middle: the car
+			gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			_body.add_child(gap)
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_body.add_child(row)
+		var left: Array = rows[r][0]
+		var right: Array = rows[r][1]
+		var lbox := _column(left)
+		if r == 1 and not left.is_empty():
+			_stack = StackBar.new(UiTheme.token(&"space.xxl") * 5.0)
+			_stack.roles = SPLIT_ROLES
+			lbox.add_child(_stack)
+		row.add_child(lbox)
+		var spacer := Control.new()
+		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(spacer)
+		row.add_child(_column(right))
 
 # ---- Tyres and Suspension ---------------------------------------------------------------------------------------------
 # One block per wheel in the screen corners (FL top-left, FR top-right, RL bottom-left, RR bottom-right); the centre stays
