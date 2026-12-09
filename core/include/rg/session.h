@@ -1038,6 +1038,9 @@ private:
     // the next step has produced the new one (stepping thread).
     EngineSoakSettings soak_settings_;
     std::optional<double> soak_old_air_c_;
+    // A user-driven temperature change also arrives as a plain weather PRESET (the menu's temperature slider -> WeatherSync ->
+    // set_weather, ramped over seconds): the air is followed tick by tick until this tick, not only once.
+    std::uint64_t soak_follow_until_tick_ = 0;
     void note_air_before_cheat();
     void follow_cheat_air_change();
     // Live physics weather overrides (stepping thread): id and the environment time it is fully ramped in.
