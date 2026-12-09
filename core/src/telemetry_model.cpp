@@ -103,7 +103,7 @@ void build_engine_tab(const FrameSnapshot& snap, TelemetryEngine& e) {
     e.present = has_engine || p.electric_fitted;
     if (!e.present) return;
     e.sim_time_s = snap.sim_time;
-    if (L.fuel_energy_in > 0.0) {
+    if (L.fuel_energy_in > 0.0 || p.fuel_mass_kg > 0.0) { // fuel model + tank: the rows exist before the first burn
         add_loss(e, "fuel_in", "fuel", "Fuel in", L.fuel_energy_in);
         add_loss(e, "indicated", "fuel", "Indicated", L.indicated_work);
         add_loss(e, "heat", "fuel", "Heat", L.engine_heat);
