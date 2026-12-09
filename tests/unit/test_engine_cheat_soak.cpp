@@ -6,6 +6,7 @@
 //  S3 note_air_before_cheat never records                           -> owner case fails (engine stays at the natural air)
 //  S4 normal weather does not call note_air_before_cheat            -> clear case fails
 //  S5 the new Session is not given the carry (Change car)         -> Change-car case fails (engine at the natural air, no cheat)
+//  S7 cheat_follow_band_k 5 instead of 25                         -> idling-car case fails (engine stays 8 K above the old air)
 //  S6 finish_relocation does not call apply_weather_requests      -> respawn case fails (cheat not in force when priming ticks run)
 #include "rg/climate.h"
 #include "rg/engine_soak.h"
@@ -63,7 +64,7 @@ TEST_CASE("engine soak: the data file loads and rejects", "[session][thermal][we
     rg::EngineSoakSettings st;
     std::string err;
     REQUIRE(rg::load_engine_soak_settings(std::string(RG_SOURCE_DIR) + "/data/settings/engine_soak.json", st, &err));
-    CHECK(st.cheat_follow_band_k == 5.0);
+    CHECK(st.cheat_follow_band_k == 25.0);
     CHECK_FALSE(rg::load_engine_soak_settings(std::string(RG_SOURCE_DIR) + "/data/settings/nope.json", st, &err));
     CHECK(rg::follow_air_change(-5, -5, 20, 5) == 20);
     CHECK(rg::follow_air_change(90, -5, 20, 5) == 90);
@@ -99,7 +100,7 @@ TEST_CASE("engine soak: cheat in force before the first tick - a fresh spawn soa
     CHECK(thermal(s).oil_c == Catch::Approx(-30.0).margin(1.0));
 }
 
-TEST_CASE("engine soak: a warm engine is untouched, a lump 4 K off follows, one 7 K off does not, clearing shifts back",
+TEST_CASE("engine soak: a warm engine is untouched, a lump 4 K off follows, one 40 K off does not, clearing shifts back",
           "[session][thermal][weather_cheat]") {
     SECTION("warm engine") {
         rg::Session s(config());
@@ -116,7 +117,7 @@ TEST_CASE("engine soak: a warm engine is untouched, a lump 4 K off follows, one 
         rg::Session s(config());
         run(s, 30);
         const double natural = air_c(s);
-        s.world().set_engine_thermal_state(s.vehicle_id(), {natural + 4.0, natural + 7.0});
+        s.world().set_engine_thermal_state(s.vehicle_id(), {natural + 4.0, natural + 40.0});
         run(s, 2);
         const auto before = thermal(s);
         cheat_air(s, 20.0);
@@ -128,8 +129,8 @@ TEST_CASE("engine soak: a warm engine is untouched, a lump 4 K off follows, one 
         s.restore_normal_weather();
         run(s, 5);
         CHECK(thermal(s).coolant_c == Catch::Approx(before.coolant_c).margin(0.7));
-        // The oil (7 K off the natural air) now sits within the band of the cheated air, so clearing moves it back too.
-        CHECK(thermal(s).oil_c == Catch::Approx(before.oil_c - delta).margin(0.7));
+        // The oil stays far above the air on both sides of the clear, so it never moves.
+        CHECK(thermal(s).oil_c == Catch::Approx(before.oil_c).margin(0.7));
     }
 }
 
@@ -217,4 +218,23 @@ TEST_CASE("engine soak: respawn call sequence - carry, then the sync's clock and
             CHECK(s.weather_cheat_active());
         }
     }
+}
+
+// Owner try 14: "I loaded the game, have my car at ambient and change the temperature - the engine does not follow". The ICE idles
+// from the spawn, so after a couple of minutes the lumps sit a few K above the air: outside the old 5 K band, inside the 25 K one.
+TEST_CASE("engine soak: an idling car a few minutes after spawn still follows the panel's cheat",
+          "[session][thermal][weather_cheat]") {
+    rg::Session s(config());
+    run(s, 240 * 150); // 2.5 min of idling at the natural air
+    const auto idle = thermal(s);
+    const double natural = air_c(s);
+    REQUIRE(idle.coolant_c - natural > 6.0); // S7: a 5 K band would not have moved it
+    REQUIRE(idle.coolant_c - natural < 20.0);
+    cheat_air(s, -30.0);
+    run(s, 5);
+    const double delta = air_c(s) - natural;
+    CHECK(delta < -40.0);
+    CHECK(thermal(s).coolant_c == Catch::Approx(idle.coolant_c + delta).margin(1.5));
+    CHECK(thermal(s).oil_c == Catch::Approx(idle.oil_c + delta).margin(1.5));
+    CHECK(thermal(s).coolant_c < -20.0);
 }

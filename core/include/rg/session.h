@@ -132,7 +132,7 @@ public:
 struct SessionConfig {
     std::string rolling_resistance_model = "quadratic";
     // data/settings/engine_soak.json: how close to the air temperature an engine lump must be to follow a temperature cheat.
-    // Empty = the compiled default (5 K, [AS]).
+    // Empty = the compiled default (25 K, [AS]).
     std::string engine_soak_path;
     std::string aero_map_selection_path; // startup-only game-owned CFD map selection
 

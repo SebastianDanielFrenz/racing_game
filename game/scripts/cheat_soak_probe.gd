@@ -46,7 +46,7 @@ func run():
     _sim = sim
     var args = OS.get_cmdline_user_args()
     var config = args[0] if args.size() > 0 else ProjectSettings.globalize_path("res://../data/world/world_config.json")
-    var car = ProjectSettings.globalize_path("res://../data/vehicles/car_hyper.json")
+    var car = args0[3] if args0.size() > 3 else ProjectSettings.globalize_path("res://../data/vehicles/car_hyper.json")
     var surf = ProjectSettings.globalize_path("res://../data/surfaces/surfaces.json")
     var flat: bool = args0.size() > 1 and args0[1] == "flat"
     _init_world(sim, flat, config, car, surf)
@@ -54,7 +54,7 @@ func run():
     sim.start()
     await _wait_s(4.0)
     _report(sim, "natural")
-    print("PROBE cheat -> ", sim.apply_weather_cheat({"air_temp_c": -30.0}))
+    print("PROBE cheat -> ", sim.apply_weather_cheat({"type": "auto", "rain_mm_h": 0.0, "air_temp_c": -30.0, "visibility_m": 0.0, "wind_m_s": 0.0, "cloud_pct": 50.0, "rh_pct": 60.0}))
     await _wait_s(3.0)
     _report(sim, "cheat set")
     if args0.size() > 2 and args0[2] == "reset":
