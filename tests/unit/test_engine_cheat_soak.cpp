@@ -1,0 +1,132 @@
+// A soaked engine follows a temperature cheat (owner 2026-12-09). Tags [session][thermal][weather_cheat].
+//
+// RECORDED SABOTAGES (applied by hand once, each seen to fail, then reverted; see the commit message):
+//  S1 follow_air_change always returns lump_c (no shift)            -> owner case, 4 K case, clear case fail
+//  S2 follow_air_change shifts every lump (band ignored)            -> warm-engine and 7 K cases fail
+//  S3 note_air_before_cheat never records                           -> owner case fails (engine stays at the natural air)
+//  S4 normal weather does not call note_air_before_cheat            -> clear case fails
+#include "rg/climate.h"
+#include "rg/engine_soak.h"
+#include "rg/session.h"
+#include "rg/weather_cheat.h"
+#include "rg/world_config.h"
+
+#include "ps/world/world.h"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <memory>
+#include <string>
+
+namespace {
+constexpr double kLat = 50.1109, kLon = 8.6821;
+const rg::ClimateConfig& climate() {
+    static const rg::ClimateConfig c = [] {
+        std::string err;
+        auto r = rg::load_climate_config(std::string(RG_SOURCE_DIR) + "/data/world/climate.json", &err);
+        if (!r) FAIL(err);
+        return *r;
+    }();
+    return c;
+}
+rg::SessionConfig config() {
+    rg::SessionConfig c;
+    c.vehicle_json_path = std::string(RG_SOURCE_DIR) + "/data/vehicles/car_city.json";
+    c.surface_table_path = std::string(RG_SOURCE_DIR) + "/data/surfaces/surfaces.json";
+    c.engine_soak_path = std::string(RG_SOURCE_DIR) + "/data/settings/engine_soak.json";
+    c.job_workers = 1;
+    std::string err;
+    auto w = rg::make_session_weather(climate(), kLat, kLon, 0.0, {2026, 10, 14}, 12.0, 1.0, "clear", &err);
+    if (!w) FAIL(err);
+    c.weather = std::make_shared<const rg::SessionWeather>(std::move(*w));
+    return c;
+}
+void run(rg::Session& s, int n) {
+    for (int i = 0; i < n; ++i) s.step();
+}
+double air_c(rg::Session& s) { return s.world().vehicle_air(s.vehicle_id()).temperature_k - 273.15; }
+ps::drivetrain::EngineThermalState thermal(rg::Session& s) { return s.world().engine_thermal_state(s.vehicle_id()); }
+void cheat_air(rg::Session& s, double c) {
+    rg::CustomWeather cw;
+    cw.air_temp_c = c;
+    std::string err;
+    const auto p = rg::custom_weather_preset(cw, &err);
+    REQUIRE(p);
+    s.set_custom_weather(*p);
+}
+} // namespace
+
+TEST_CASE("engine soak: the data file loads and rejects", "[session][thermal][weather_cheat]") {
+    rg::EngineSoakSettings st;
+    std::string err;
+    REQUIRE(rg::load_engine_soak_settings(std::string(RG_SOURCE_DIR) + "/data/settings/engine_soak.json", st, &err));
+    CHECK(st.cheat_follow_band_k == 5.0);
+    CHECK_FALSE(rg::load_engine_soak_settings(std::string(RG_SOURCE_DIR) + "/data/settings/nope.json", st, &err));
+    CHECK(rg::follow_air_change(-5, -5, 20, 5) == 20);
+    CHECK(rg::follow_air_change(90, -5, 20, 5) == 90);
+    CHECK(rg::follow_air_change(-1, -5, 20, 5) == 24);   // 4 K off: shifted
+    CHECK(rg::follow_air_change(2, -5, 20, 5) == 2);     // 7 K off: not
+}
+
+TEST_CASE("engine soak: owner case - spawned at the natural air, cheat -30 C, engine follows, respawn keeps it",
+          "[session][thermal][weather_cheat]") {
+    rg::Session s(config());
+    run(s, 30);
+    const double natural = air_c(s);
+    REQUIRE(natural > -10.0);
+    CHECK(thermal(s).coolant_c == Catch::Approx(natural).margin(1.0));
+    CHECK(thermal(s).oil_c == Catch::Approx(natural).margin(1.0));
+    cheat_air(s, -30.0);
+    run(s, 30);
+    CHECK(air_c(s) == Catch::Approx(-30.0).margin(0.5));
+    CHECK(thermal(s).coolant_c == Catch::Approx(-30.0).margin(1.0));
+    CHECK(thermal(s).oil_c == Catch::Approx(-30.0).margin(1.0));
+    s.request_reset_to_spawn();
+    run(s, 30);
+    CHECK(thermal(s).coolant_c == Catch::Approx(-30.0).margin(1.0));
+    CHECK(thermal(s).oil_c == Catch::Approx(-30.0).margin(1.0));
+}
+
+TEST_CASE("engine soak: cheat in force before the first tick - a fresh spawn soaks at the cheated air",
+          "[session][thermal][weather_cheat]") {
+    rg::Session s(config());
+    cheat_air(s, -30.0);
+    run(s, 30);
+    CHECK(thermal(s).coolant_c == Catch::Approx(-30.0).margin(1.0));
+    CHECK(thermal(s).oil_c == Catch::Approx(-30.0).margin(1.0));
+}
+
+TEST_CASE("engine soak: a warm engine is untouched, a lump 4 K off follows, one 7 K off does not, clearing shifts back",
+          "[session][thermal][weather_cheat]") {
+    SECTION("warm engine") {
+        rg::Session s(config());
+        run(s, 30);
+        s.world().set_engine_thermal_state(s.vehicle_id(), {90.0, 100.0});
+        run(s, 2);
+        const auto before = thermal(s);
+        cheat_air(s, -30.0);
+        run(s, 2);
+        CHECK(thermal(s).coolant_c == Catch::Approx(before.coolant_c).margin(0.5));
+        CHECK(thermal(s).oil_c == Catch::Approx(before.oil_c).margin(0.5));
+    }
+    SECTION("lumps judged individually, clear shifts back") {
+        rg::Session s(config());
+        run(s, 30);
+        const double natural = air_c(s);
+        s.world().set_engine_thermal_state(s.vehicle_id(), {natural + 4.0, natural + 7.0});
+        run(s, 2);
+        const auto before = thermal(s);
+        cheat_air(s, 20.0);
+        run(s, 5);
+        const double delta = air_c(s) - natural;
+        REQUIRE(std::abs(delta) > 3.0);
+        CHECK(thermal(s).coolant_c == Catch::Approx(before.coolant_c + delta).margin(0.5));
+        CHECK(thermal(s).oil_c == Catch::Approx(before.oil_c).margin(0.5));
+        s.restore_normal_weather();
+        run(s, 5);
+        CHECK(thermal(s).coolant_c == Catch::Approx(before.coolant_c).margin(0.7));
+        // The oil (7 K off the natural air) now sits within the band of the cheated air, so clearing moves it back too.
+        CHECK(thermal(s).oil_c == Catch::Approx(before.oil_c - delta).margin(0.7));
+    }
+}

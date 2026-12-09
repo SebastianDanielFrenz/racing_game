@@ -1,0 +1,6 @@
+{
+ "format": "rg.engine_soak/1",
+ "note": "A temperature cheat (weather panel: set, change or clear) shifts every engine thermal lump (coolant, oil, block metal) that sits within cheat_follow_band_k of the OLD air temperature by the change of the air temperature; a warm engine further away is left alone. Owner 2026-12-09: 'within 5 C?'.",
+ "cheat_follow_band_k": 5.0,
+ "source": "[AS] owner's example value"
+}

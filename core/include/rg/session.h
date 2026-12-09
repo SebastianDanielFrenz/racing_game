@@ -30,6 +30,8 @@
 //    g2m::phys::PhysicsTerrainStreamer fills from TerrainModeConfig::fetch,
 //    and every tick attempt passes the clock-freeze gate first (try_step()).
 #pragma once
+
+#include "rg/engine_soak.h"
 #include <array>
 #include <set>
 #include <tuple>
@@ -129,6 +131,9 @@ public:
 
 struct SessionConfig {
     std::string rolling_resistance_model = "quadratic";
+    // data/settings/engine_soak.json: how close to the air temperature an engine lump must be to follow a temperature cheat.
+    // Empty = the compiled default (5 K, [AS]).
+    std::string engine_soak_path;
     std::string aero_map_selection_path; // startup-only game-owned CFD map selection
 
     double tick_rate_hz = 240.0;
@@ -1019,6 +1024,12 @@ private:
     std::optional<ps::environment::WeatherPresetDesc> natural_weather_; // the last set_weather preset (stepping thread)
     std::optional<ps::environment::ConditionCheckpoint> cheat_checkpoint_; // stepping thread
     std::atomic<bool> cheat_active_{false};
+    // A soaked engine follows a temperature cheat (engine_soak.h): the air temperature before the cheat took effect, kept until
+    // the next step has produced the new one (stepping thread).
+    EngineSoakSettings soak_settings_;
+    std::optional<double> soak_old_air_c_;
+    void note_air_before_cheat();
+    void follow_cheat_air_change();
     // Live physics weather overrides (stepping thread): id and the environment time it is fully ramped in.
     std::vector<std::pair<int, double>> weather_overrides_;
     std::mutex weather_mutex_;

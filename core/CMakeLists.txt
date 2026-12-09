@@ -84,6 +84,7 @@ add_library(rg_core STATIC
     src/building_footprints.cpp
     src/deck_installer.cpp
     src/flat_ground.cpp
+    src/engine_soak.cpp
     src/session.cpp
     src/aero_map_selection.cpp
     src/player_mode.cpp

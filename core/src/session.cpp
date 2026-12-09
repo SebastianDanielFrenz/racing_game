@@ -431,6 +431,10 @@ void Session::build_world_contents(const SessionConfig& config) {
                 ps::vehicle::find_aero_control_surface(vehicle_desc_.aero,vehicle_desc_.assist_unit)?"fitted":"no");
     apply_aero_map_selection(config.aero_map_selection_path,vehicle_desc_);
     // Spawn: cold soak at the air temperature of the first tick (physics_sim EngineThermal::begin_tick consumes it).
+    if (!config.engine_soak_path.empty()) {
+        std::string soak_error;
+        if (!load_engine_soak_settings(config.engine_soak_path, soak_settings_, &soak_error)) throw std::invalid_argument("Session: " + soak_error);
+    }
     if (config.engine_cold_start && vehicle_desc_.powertrain.thermal)
         vehicle_desc_.powertrain.thermal->start = ps::drivetrain::ThermalStartKind::Ambient;
     vehicle_id_ = world_->create_vehicle(vehicle_desc_, chassis_body_);
@@ -1121,6 +1125,7 @@ bool Session::step_once(bool from_loop) {
     update_soil_source();
     if (trailer_rig_ && have_vehicle_) trailer_rig_->before_step(*world_, trailer_car());
     world_->step();
+    follow_cheat_air_change();
     if (trailer_rig_ && have_vehicle_) trailer_rig_->after_step(*world_, trailer_car(), 1.0 / config_.tick_rate_hz);
     adopt_physics_channel_writes();
     if (have_vehicle_) update_damage();
@@ -2367,6 +2372,31 @@ void Session::restore_normal_weather() {
     weather_pending_.store(true, std::memory_order_release);
 }
 
+// The air temperature the engine thermal model uses is the vehicle's own air sample (VehicleAir::temperature_k).
+void Session::note_air_before_cheat() {
+    if (soak_old_air_c_ || !have_vehicle_) return; // a second request before the next step keeps the first "before"
+    const ps::environment::VehicleAir air = world_->vehicle_air(vehicle_id_);
+    if (air.valid) soak_old_air_c_ = air.temperature_k - 273.15;
+}
+
+void Session::follow_cheat_air_change() {
+    if (!soak_old_air_c_) return;
+    const double old_c = *soak_old_air_c_;
+    soak_old_air_c_.reset();
+    if (!have_vehicle_) return;
+    const ps::environment::VehicleAir air = world_->vehicle_air(vehicle_id_);
+    if (!air.valid) return;
+    const double new_c = air.temperature_k - 273.15;
+    if (new_c == old_c) return;
+    try {
+        ps::drivetrain::EngineThermalState st = world_->engine_thermal_state(vehicle_id_);
+        const double band = soak_settings_.cheat_follow_band_k;
+        const ps::drivetrain::EngineThermalState moved{follow_air_change(st.coolant_c, old_c, new_c, band),
+                                                       follow_air_change(st.oil_c, old_c, new_c, band)};
+        if (moved.coolant_c != st.coolant_c || moved.oil_c != st.oil_c) world_->set_engine_thermal_state(vehicle_id_, moved);
+    } catch (const std::exception&) {} // a vehicle without engine thermal: nothing to move
+}
+
 void Session::apply_weather_requests() {
     if (!weather_installed_ || !weather_pending_.exchange(false, std::memory_order_acq_rel)) return;
     WeatherRequests req;
@@ -2387,6 +2417,7 @@ void Session::apply_weather_requests() {
             world_->set_environment_time_scale(scale);
         }
         if (req.preset) natural_weather_ = req.preset->first;
+        if (req.normal || req.cheat) note_air_before_cheat();
         if (req.normal) {
             world_->clear_weather_overrides();
             weather_overrides_.clear();

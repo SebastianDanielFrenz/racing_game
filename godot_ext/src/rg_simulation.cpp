@@ -1,3 +1,4 @@
+#include <filesystem>
 #include <cstdio>
 #include "rg_simulation.h"
 
@@ -335,6 +336,11 @@ void RgSimulation::run_terrain_init_worker(std::string world_config_path, std::s
     config.trailer_restore = trailer_restore_;
     config.rolling_resistance_model=rolling_resistance_model_;
     config.aero_map_selection_path=aero_map_selection_path_;
+    {   // data/settings/engine_soak.json sits beside data/surfaces/: a soaked engine follows a temperature cheat
+        const std::filesystem::path soak = std::filesystem::path(surface_table_path).parent_path().parent_path() / "settings" / "engine_soak.json";
+        std::error_code ec;
+        if (std::filesystem::exists(soak, ec)) config.engine_soak_path = soak.string();
+    }
     config.surface_table_path = std::move(surface_table_path);
     config.weather = next_weather_;
     config.terrain = rg::make_terrain_mode(*world_config, terrain); // start-up blocks inside make_session below
