@@ -1606,6 +1606,38 @@ godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const 
         wheels.push_back(e);
     }
     d["wheels"] = wheels;
+    if (m.engine.present) {
+        const rg::TelemetryEngine& g = m.engine;
+        godot::Dictionary e;
+        e["sim_time_s"] = g.sim_time_s;
+        godot::Array ledger;
+        for (const rg::TelemetryLoss& l : g.ledger) {
+            godot::Dictionary row;
+            row["id"] = String(l.id.c_str());
+            row["group"] = String(l.group.c_str());
+            row["label"] = String(l.label.c_str());
+            row["energy_j"] = l.energy_j;
+            ledger.push_back(row);
+        }
+        e["ledger"] = ledger;
+        put(e, "drag_power_w", g.drag_power_w);
+        put(e, "metal_c", g.metal_c);
+        put(e, "thermostat_opening", g.thermostat_opening);
+        put(e, "fan_on", g.fan_on);
+        put(e, "fan_power_w", g.fan_power_w);
+        put(e, "radiator_heat_w", g.radiator_heat_w);
+        put(e, "wall_heat_w", g.wall_heat_w);
+        put(e, "friction_heat_w", g.friction_heat_w);
+        put(e, "coolant_flow_l_min", g.coolant_flow_l_min);
+        put(e, "charge_c", g.charge_c);
+        put(e, "exhaust_port_c", g.exhaust_port_c);
+        put(e, "turbine_inlet_c", g.turbine_inlet_c);
+        put(e, "exhaust_wall_c", g.exhaust_wall_c);
+        put(e, "wear_friction_scale", g.wear_friction_scale);
+        put(e, "radiator_ua_scale", g.radiator_ua_scale);
+        put(e, "fan_flow_scale", g.fan_flow_scale);
+        d["engine"] = e;
+    }
     return d;
 }
 

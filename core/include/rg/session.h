@@ -59,6 +59,7 @@
 #include "rg/walker.h"
 
 #include "ps/drivetrain/powertrain_state.h"
+#include "ps/drivetrain/energy_ledger.h"
 #include "ps/environment/surface_condition.h"
 #include "ps/io/surface_table.h"
 #include "ps/vehicle/vehicle_desc.h"
@@ -332,6 +333,8 @@ struct FrameSnapshot {
     ps::Motion chassis_motion{};
     std::vector<WheelSnapshot> wheels;
     ps::drivetrain::PowertrainSnapshot powertrain{};
+    // The powertrain energy ledger (cumulative J since the vehicle was created; telemetry Engine tab). Unhashed copy.
+    ps::drivetrain::PowertrainEnergy energy{};
     // Car-frame acceleration in g (physics_sim VehicleSnapshot::chassis, unhashed telemetry).
     ps::vehicle::ChassisTelemetry chassis{};
     // Tyre wear (parallel to `wheels`; empty with wear off, valid == false for a wheel without a wear model) and the

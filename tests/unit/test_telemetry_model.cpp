@@ -331,10 +331,61 @@ TEST_CASE("telemetry model: numbers never print as -0", "[telemetry]") {
 
 TEST_CASE("telemetry model: tab stepping wraps and bad values fall back", "[telemetry]") {
     CHECK(rg::telemetry_step_tab(0, 1) == 1);
-    CHECK(rg::telemetry_step_tab(2, 1) == 0);
-    CHECK(rg::telemetry_step_tab(0, -1) == 2);
+    CHECK(rg::telemetry_step_tab(3, 1) == 0);
+    CHECK(rg::telemetry_step_tab(0, -1) == 3);
+    CHECK(std::string(rg::telemetry_tab_name(3)) == "Engine");
     CHECK(rg::telemetry_step_tab(7, 0) == 0);
     CHECK(rg::telemetry_clamp_tab(-3) == 0);
     CHECK(std::string(rg::telemetry_tab_name(1)) == "Tyres");
     CHECK_FALSE(rg::telemetry_missing_fields().empty());
+}
+
+TEST_CASE("telemetry model: Engine tab copies the ledger, thermal and turbo temperatures", "[telemetry]") {
+    rg::FrameSnapshot snap;
+    snap.sim_time = 12.5;
+    snap.powertrain.engines.resize(1);
+    snap.powertrain.engines[0].t_charge_k = 313.15;
+    snap.powertrain.engines[0].turbine_inlet_k = 1073.15;
+    snap.powertrain.engines[0].exhaust_port_k = 1173.15;
+    snap.powertrain.engines[0].exhaust_wall_k = 873.15;
+    snap.powertrain.thermal.has_thermal = true;
+    snap.powertrain.thermal.metal_c = 95.0;
+    snap.powertrain.thermal.wear_friction_scale = 1.25;
+    snap.energy.fuel_energy_in = 100.0;
+    snap.energy.indicated_work = 30.0;
+    snap.energy.engine_heat = 70.0;
+    snap.energy.pumping_work = -4.0;
+    snap.energy.friction_work = -6.0;
+    snap.energy.engine_friction_loss = 1.0;
+    snap.energy.clutch_loss = 1.0;
+    snap.energy.synchro_loss = 0.5;
+    snap.energy.tyre_loss = 3.0;
+    const rg::TelemetryModel m = rg::build_telemetry(snap, rg::TelemetryStatic{}, rg::TelemetryRawInputs{});
+    REQUIRE(m.engine.present);
+    auto find = [&](const char* id) {
+        for (const rg::TelemetryLoss& l : m.engine.ledger) if (l.id == id) return l;
+        FAIL("no ledger row " << id);
+        return rg::TelemetryLoss{};
+    };
+    CHECK(find("fuel_in").energy_j == 100.0);
+    CHECK(find("pumping").energy_j == 4.0);   // booked <= 0, shown as a loss
+    CHECK(find("friction").energy_j == 7.0);  // -friction_work + the engine's own Coulomb row
+    CHECK(find("clutch").energy_j == 1.5);    // clutch + synchro
+    CHECK(find("tyre").group == "tyres");
+    CHECK(m.engine.charge_c.present);
+    CHECK(m.engine.charge_c.value == Catch::Approx(40.0));
+    CHECK(m.engine.turbine_inlet_c.value == Catch::Approx(800.0));
+    CHECK(m.engine.metal_c.value == 95.0);
+    CHECK(m.engine.wear_friction_scale.value == 1.25);
+    CHECK_FALSE(m.engine.drag_power_w.present);
+    // no engine and no motor: no tab
+    rg::FrameSnapshot bare;
+    CHECK_FALSE(rg::build_telemetry(bare, rg::TelemetryStatic{}, rg::TelemetryRawInputs{}).engine.present);
+    // a car without a fuel model has no fuel rows; without a turbo no turbo temperatures
+    rg::FrameSnapshot plain;
+    plain.powertrain.engines.resize(1);
+    const rg::TelemetryModel p = rg::build_telemetry(plain, rg::TelemetryStatic{}, rg::TelemetryRawInputs{});
+    for (const rg::TelemetryLoss& l : p.engine.ledger) CHECK(l.group != "fuel");
+    CHECK_FALSE(p.engine.charge_c.present);
+    CHECK_FALSE(p.engine.turbine_inlet_c.present);
 }

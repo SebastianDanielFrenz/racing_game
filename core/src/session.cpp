@@ -1613,6 +1613,7 @@ FrameSnapshot Session::capture_frame_snapshot() const {
     snap.chassis_pose = world_->get_pose(chassis_body_);
     snap.chassis_motion = world_->get_motion(chassis_body_);
     snap.powertrain = world_->powertrain_state(vehicle_id_);
+    snap.energy = world_->powertrain_energy(vehicle_id_);
     {   // The chassis g comes from the tick the world just published (the stepping thread is the snapshot buffer's only reader).
         const ps::WorldSnapshot& published = world_->snapshots().read();
         if (static_cast<std::size_t>(vehicle_id_.index) < published.vehicles.size())

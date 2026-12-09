@@ -58,6 +58,7 @@ const char* telemetry_tab_name(int tab) {
         case 0: return "General";
         case 1: return "Tyres";
         case 2: return "Suspension";
+        case 3: return "Engine";
         default: return "?";
     }
 }
@@ -86,6 +87,75 @@ const std::vector<std::string>& telemetry_missing_fields() {
     };
     return fields;
 }
+
+namespace {
+
+void add_loss(TelemetryEngine& e, const char* id, const char* group, const char* label, double energy_j) {
+    e.ledger.push_back({id, group, label, energy_j});
+}
+
+constexpr double kKelvin = 273.15;
+
+void build_engine_tab(const FrameSnapshot& snap, TelemetryEngine& e) {
+    const ps::drivetrain::PowertrainSnapshot& p = snap.powertrain;
+    const ps::drivetrain::PowertrainEnergy& L = snap.energy;
+    const bool has_engine = !p.engines.empty();
+    e.present = has_engine || p.electric_fitted;
+    if (!e.present) return;
+    e.sim_time_s = snap.sim_time;
+    if (L.fuel_energy_in > 0.0) {
+        add_loss(e, "fuel_in", "fuel", "Fuel in", L.fuel_energy_in);
+        add_loss(e, "indicated", "fuel", "Indicated", L.indicated_work);
+        add_loss(e, "heat", "fuel", "Heat", L.engine_heat);
+    }
+    if (has_engine) {
+        add_loss(e, "pumping", "engine", "Pumping", -L.pumping_work);
+        add_loss(e, "friction", "engine", "Friction", -L.friction_work + L.engine_friction_loss);
+        add_loss(e, "engine_out", "output", "Engine out", L.engine_out);
+        add_loss(e, "clutch", "driveline", "Clutch", L.clutch_loss + L.synchro_loss + L.engagement_loss);
+        add_loss(e, "gearbox", "driveline", "Gearbox", L.gear_loss);
+        add_loss(e, "diff", "driveline", "Diff", L.diff_loss + L.awd_clutch_loss);
+        if (L.converter_loss != 0.0) add_loss(e, "converter", "driveline", "Converter", L.converter_loss);
+        if (L.pto_clutch_loss != 0.0) add_loss(e, "pto", "driveline", "PTO", L.pto_clutch_loss);
+        if (L.shaft_damping_loss != 0.0) add_loss(e, "shaft", "driveline", "Shaft damp", L.shaft_damping_loss);
+        add_loss(e, "solver", "driveline", "Numerical", L.integrator_loss);
+    }
+    if (p.electric_fitted) {
+        add_loss(e, "motor_out", "electric", "Motor out", L.electric_out);
+        add_loss(e, "electric_loss", "electric", "Motor loss", L.electric_loss);
+        add_loss(e, "battery", "electric", "Battery draw", L.battery_draw);
+        if (L.fuel_cell_loss != 0.0) add_loss(e, "fuel_cell", "electric", "Cell loss", L.fuel_cell_loss);
+    }
+    add_loss(e, "tyre", "tyres", "Tyre slip", L.tyre_loss);
+    add_loss(e, "brake", "brakes", "Brakes", L.brake_loss);
+    add_loss(e, "wheel_out", "output", "Wheel work", L.wheel_out);
+    if (snap.aero.enabled && snap.aero.airspeed_m_s > 0.0) e.drag_power_w.set(snap.aero.drag_n * snap.aero.airspeed_m_s);
+    if (p.thermal.has_thermal) {
+        const ps::drivetrain::EngineThermalSnapshot& t = p.thermal;
+        e.metal_c.set(t.metal_c);
+        e.thermostat_opening.set(t.thermostat_opening);
+        e.fan_on.set(t.fan_on ? 1.0 : 0.0);
+        e.fan_power_w.set(t.fan_power_w);
+        e.radiator_heat_w.set(t.radiator_heat_w);
+        e.wall_heat_w.set(t.wall_heat_w);
+        e.friction_heat_w.set(t.friction_heat_w);
+        if (t.coolant_flow_l_min > 0.0) e.coolant_flow_l_min.set(t.coolant_flow_l_min);
+        e.wear_friction_scale.set(t.wear_friction_scale);
+        e.radiator_ua_scale.set(t.radiator_ua_scale);
+        e.fan_flow_scale.set(t.fan_flow_scale);
+    }
+    if (has_engine) {
+        const ps::drivetrain::EngineSoundState& s = p.engines.front();
+        if (s.t_charge_k > 0.0) e.charge_c.set(s.t_charge_k - kKelvin);
+        if (s.turbine_inlet_k > 0.0) {
+            e.turbine_inlet_c.set(s.turbine_inlet_k - kKelvin);
+            e.exhaust_port_c.set(s.exhaust_port_k - kKelvin);
+            e.exhaust_wall_c.set(s.exhaust_wall_k - kKelvin);
+        }
+    }
+}
+
+} // namespace
 
 TelemetryModel build_telemetry(const FrameSnapshot& snap, const TelemetryStatic& vehicle, const TelemetryRawInputs& raw) {
     TelemetryModel m;
@@ -195,6 +265,7 @@ TelemetryModel build_telemetry(const FrameSnapshot& snap, const TelemetryStatic&
             t.travel_share.set(w.state.suspension_travel / vehicle.wheel_travel_max_m[i]);
         m.wheels.push_back(std::move(t));
     }
+    build_engine_tab(snap, m.engine);
     return m;
 }
 
