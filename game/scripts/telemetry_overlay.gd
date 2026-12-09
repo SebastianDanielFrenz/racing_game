@@ -20,8 +20,8 @@ const TEMP_COLD_C := 40.0       # presentation colour range of the temperature s
 const TEMP_HOT_C := 110.0
 const TREAD_NEW_MM := 8.0       # presentation colour range of the tread strip: full (good) ... worn (danger)
 const CELL_W := 92.0
-const RATE_WINDOW_S := 1.0      # the losses' power is the energy change over this much sim time (short time mean)
-const ENGINE_REFRESH_S := 0.2   # the Engine tab updates at 5 Hz
+const RATE_WINDOW_S := 0.1      # the losses' power is the energy change over this much sim time (owner: no visible smoothing)
+const ENGINE_REFRESH_S := REFRESH_S   # the Engine tab updates like the other tabs (20 Hz)
 const LOSS_GROUPS := [["fuel", "Fuel"], ["engine", "Engine"], ["driveline", "Driveline"], ["tyres", "Tyres"], ["brakes", "Brakes"], ["electric", "Electric"], ["output", "Output"]]
 const SPLIT_ROLES := [&"danger", &"warning", &"info", &"text_on_scene", &"gauge_fill"] # presentation colours of the split bar
 
