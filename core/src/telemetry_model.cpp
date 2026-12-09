@@ -129,7 +129,7 @@ void build_engine_tab(const FrameSnapshot& snap, TelemetryEngine& e) {
     add_loss(e, "tyre", "tyres", "Tyre slip", L.tyre_loss);
     add_loss(e, "brake", "brakes", "Brakes", L.brake_loss);
     add_loss(e, "wheel_out", "output", "Wheel work", L.wheel_out);
-    if (snap.aero.enabled && snap.aero.airspeed_m_s > 0.0) e.drag_power_w.set(snap.aero.drag_n * snap.aero.airspeed_m_s);
+    if (snap.aero.enabled) e.drag_power_w.set(snap.aero.drag_n * snap.aero.airspeed_m_s);
     if (p.thermal.has_thermal) {
         const ps::drivetrain::EngineThermalSnapshot& t = p.thermal;
         e.metal_c.set(t.metal_c);
