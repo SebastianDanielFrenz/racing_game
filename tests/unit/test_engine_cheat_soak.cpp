@@ -186,3 +186,35 @@ TEST_CASE("engine soak: a relocation attempt applies a queued cheat before its p
     CHECK(thermal(s).coolant_c == Catch::Approx(-30.0).margin(1.0));
     CHECK(thermal(s).oil_c == Catch::Approx(-30.0).margin(1.0));
 }
+
+// The real game's call sequence for a respawn / Change car (owner try 13): the new Session adopts the carried cheat, and in the
+// same frames the sky controller's WeatherSync sends the clock and the NATURAL weather (set_environment_clock + set_weather).
+// Neither may undo the cheat, whether the clock lands forwards, backwards or on a later day.
+TEST_CASE("engine soak: respawn call sequence - carry, then the sync's clock and natural weather", "[session][thermal][weather_cheat]") {
+    rg::Session::WeatherCheatCarry carry;
+    {
+        rg::Session old_car(config());
+        run(old_car, 5);
+        cheat_air(old_car, -30.0);
+        carry = old_car.weather_cheat_carry();
+    }
+    for (const double env_s : {0.0, 3.0 * 3600.0, 20.0 * 86400.0 + 7200.0}) {
+        DYNAMIC_SECTION("clock jump to env_s " << env_s) {
+            rg::Session s(config());
+            s.restore_weather_cheat(carry);
+            rg::CustomWeather natural;
+            natural.air_temp_c = 5.0;
+            std::string err;
+            const auto preset = rg::custom_weather_preset(natural, &err);
+            REQUIRE(preset);
+            s.set_environment_clock(env_s, -1, 24.0);
+            s.set_weather(*preset, 1.0);
+            run(s, 3);
+            CHECK(thermal(s).coolant_c == Catch::Approx(-30.0).margin(1.0));
+            run(s, 120);
+            CHECK(air_c(s) == Catch::Approx(-30.0).margin(0.5));
+            CHECK(thermal(s).oil_c == Catch::Approx(-30.0).margin(1.0));
+            CHECK(s.weather_cheat_active());
+        }
+    }
+}
