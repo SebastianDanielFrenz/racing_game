@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -214,6 +215,22 @@ std::string env_or_empty(const char* name) {
     const char* value = std::getenv(name);
     return value != nullptr ? std::string(value) : std::string();
 #endif
+}
+
+// RG_LOG_CHEAT_SOAK=1: one stderr line per weather-cheat / engine-soak event (owner tries 8-13: a respawn under a cheat soaked
+// at the natural air). Cheap when off (one cached flag).
+bool cheat_soak_log_on() {
+    static const bool on = !env_or_empty("RG_LOG_CHEAT_SOAK").empty();
+    return on;
+}
+void cheat_soak_log(const char* fmt, ...) {
+    if (!cheat_soak_log_on()) return;
+    char buf[400];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    std::fprintf(stderr, "RG_CHEAT_SOAK %s\n", buf);
 }
 
 double ms_since(Clock::time_point t0) {
@@ -748,6 +765,11 @@ void Session::finish_relocation() {
     // a weather cheat queued by a Change car / garage respawn must be in force first, or the new engine soaks at the natural
     // air during those ticks (owner try 12: respawn at -30 C came up at 4 C).
     apply_weather_requests();
+    if (cheat_soak_log_on() && have_vehicle_) {
+        double coolant = -999.0;
+        try { coolant = world_->engine_thermal_state(vehicle_id_).coolant_c; } catch (...) {}
+        cheat_soak_log("relocation start tick=%llu coolant=%.1f cheat_active=%d terrain=%d", static_cast<unsigned long long>(world_->tick()), coolant, cheat_active_.load() ? 1 : 0, terrain_ ? 1 : 0);
+    }
     // The speed hint steers the streaming after the gate (physics_interest_points) until the player is that fast.
     hint_until_s_ = -1.0;
     if (target.speed_mps > 0.0 && terrain_) {
@@ -1129,6 +1151,18 @@ bool Session::step_once(bool from_loop) {
     update_soil_source();
     if (trailer_rig_ && have_vehicle_) trailer_rig_->before_step(*world_, trailer_car());
     world_->step();
+    if (cheat_soak_log_on() && have_vehicle_ && drive_tick() < 3) {
+        const ps::environment::VehicleAir air = world_->vehicle_air(vehicle_id_);
+        double coolant = -999.0, oil = -999.0;
+        try {
+            const ps::drivetrain::EngineThermalState st = world_->engine_thermal_state(vehicle_id_);
+            coolant = st.coolant_c;
+            oil = st.oil_c;
+        } catch (...) {}
+        cheat_soak_log("tick %llu (drive tick %llu) air_valid=%d air=%.1f C coolant=%.1f oil=%.1f cheat_active=%d weather=%d",
+                       static_cast<unsigned long long>(world_->tick()), static_cast<unsigned long long>(drive_tick()),
+                       air.valid ? 1 : 0, air.temperature_k - 273.15, coolant, oil, cheat_active_.load() ? 1 : 0, weather_installed_ ? 1 : 0);
+    }
     follow_cheat_air_change();
     if (trailer_rig_ && have_vehicle_) trailer_rig_->after_step(*world_, trailer_car(), 1.0 / config_.tick_rate_hz);
     adopt_physics_channel_writes();
@@ -2335,6 +2369,7 @@ void Session::install_weather() {
     world_->install_environment(std::make_shared<ps::environment::Environment>(config_.weather->climate, cfg));
     weather_installed_ = true;
     weather_day_ = cfg.fixed_day_of_year;
+    cheat_soak_log("install_weather terrain=%d tick=%llu", config_.terrain ? 1 : 0, static_cast<unsigned long long>(world_->tick()));
 }
 
 void Session::set_weather(const ps::environment::WeatherPresetDesc& preset, double ramp_s) {
@@ -2356,6 +2391,7 @@ void Session::set_custom_weather(const ps::environment::WeatherPresetDesc& prese
     std::lock_guard<std::mutex> lock(weather_mutex_);
     weather_requests_.cheat = preset;
     held_cheat_.preset = preset;
+    cheat_soak_log("cheat queued (air %.1f C) tick=%llu", preset.temp_is_override ? static_cast<double>(preset.temp_override_c) : -999.0, static_cast<unsigned long long>(world_->tick()));
     weather_requests_.normal = false;
     weather_pending_.store(true, std::memory_order_release);
 }
@@ -2375,6 +2411,7 @@ void Session::restore_normal_weather() {
     weather_requests_.cheat.reset();
     weather_requests_.snow_depth_m.reset();
     held_cheat_ = {};
+    cheat_soak_log("normal weather queued tick=%llu", static_cast<unsigned long long>(world_->tick()));
     weather_requests_.normal = true;
     weather_pending_.store(true, std::memory_order_release);
 }
@@ -2385,6 +2422,7 @@ Session::WeatherCheatCarry Session::weather_cheat_carry() const {
 }
 
 void Session::restore_weather_cheat(const WeatherCheatCarry& carry) {
+    cheat_soak_log("restore_weather_cheat preset=%d snow=%d tick=%llu", carry.preset ? 1 : 0, carry.snow_depth_m ? 1 : 0, static_cast<unsigned long long>(world_->tick()));
     if (carry.preset) set_custom_weather(*carry.preset);
     if (carry.snow_depth_m) set_snow_depth_m(*carry.snow_depth_m);
 }
@@ -2410,7 +2448,10 @@ void Session::follow_cheat_air_change() {
         const double band = soak_settings_.cheat_follow_band_k;
         const ps::drivetrain::EngineThermalState moved{follow_air_change(st.coolant_c, old_c, new_c, band),
                                                        follow_air_change(st.oil_c, old_c, new_c, band)};
-        if (moved.coolant_c != st.coolant_c || moved.oil_c != st.oil_c) world_->set_engine_thermal_state(vehicle_id_, moved);
+        if (moved.coolant_c != st.coolant_c || moved.oil_c != st.oil_c) {
+            cheat_soak_log("shift soaked engine: air %.1f -> %.1f C, coolant %.1f -> %.1f oil %.1f -> %.1f", old_c, new_c, st.coolant_c, moved.coolant_c, st.oil_c, moved.oil_c);
+            world_->set_engine_thermal_state(vehicle_id_, moved);
+        }
     } catch (const std::exception&) {} // a vehicle without engine thermal: nothing to move
 }
 
@@ -2434,6 +2475,7 @@ void Session::apply_weather_requests() {
             world_->set_environment_time_scale(scale);
         }
         if (req.preset) natural_weather_ = req.preset->first;
+        cheat_soak_log("apply requests tick=%llu cheat=%d normal=%d preset=%d snow=%d", static_cast<unsigned long long>(world_->tick()), req.cheat ? 1 : 0, req.normal ? 1 : 0, req.preset ? 1 : 0, req.snow_depth_m ? 1 : 0);
         if (req.normal || req.cheat) note_air_before_cheat();
         if (req.normal) {
             world_->clear_weather_overrides();
