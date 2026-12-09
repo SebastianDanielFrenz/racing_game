@@ -6,6 +6,8 @@
 //  S3 note_air_before_cheat never records                           -> owner case fails (engine stays at the natural air)
 //  S4 normal weather does not call note_air_before_cheat            -> clear case fails
 //  S5 the new Session is not given the carry (Change car)         -> Change-car case fails (engine at the natural air, no cheat)
+//  S7 cheat_follow_band_k 5 instead of 25                         -> idling-car case fails (engine stays 8 K above the old air)
+//  S8 the preset path does not call note_air_before_cheat         -> menu-slider case fails (engine stays at the old air)
 //  S6 finish_relocation does not call apply_weather_requests      -> respawn case fails (cheat not in force when priming ticks run)
 #include "rg/climate.h"
 #include "rg/engine_soak.h"
@@ -63,7 +65,7 @@ TEST_CASE("engine soak: the data file loads and rejects", "[session][thermal][we
     rg::EngineSoakSettings st;
     std::string err;
     REQUIRE(rg::load_engine_soak_settings(std::string(RG_SOURCE_DIR) + "/data/settings/engine_soak.json", st, &err));
-    CHECK(st.cheat_follow_band_k == 5.0);
+    CHECK(st.cheat_follow_band_k == 25.0);
     CHECK_FALSE(rg::load_engine_soak_settings(std::string(RG_SOURCE_DIR) + "/data/settings/nope.json", st, &err));
     CHECK(rg::follow_air_change(-5, -5, 20, 5) == 20);
     CHECK(rg::follow_air_change(90, -5, 20, 5) == 90);
@@ -99,7 +101,7 @@ TEST_CASE("engine soak: cheat in force before the first tick - a fresh spawn soa
     CHECK(thermal(s).oil_c == Catch::Approx(-30.0).margin(1.0));
 }
 
-TEST_CASE("engine soak: a warm engine is untouched, a lump 4 K off follows, one 7 K off does not, clearing shifts back",
+TEST_CASE("engine soak: a warm engine is untouched, a lump 4 K off follows, one 40 K off does not, clearing shifts back",
           "[session][thermal][weather_cheat]") {
     SECTION("warm engine") {
         rg::Session s(config());
@@ -116,7 +118,7 @@ TEST_CASE("engine soak: a warm engine is untouched, a lump 4 K off follows, one 
         rg::Session s(config());
         run(s, 30);
         const double natural = air_c(s);
-        s.world().set_engine_thermal_state(s.vehicle_id(), {natural + 4.0, natural + 7.0});
+        s.world().set_engine_thermal_state(s.vehicle_id(), {natural + 4.0, natural + 40.0});
         run(s, 2);
         const auto before = thermal(s);
         cheat_air(s, 20.0);
@@ -128,8 +130,8 @@ TEST_CASE("engine soak: a warm engine is untouched, a lump 4 K off follows, one 
         s.restore_normal_weather();
         run(s, 5);
         CHECK(thermal(s).coolant_c == Catch::Approx(before.coolant_c).margin(0.7));
-        // The oil (7 K off the natural air) now sits within the band of the cheated air, so clearing moves it back too.
-        CHECK(thermal(s).oil_c == Catch::Approx(before.oil_c - delta).margin(0.7));
+        // The oil stays far above the air on both sides of the clear, so it never moves.
+        CHECK(thermal(s).oil_c == Catch::Approx(before.oil_c).margin(0.7));
     }
 }
 
@@ -216,5 +218,54 @@ TEST_CASE("engine soak: respawn call sequence - carry, then the sync's clock and
             CHECK(thermal(s).oil_c == Catch::Approx(-30.0).margin(1.0));
             CHECK(s.weather_cheat_active());
         }
+    }
+}
+
+// Owner try 14: "I loaded the game, have my car at ambient and change the temperature - the engine does not follow". The ICE idles
+// from the spawn, so after a couple of minutes the lumps sit a few K above the air: outside the old 5 K band, inside the 25 K one.
+TEST_CASE("engine soak: an idling car a few minutes after spawn still follows the panel's cheat",
+          "[session][thermal][weather_cheat]") {
+    rg::Session s(config());
+    run(s, 240 * 150); // 2.5 min of idling at the natural air
+    const auto idle = thermal(s);
+    const double natural = air_c(s);
+    REQUIRE(idle.coolant_c - natural > 6.0); // S7: a 5 K band would not have moved it
+    REQUIRE(idle.coolant_c - natural < 20.0);
+    cheat_air(s, -30.0);
+    run(s, 5);
+    const double delta = air_c(s) - natural;
+    CHECK(delta < -40.0);
+    CHECK(thermal(s).coolant_c == Catch::Approx(idle.coolant_c + delta).margin(1.5));
+    CHECK(thermal(s).oil_c == Catch::Approx(idle.oil_c + delta).margin(1.5));
+    CHECK(thermal(s).coolant_c < -20.0);
+}
+
+// Owner try 15 log: the menu's temperature slider reaches the Session as a plain weather PRESET (WeatherSync -> set_weather, a 1 s
+// ramp), never as a cheat (cheat_active stayed 0, no shift). An engine at ambient must follow that too, tick by tick while it ramps.
+TEST_CASE("engine soak: the menu slider's preset request moves an engine at ambient", "[session][thermal][weather_cheat]") {
+    rg::Session s(config());
+    run(s, 240 * 60);
+    const auto before = thermal(s);
+    const double natural = air_c(s);
+    rg::CustomWeather w;
+    w.air_temp_c = -30.0;
+    std::string err;
+    const auto preset = rg::custom_weather_preset(w, &err);
+    REQUIRE(preset);
+    s.set_weather(*preset, 1.0); // what WeatherSync sends for a temperature change
+    run(s, 240 * 4);
+    CHECK_FALSE(s.weather_cheat_active());
+    const double delta = air_c(s) - natural;
+    REQUIRE(delta < -40.0);
+    CHECK(thermal(s).coolant_c == Catch::Approx(before.coolant_c + delta).margin(2.0)); // S8: no follow on a preset request
+    CHECK(thermal(s).oil_c == Catch::Approx(before.oil_c + delta).margin(2.0));
+    SECTION("a warm engine keeps its heat") {
+        rg::Session w2(config());
+        run(w2, 30);
+        w2.world().set_engine_thermal_state(w2.vehicle_id(), {90.0, 100.0});
+        run(w2, 2);
+        w2.set_weather(*preset, 1.0);
+        run(w2, 240 * 4);
+        CHECK(thermal(w2).coolant_c > 80.0);
     }
 }

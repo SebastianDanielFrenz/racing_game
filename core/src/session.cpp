@@ -2437,12 +2437,14 @@ void Session::note_air_before_cheat() {
 void Session::follow_cheat_air_change() {
     if (!soak_old_air_c_) return;
     const double old_c = *soak_old_air_c_;
-    soak_old_air_c_.reset();
+    const bool keep_following = world_->tick() < soak_follow_until_tick_;
+    if (!keep_following) soak_old_air_c_.reset();
     if (!have_vehicle_) return;
     const ps::environment::VehicleAir air = world_->vehicle_air(vehicle_id_);
     if (!air.valid) return;
     const double new_c = air.temperature_k - 273.15;
     if (new_c == old_c) return;
+    if (keep_following) soak_old_air_c_ = new_c;
     try {
         ps::drivetrain::EngineThermalState st = world_->engine_thermal_state(vehicle_id_);
         const double band = soak_settings_.cheat_follow_band_k;
@@ -2506,6 +2508,11 @@ void Session::apply_weather_requests() {
         }
         if (req.preset && !req.normal && !cheat_active_.load(std::memory_order_relaxed)) {
             const double ramp = req.preset->second;
+            // The menu's temperature slider (and every other user-driven weather change) arrives here: an engine at ambient
+            // follows the air while it ramps, then the follow ends.
+            note_air_before_cheat();
+            soak_follow_until_tick_ = world_->tick() + static_cast<std::uint64_t>((ramp + 1.5) * config_.tick_rate_hz) + 1;
+            cheat_soak_log("preset request: follow air until tick %llu (ramp %.1f s)", static_cast<unsigned long long>(soak_follow_until_tick_), ramp);
             double now = 0;
             if (req.clock) now = std::get<0>(*req.clock);
             else if (const auto* e = world_->environment_snapshot()) now = e->t_env_s;

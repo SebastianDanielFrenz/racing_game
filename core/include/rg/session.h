@@ -132,7 +132,7 @@ public:
 struct SessionConfig {
     std::string rolling_resistance_model = "quadratic";
     // data/settings/engine_soak.json: how close to the air temperature an engine lump must be to follow a temperature cheat.
-    // Empty = the compiled default (5 K, [AS]).
+    // Empty = the compiled default (25 K, [AS]).
     std::string engine_soak_path;
     std::string aero_map_selection_path; // startup-only game-owned CFD map selection
 
@@ -1038,6 +1038,9 @@ private:
     // the next step has produced the new one (stepping thread).
     EngineSoakSettings soak_settings_;
     std::optional<double> soak_old_air_c_;
+    // A user-driven temperature change also arrives as a plain weather PRESET (the menu's temperature slider -> WeatherSync ->
+    // set_weather, ramped over seconds): the air is followed tick by tick until this tick, not only once.
+    std::uint64_t soak_follow_until_tick_ = 0;
     void note_air_before_cheat();
     void follow_cheat_air_change();
     // Live physics weather overrides (stepping thread): id and the environment time it is fully ramped in.

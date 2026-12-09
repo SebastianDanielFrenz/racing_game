@@ -1,6 +1,6 @@
 {
  "format": "rg.engine_soak/1",
- "note": "A temperature cheat (weather panel: set, change or clear) shifts every engine thermal lump (coolant, oil, block metal) that sits within cheat_follow_band_k of the OLD air temperature by the change of the air temperature; a warm engine further away is left alone. Owner 2026-12-09: 'within 5 C?'.",
- "cheat_follow_band_k": 5.0,
- "source": "[AS] owner's example value"
+ "note": "A temperature cheat (weather panel: set, change or clear) shifts every engine thermal lump (coolant, oil, block metal) that sits within cheat_follow_band_k of the OLD air temperature by the change of the air temperature; a warm running engine further away keeps its heat. 25 K because a parked car with the ICE idling is already 5-15 K above the air after a few minutes (owner try 14: at 5 K the cheat never reached his car at 'ambient'); a fully warm engine is 60+ K above.",
+ "cheat_follow_band_k": 25.0,
+ "source": "[AS] raised from the owner's 5 K example"
 }
