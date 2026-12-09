@@ -249,6 +249,8 @@ func refresh() -> void:
 			_show_general(d)
 		1:
 			_show_wheels(d, true)
+		3:
+			_show_engine(d)
 		_:
 			_show_wheels(d, false)
 
