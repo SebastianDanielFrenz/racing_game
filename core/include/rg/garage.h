@@ -84,7 +84,7 @@ struct DriveSelection {
     CabinLevels cabin;
     std::string cabin_shell;   // the shell the level was resolved with ("" = none)
     std::string cabin_error;   // why the car has no cabin level (unknown shell ...); "" = fine
-    std::optional<CarSpeakers> speakers; // the radio's speaker character (rg/car_speakers.h); empty = flat (no data for this car)
+    std::optional<SpeakerProfile> speakers; // the radio's sound for the audio system fitted (rg/car_speakers.h); empty = flat
     PartTree parts;            // the driven car's part-mass tree (rg/part_mass.h); when parts.ok, chassis.mass_kg == parts.chassis_kg
     std::string warning;       // e.g. the saved setup no longer validates and the stock car is used
     // Damage model (rg/damage.h): the rules file and this car's saved health (<user dir>/garage/damage/<id>.json, which

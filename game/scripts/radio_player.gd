@@ -31,6 +31,7 @@ var _data_dir := ""
 var _api_key := ""
 var _base_url := ""
 var _bus := -1
+var _eq: AudioEffectEQ6
 var _hp: AudioEffectHighPassFilter
 var _lp: AudioEffectLowPassFilter
 var _players: Array[AudioStreamPlayer] = []
@@ -97,11 +98,17 @@ func _setup_audio() -> void:
 		_lp.db = AudioEffectFilter.FILTER_24DB
 		_hp.cutoff_hz = 20.0
 		_lp.cutoff_hz = 20000.0
+		_eq = AudioEffectEQ6.new()
 		AudioServer.add_bus_effect(_bus, _hp)
 		AudioServer.add_bus_effect(_bus, _lp)
+		AudioServer.add_bus_effect(_bus, _eq)
 	else:
 		_hp = AudioServer.get_bus_effect(_bus, 0)
 		_lp = AudioServer.get_bus_effect(_bus, 1)
+		_eq = AudioServer.get_bus_effect(_bus, 2)
+	# every effect starts bypassed: a profile that changes nothing (HiFi, "Car speaker sound" off) must leave the signal untouched
+	for i in range(3):
+		AudioServer.set_bus_effect_enabled(_bus, i, false)
 	for i in range(2):
 		var p := AudioStreamPlayer.new()
 		p.bus = BUS_NAME
@@ -625,13 +632,31 @@ func _apply_mix() -> void:
 		listener["car_highpass_hz"] = float(speakers.get("highpass_hz", 0.0))
 		listener["car_lowpass_hz"] = float(speakers.get("lowpass_hz", 0.0))
 		listener["car_gain_db"] = float(speakers.get("gain_db", 0.0))
+		listener["car_eq_db"] = speakers.get("eq_db", PackedFloat32Array())
+		listener["car_muted"] = bool(speakers.get("muted", false))
 	var m: Dictionary = radio.get_mix(listener, paused, master_volume)
 	AudioServer.set_bus_volume_db(_bus, linear_to_db(maxf(float(m.get("gain", 0.0)), 0.0001)))
 	AudioServer.set_bus_mute(_bus, float(m.get("gain", 0.0)) <= 0.0)
 	var hp := float(m.get("highpass_hz", 0.0))
 	var lp := float(m.get("lowpass_hz", 0.0))
-	_hp.cutoff_hz = hp if hp > 0.0 else 20.0
-	_lp.cutoff_hz = lp if lp > 0.0 else 20000.0
+	# A stage that has nothing to do is DISABLED on the bus, not set to 20 Hz / 20 kHz: with the HiFi profile (all zero) the signal
+	# passes untouched. Enabling is only changed on a change (set_bus_effect_enabled resets the effect's state).
+	var eq: PackedFloat32Array = m.get("eq_db", PackedFloat32Array())
+	var eq_on := false
+	for i in range(mini(eq.size(), 6)):
+		_eq.set_band_gain_db(i, eq[i])
+		eq_on = eq_on or absf(eq[i]) > 0.0
+	_set_effect(0, hp > 0.0)
+	_set_effect(1, lp > 0.0)
+	_set_effect(2, eq_on)
+	if hp > 0.0:
+		_hp.cutoff_hz = hp
+	if lp > 0.0:
+		_lp.cutoff_hz = lp
+
+func _set_effect(index: int, on: bool) -> void:
+	if AudioServer.is_bus_effect_enabled(_bus, index) != on:
+		AudioServer.set_bus_effect_enabled(_bus, index, on)
 
 func _inside_cabin() -> bool:
 	if camera_director == null:

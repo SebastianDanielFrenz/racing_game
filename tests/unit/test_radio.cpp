@@ -842,24 +842,56 @@ TEST_CASE("radio: the title comes with the Play command, formats are filtered", 
     CHECK(doc->tracks[2].format.empty());
 }
 
-// Per-car speaker data (owner 2026-12-11). Recorded sabotage: preset resolution uses the preset's own id -> the preset case fails.
-TEST_CASE("radio: car speaker data", "[radio][car_speakers]") {
+// Speaker profiles (owner 2026-12-11: the audio system is an upgradable part; HiFi = the file 1:1). Recorded sabotages: R1 a profile with
+// an EQ band counts as flat (is_flat ignores eq_db) -> the HiFi / flat cases fail; R2 the muted profile is not silent in mix() -> "no
+// speakers" fails.
+TEST_CASE("radio: speaker profiles", "[radio][car_speakers]") {
     std::string err;
     auto t = rg::load_car_speakers(std::string(RG_SOURCE_DIR) + "/data/vehicles/car_speakers.json", &err);
     INFO(err);
     REQUIRE(t);
-    REQUIRE(t->find("car_hyper"));
-    CHECK(t->find("car_hyper")->highpass_hz < t->find("car_sedan")->highpass_hz); // the hypercar's system is the lighter one
-    CHECK(t->find("car_city")->highpass_hz > t->find("car_sedan")->highpass_hz);  // a small hatchback cuts more bass
-    CHECK(t->find("no_such_car") == nullptr);                                       // no data = flat
-    // every entry is a plausible filter
-    for (const auto& [id, sp] : t->cars) { CHECK(sp.highpass_hz >= 0); CHECK((sp.lowpass_hz == 0 || sp.lowpass_hz > sp.highpass_hz)); }
+    for (const char* k : {"audio_basic", "audio_system", "audio_coax", "audio_premium", "audio_component", "audio_hifi", "audio_boomy"}) CHECK(t->find(k));
+    // HiFi changes nothing; every other profile changes something
+    CHECK(t->find("audio_hifi")->is_flat());
+    for (const char* k : {"audio_basic", "audio_system", "audio_coax", "audio_premium", "audio_component", "audio_boomy"}) CHECK_FALSE(t->find(k)->is_flat());
+    // the character: cheap cones cut more bass than the premium set; the bass-heavy sub boosts the bottom most
+    CHECK(t->find("audio_basic")->highpass_hz > t->find("audio_premium")->highpass_hz);
+    CHECK(t->find("audio_boomy")->eq_db[0] > t->find("audio_premium")->eq_db[0]);
+    CHECK(t->find("audio_basic")->lowpass_hz < t->find("audio_premium")->lowpass_hz);
+    // fitting: no slot = flat; empty slot = muted; a part without a profile = flat
+    CHECK_FALSE(rg::speaker_profile_for(*t, false, "audio_basic"));
+    const auto none = rg::speaker_profile_for(*t, true, "");
+    REQUIRE(none);
+    CHECK(none->muted);
+    CHECK(rg::speaker_profile_for(*t, true, "audio_hifi")->is_flat());
+    CHECK_FALSE(rg::speaker_profile_for(*t, true, "audio_unknown"));
     // strict parsing
-    CHECK_FALSE(rg::parse_car_speakers(R"({"format":"rg.car_speakers/1","cars":{"a":{"highpass_hz":-5}}})", &err));
-    CHECK(rg::parse_car_speakers(R"({"format":"rg.car_speakers/1","cars":{"a":{"highpass_hz":200,"lowpass_hz":1500}}})", &err)); // valid: 1500 > 200
-    CHECK_FALSE(rg::parse_car_speakers(R"({"format":"rg.car_speakers/1","cars":{"a":{"hp":50}}})", &err));
-    CHECK_FALSE(rg::parse_car_speakers(R"({"format":"rg.car_speakers/2","cars":{}})", &err));
-    // the setting
+    const std::string head = R"({"format":"rg.car_speakers/2","profiles":{"a":)";
+    CHECK_FALSE(rg::parse_car_speakers(head + R"({"highpass_hz":-5}}})", &err));
+    CHECK_FALSE(rg::parse_car_speakers(head + R"({"eq_db":[1,2,3]}}})", &err));
+    CHECK_FALSE(rg::parse_car_speakers(head + R"({"eq_db":[1,2,3,4,5,40]}}})", &err));
+    CHECK_FALSE(rg::parse_car_speakers(head + R"({"hp":50}}})", &err));
+    CHECK_FALSE(rg::parse_car_speakers(R"({"format":"rg.car_speakers/1","profiles":{}})", &err));
+    CHECK(rg::parse_car_speakers(head + R"({"highpass_hz":200,"lowpass_hz":1500,"eq_db":[1,2,3,4,5,6]}}})", &err));
+    // the radio mix: inside = the profile, outside = the body muffling only, no speakers = silent
+    Rig r;
+    r.radio.set_power(true);
+    r.run(cruise(25), 2);
+    rg::RadioListener in;
+    in.inside_cabin = true;
+    const auto flat = r.radio.mix(in, false, 1.0);
+    rg::RadioListener car = in;
+    car.car_highpass_hz = 70; car.car_lowpass_hz = 12000; car.car_eq_db[0] = 3; car.car_eq_db[4] = -2;
+    const auto mc = r.radio.mix(car, false, 1.0);
+    CHECK(mc.eq_db[0] == 3); CHECK(mc.eq_db[4] == -2); CHECK(mc.highpass_hz == 70);
+    for (int i = 0; i < 6; ++i) CHECK(flat.eq_db[i] == 0);
+    car.inside_cabin = false;
+    const auto mo = r.radio.mix(car, false, 1.0);
+    CHECK(mo.eq_db[0] == 0); CHECK(mo.highpass_hz == 0); CHECK(mo.lowpass_hz == 800); // the body muffling only
+    car.car_muted = true;
+    CHECK(r.radio.mix(car, false, 1.0).gain < 1e-6);
+    car.inside_cabin = true;
+    CHECK(r.radio.mix(car, false, 1.0).gain < 1e-6); // R2
     const auto* def = rg::find_setting("audio.radio_car_speakers");
     REQUIRE(def);
     CHECK(std::get<bool>(def->default_value));

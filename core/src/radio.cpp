@@ -313,9 +313,11 @@ RadioMix Radio::mix(const RadioListener& l, bool paused, double master_volume) c
         m.lowpass_hz = cfg_.outside_lowpass_hz;
     } else {
         m.highpass_hz = l.car_highpass_hz;
+        for (int i = 0; i < 6; ++i) m.eq_db[i] = l.car_eq_db[i];
         m.lowpass_hz = l.car_lowpass_hz;
         db += l.car_gain_db;
     }
+    if (l.car_muted) db = -200.0; // no speakers: nothing to hear, inside or outside
     m.gain = power_ && playing_ ? std::clamp(volume_ * master_volume, 0.0, 1.0) * std::pow(10.0, db / 20.0) : 0.0;
     return m;
 }

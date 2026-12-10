@@ -712,6 +712,10 @@ godot::Dictionary RgGarage::prepare_drive(const String& id) {
             speakers["highpass_hz"] = s.speakers->highpass_hz;
             speakers["lowpass_hz"] = s.speakers->lowpass_hz;
             speakers["gain_db"] = s.speakers->gain_db;
+            godot::PackedFloat32Array eq;
+            for (double g : s.speakers->eq_db) eq.push_back(static_cast<float>(g));
+            speakers["eq_db"] = eq;
+            speakers["muted"] = s.speakers->muted;
         }
         d["speakers"] = speakers;
     }

@@ -211,8 +211,16 @@ Dictionary RgRadio::get_mix(const Dictionary& l, bool paused, double master_volu
     ls.car_highpass_hz = num(l, "car_highpass_hz", 0);
     ls.car_lowpass_hz = num(l, "car_lowpass_hz", 0);
     ls.car_gain_db = num(l, "car_gain_db", 0);
+    ls.car_muted = static_cast<bool>(l.get("car_muted", false));
+    if (l.has("car_eq_db")) {
+        const godot::PackedFloat32Array eq = l["car_eq_db"];
+        for (int i = 0; i < 6 && i < eq.size(); ++i) ls.car_eq_db[i] = eq[i];
+    }
     const rg::RadioMix m = radio_->mix(ls, paused, master_volume);
     d["gain"] = m.gain; d["highpass_hz"] = m.highpass_hz; d["lowpass_hz"] = m.lowpass_hz;
+    godot::PackedFloat32Array eq;
+    for (double g : m.eq_db) eq.push_back(static_cast<float>(g));
+    d["eq_db"] = eq;
     return d;
 }
 

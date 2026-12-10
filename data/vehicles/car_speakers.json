@@ -1,20 +1,13 @@
 {
-  "format": "rg.car_speakers/1",
-  "source": "[AS] all values are assumptions about the character of each car's factory speakers, not measurements: highpass_hz = where the bass stops (small door speakers), lowpass_hz = where the treble rolls off (0 = full range), gain_db = level of the car's system against the radio's reference. A car without an entry has no filter at all. Presets use their base car's entry.",
-  "cars": {
-    "car_hyper":        {"highpass_hz": 45,  "lowpass_hz": 0,     "gain_db": 0, "note": "light and nearly flat: a good system"},
-    "car_hyper_n2o":    {"highpass_hz": 45,  "lowpass_hz": 0,     "gain_db": 0},
-    "car_sedan":        {"highpass_hz": 90,  "lowpass_hz": 14000, "gain_db": 0, "note": "modest bass cut"},
-    "car_sedan_rwd":    {"highpass_hz": 90,  "lowpass_hz": 14000, "gain_db": 0},
-    "car_sedan_awd":    {"highpass_hz": 90,  "lowpass_hz": 14000, "gain_db": 0},
-    "car_sedan_gen_n2o":{"highpass_hz": 90,  "lowpass_hz": 14000, "gain_db": 0},
-    "car_electric":     {"highpass_hz": 70,  "lowpass_hz": 15000, "gain_db": 0},
-    "car_generic_suv":  {"highpass_hz": 80,  "lowpass_hz": 14000, "gain_db": 0},
-    "car_toyama_xr":    {"highpass_hz": 90,  "lowpass_hz": 14000, "gain_db": 0},
-    "car_phoenix_455":  {"highpass_hz": 110, "lowpass_hz": 10000, "gain_db": 0, "note": "an older car: smaller speakers"},
-    "car_gt70":         {"highpass_hz": 110, "lowpass_hz": 10000, "gain_db": 0},
-    "car_city":         {"highpass_hz": 150, "lowpass_hz": 9000,  "gain_db": 0, "note": "a small hatchback: two small speakers"},
-    "car_city_bigbay":  {"highpass_hz": 150, "lowpass_hz": 9000,  "gain_db": 0},
-    "car_runabout":     {"highpass_hz": 250, "lowpass_hz": 5000,  "gain_db": -3, "note": "a vintage tourer: a tinny aftermarket set"}
+  "format": "rg.car_speakers/2",
+  "source": "The radio's sound inside the car, one profile per audio part (data/vehicles/part_masses.json, slot audio; chosen with the garage option trim_audio). highpass_hz / lowpass_hz = where bass and treble stop, eq_db = six peaking bands at 32 / 100 / 320 / 1000 / 3200 / 10000 Hz, gain_db = level. All numbers are [AS] estimates shaped by published observations, not measurements of a product: (1) factory door speakers are small mid-woofers with little output below ~60-100 Hz and a rolled-off top (Crutchfield's RTA comparison of factory and aftermarket speakers https://www.crutchfield.com/learn/mad-science-speaker-project.html and https://www.crutchfield.com/learn/labs-aftermarket-vs-factory-sound.html; a measured door driver behaves like a midrange with a resonance around 700-800 Hz https://www.bestcaraudio.com/understanding-speaker-quality-oem-speakers/); (2) cheap cones are harsh around 2-4 kHz (same sources); (3) listeners prefer a bass lift over a flat curve - Olive and Welti's preferred-response work for headphones (Harman target) and in-vehicle preference reports of a bass-heavy, slightly treble-reduced balance; a small cabin also adds low-frequency gain below ~60 Hz, which the premium, component and subwoofer profiles carry as a shelf; (4) the HiFi profile is flat on purpose: the radio then sounds exactly like the file. No brand is named; the profiles are generic types.",
+  "profiles": {
+    "audio_basic":     {"highpass_hz": 95, "lowpass_hz": 9000,  "gain_db": 0,  "eq_db": [0, -1, 0, 1, 2.5, -3],    "source": "[AS] paper cones: bass gone below ~100 Hz, a presence bump at 2-4 kHz, dull top"},
+    "audio_system":    {"highpass_hz": 70, "lowpass_hz": 12000, "gain_db": 0,  "eq_db": [1, 1, 0, 0, 1.5, -2],     "source": "[AS] ordinary factory set: small cabin gain at the bottom, slightly bright, rolled-off top"},
+    "audio_coax":      {"highpass_hz": 55, "lowpass_hz": 15000, "gain_db": 0,  "eq_db": [1, 1.5, -0.5, 0, 1, 0],   "source": "[AS] aftermarket coaxials: a little more bass, cleaner treble"},
+    "audio_premium":   {"highpass_hz": 40, "lowpass_hz": 17000, "gain_db": 0,  "eq_db": [3, 2, 0, 0, 0, -0.5],     "source": "[AS] factory premium: full range with a gentle bass lift (the preference-driven shelf)"},
+    "audio_component": {"highpass_hz": 28, "lowpass_hz": 18000, "gain_db": 0,  "eq_db": [4, 2.5, 0, 0, -0.5, 0],    "source": "[AS] component speakers + small sub: deep, tight bass, clear treble"},
+    "audio_hifi":      {"source": "[AS] flat by definition: no filter, no EQ, no gain - the radio is the file"},
+    "audio_boomy":     {"highpass_hz": 24, "lowpass_hz": 12000, "gain_db": -3, "eq_db": [9, 7, 2, -1.5, -1, -2],  "source": "[AS] a large boxed sub: strong bass boom, recessed mids; the gain trim keeps the total level near the others"}
   }
 }

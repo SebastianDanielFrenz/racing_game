@@ -1170,10 +1170,52 @@
       "label": "Audio system",
       "group": "Weight reduction",
       "area": "overview",
-      "help": "Take the head unit, amplifier and speakers out. The car shows it only where its model has a separate part for it.",
+      "help": "The car's head unit, amplifier and speakers. They set how the radio sounds inside the car (and weigh something); remove them for a stripped race car and the radio is silent. The car shows it only where its model has a separate part for it.",
       "kind": "part_choice",
       "slot": "audio",
       "parts": [
+        {
+          "id": "audio_basic",
+          "label": "Basic paper cones",
+          "mass_key": "audio_basic",
+          "detail": "Cheap paper-cone speakers: thin bass, a harsh upper midrange, dull treble. Stock in small and minimal cars."
+        },
+        {
+          "id": "audio_system",
+          "label": "Factory standard",
+          "mass_key": "audio_system",
+          "detail": "The ordinary factory system: modest bass, a slightly bright midrange, rolled-off treble."
+        },
+        {
+          "id": "audio_coax",
+          "label": "Aftermarket coaxial",
+          "mass_key": "audio_coax",
+          "detail": "Better cones and tweeters: a bit more bass, cleaner treble."
+        },
+        {
+          "id": "audio_premium",
+          "label": "Factory premium",
+          "mass_key": "audio_premium",
+          "detail": "A brand-name factory system with an amplifier: full range, a gentle bass lift, smooth treble."
+        },
+        {
+          "id": "audio_component",
+          "label": "Component + subwoofer",
+          "mass_key": "audio_component",
+          "detail": "Separate tweeters and woofers plus a small sub: deep bass, clear treble."
+        },
+        {
+          "id": "audio_hifi",
+          "label": "HiFi",
+          "mass_key": "audio_hifi",
+          "detail": "Audiophile reference: flat. The radio sounds exactly like the music file."
+        },
+        {
+          "id": "audio_boomy",
+          "label": "Bass-heavy subwoofer",
+          "mass_key": "audio_boomy",
+          "detail": "A big boxed sub: a strong bass boom, recessed midrange."
+        },
         {
           "id": "removed",
           "label": "Removed",

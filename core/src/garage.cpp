@@ -1192,9 +1192,14 @@ DriveSelection Garage::prepare_drive(const std::string& id) {
 
     // The radio's speaker character: the base car's entry (a preset has none of its own); none = flat.
     if (speakers_) {
-        const CatalogEntry* base = e->preset_of.empty() ? e : catalog_.find(e->preset_of);
-        if (base != nullptr)
-            if (const CarSpeakers* s = speakers_->find(base->id)) d.speakers = *s;
+        // the audio system fitted: the part in the `audio` slot of the trim (the catalog's stock interior stands in without a part tree)
+        std::vector<FittedPart> trim_now = d.parts.trim;
+        if (!d.parts.ok) {
+            for (const auto& [slot, key] : e->interior) trim_now.push_back(FittedPart{slot, key, 1.0, ""});
+        }
+        std::string audio_key;
+        for (const auto& f : trim_now) if (f.slot == "audio") audio_key = f.key;
+        d.speakers = speaker_profile_for(*speakers_, e->interior.count("audio") != 0, audio_key);
     }
 
     // Assist defaults of the vehicle file that will be driven (the setup may have changed them).

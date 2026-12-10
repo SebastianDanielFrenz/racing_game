@@ -71,6 +71,7 @@ struct RadioMix {
     double gain = 0;           // linear, applied to the whole radio bus
     double highpass_hz = 0;    // 0 = off
     double lowpass_hz = 0;     // 0 = off
+    double eq_db[6] = {0, 0, 0, 0, 0, 0}; // inside the cabin: the car's speaker EQ (32 / 100 / 320 / 1000 / 3200 / 10000 Hz)
 };
 struct RadioListener {
     bool inside_cabin = true;
@@ -78,6 +79,8 @@ struct RadioListener {
     double foot_distance_m = 0;  // on foot: distance from the car (0 = not on foot)
     // The car's own speaker character inside the cabin (rg/car_speakers.h; all 0 = flat: no data for the car, or the setting is off).
     double car_highpass_hz = 0, car_lowpass_hz = 0, car_gain_db = 0;
+    bool car_muted = false;      // no audio system fitted: the radio is silent
+    double car_eq_db[6] = {0, 0, 0, 0, 0, 0}; // six-band EQ of the audio system (rg/car_speakers.h); the player applies it
 };
 
 class Radio {
