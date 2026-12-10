@@ -1985,6 +1985,8 @@ func _process_body(delta: float) -> void:
 		_vehicle_audio.director = _director
 		_vehicle_audio.vehicle_name = VEHICLE_NAME
 		_vehicle_audio.cabin = _drive_selection.get("cabin", {}) # the car's cabin insulation (wind / tyre level re the reference saloon)
+	if _radio != null:
+		_radio.speakers = _drive_selection.get("speakers", {}) # the car's own speaker character for the radio ({} = flat)
 		add_child(_vehicle_audio)
 		_fpv_audio = Node.new()
 		_fpv_audio.name = "FpvAudio"
@@ -2421,6 +2423,7 @@ func _show_screen(screen_name: String) -> void:
 func _configure_radio() -> void:
 	if _radio == null or _shell == null:
 		return
+	_radio.car_speakers_on = bool(_shell.get_setting("audio.radio_car_speakers"))
 	_radio.configure({
 		"source": str(_shell.get_setting("radio.source")),
 		"folder": str(_shell.get_setting("radio.folder")),
@@ -2855,6 +2858,9 @@ func _apply_setting(key: String) -> void:
 		"audio.radio_volume":
 			if _radio != null and _radio.radio != null:
 				_radio.radio.set_volume(float(value))
+		"audio.radio_car_speakers":
+			if _radio != null:
+				_radio.car_speakers_on = bool(value)
 		"radio.source", "radio.folder", "radio.service_url":
 			# live (owner 2026-12-11): rebuild the radio's source now; with no world running it is configured at the next load
 			if world_state == "running":

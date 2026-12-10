@@ -706,6 +706,14 @@ godot::Dictionary RgGarage::prepare_drive(const String& id) {
         cabin["shell"] = from_std(s.cabin_shell);
         cabin["error"] = from_std(s.cabin_error);
         d["cabin"] = cabin;
+        // The radio's speaker character of this car; {} = no data (flat).
+        godot::Dictionary speakers;
+        if (s.speakers) {
+            speakers["highpass_hz"] = s.speakers->highpass_hz;
+            speakers["lowpass_hz"] = s.speakers->lowpass_hz;
+            speakers["gain_db"] = s.speakers->gain_db;
+        }
+        d["speakers"] = speakers;
     }
     godot::Dictionary chassis;
     chassis["mass_kg"] = s.chassis.mass_kg;

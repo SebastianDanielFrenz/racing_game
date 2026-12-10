@@ -520,3 +520,21 @@ TEST_CASE("D1 cabin level table of every catalog car", "[.][diag][cabin_acoustic
         std::printf("%-22s wind %+6.2f dB (x%.3f)  tyre %+6.2f dB (x%.3f)\n", e.id.c_str(), l.wind_db, l.wind_gain, l.tyre_db, l.tyre_gain);
     }
 }
+
+TEST_CASE("G4 the garage hands each car its speaker character (a preset the base car's), none = flat", "[cabin_acoustics][garage][car_speakers]") {
+    TempDirs d;
+    std::string err;
+    auto g = rg::Garage::open(config_for(d), &err);
+    INFO(err);
+    REQUIRE(g != nullptr);
+    const auto hyper = g->prepare_drive("car_hyper");
+    REQUIRE(hyper.ok);
+    REQUIRE(hyper.speakers.has_value());
+    CHECK(hyper.speakers->highpass_hz == 45.0);
+    g->cleanup();
+    const auto preset = g->prepare_drive("car_hyper_track"); // a preset of car_hyper: no entry of its own
+    REQUIRE(preset.ok);
+    REQUIRE(preset.speakers.has_value());
+    CHECK(preset.speakers->highpass_hz == 45.0);
+    g->cleanup();
+}

@@ -28,7 +28,7 @@ struct RadioConfig {
     double duck_engine_db = 5, duck_horn_db = 6, duck_load_min = 0.8, duck_rpm_min = 0.7, duck_attack_s = 0.2, duck_release_s = 1.5;
     double pause_db = -10;
     // mix (compute_radio_mix)
-    double inside_highpass_hz = 80, outside_lowpass_hz = 800, outside_loss_db = 14, foot_ref_m = 3, foot_db_per_doubling = 6;
+    double outside_lowpass_hz = 800, outside_loss_db = 14, foot_ref_m = 3, foot_db_per_doubling = 6;
     double default_volume = 0.7;
     std::uint64_t seed = 7;
     std::string auto_name = "Auto", no_signal_text = "No signal";
@@ -76,6 +76,8 @@ struct RadioListener {
     bool inside_cabin = true;
     double cabin_loss_db = -1;   // extra attenuation outside the car; <0 = use the config default
     double foot_distance_m = 0;  // on foot: distance from the car (0 = not on foot)
+    // The car's own speaker character inside the cabin (rg/car_speakers.h; all 0 = flat: no data for the car, or the setting is off).
+    double car_highpass_hz = 0, car_lowpass_hz = 0, car_gain_db = 0;
 };
 
 class Radio {

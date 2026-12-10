@@ -208,6 +208,9 @@ Dictionary RgRadio::get_mix(const Dictionary& l, bool paused, double master_volu
     ls.inside_cabin = static_cast<bool>(l.get("inside_cabin", true));
     ls.cabin_loss_db = num(l, "cabin_loss_db", -1);
     ls.foot_distance_m = num(l, "foot_distance_m", 0);
+    ls.car_highpass_hz = num(l, "car_highpass_hz", 0);
+    ls.car_lowpass_hz = num(l, "car_lowpass_hz", 0);
+    ls.car_gain_db = num(l, "car_gain_db", 0);
     const rg::RadioMix m = radio_->mix(ls, paused, master_volume);
     d["gain"] = m.gain; d["highpass_hz"] = m.highpass_hz; d["lowpass_hz"] = m.lowpass_hz;
     return d;

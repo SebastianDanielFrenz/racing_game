@@ -4,7 +4,7 @@
   "recent_window": 20, "max_consecutive_failures": 3, "backoff_s": [30, 120, 600], "seed": 7,
   "duck_engine_db": 5, "duck_horn_db": 6, "duck_load_min": 0.8, "duck_rpm_min": 0.7, "duck_attack_s": 0.2, "duck_release_s": 1.5,
   "pause_db": -10,
-  "inside_highpass_hz": 80, "outside_lowpass_hz": 800, "outside_loss_db": 14, "foot_ref_m": 3, "foot_db_per_doubling": 6,
+  "outside_lowpass_hz": 800, "outside_loss_db": 14, "foot_ref_m": 3, "foot_db_per_doubling": 6,
   "default_volume": 0.7,
   "auto_name": "Auto", "no_signal_text": "No signal",
   "hints": {"no_source": "Radio: set source in Settings", "no_key": "Radio: no key", "no_tracks": "Radio: no tracks", "loading": "Radio: loading",

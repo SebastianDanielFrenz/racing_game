@@ -21,6 +21,8 @@ var simulation: Node           # RgSimulation
 var sky_controller: Node       # sky_controller.gd (sky.get_state())
 var camera_director: Node      # camera_director.gd (active_name)
 var vehicle_name := "car_hyper"
+var speakers: Dictionary = {}          # the car's speaker character (RgGarage.prepare_drive()["speakers"]; {} = flat)
+var car_speakers_on := true            # setting audio.radio_car_speakers
 var master_volume := 1.0       # audio.master_volume
 var paused := false
 
@@ -89,6 +91,10 @@ func _setup_audio() -> void:
 		AudioServer.set_bus_send(_bus, "Master")
 		_hp = AudioEffectHighPassFilter.new()
 		_lp = AudioEffectLowPassFilter.new()
+		# the filters default to 6 dB per octave, which hardly muffles music: the car speaker character (high-pass) 12 dB, the
+		# outside muffling (low-pass) 24 dB per octave
+		_hp.db = AudioEffectFilter.FILTER_12DB
+		_lp.db = AudioEffectFilter.FILTER_24DB
 		_hp.cutoff_hz = 20.0
 		_lp.cutoff_hz = 20000.0
 		AudioServer.add_bus_effect(_bus, _hp)
@@ -615,6 +621,10 @@ func _apply_mix() -> void:
 	if _bus < 0:
 		return
 	var listener := {"inside_cabin": _inside_cabin()}
+	if car_speakers_on and not speakers.is_empty():
+		listener["car_highpass_hz"] = float(speakers.get("highpass_hz", 0.0))
+		listener["car_lowpass_hz"] = float(speakers.get("lowpass_hz", 0.0))
+		listener["car_gain_db"] = float(speakers.get("gain_db", 0.0))
 	var m: Dictionary = radio.get_mix(listener, paused, master_volume)
 	AudioServer.set_bus_volume_db(_bus, linear_to_db(maxf(float(m.get("gain", 0.0)), 0.0001)))
 	AudioServer.set_bus_mute(_bus, float(m.get("gain", 0.0)) <= 0.0)

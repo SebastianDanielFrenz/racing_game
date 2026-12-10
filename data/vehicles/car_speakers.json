@@ -1,0 +1,20 @@
+{
+  "format": "rg.car_speakers/1",
+  "source": "[AS] all values are assumptions about the character of each car's factory speakers, not measurements: highpass_hz = where the bass stops (small door speakers), lowpass_hz = where the treble rolls off (0 = full range), gain_db = level of the car's system against the radio's reference. A car without an entry has no filter at all. Presets use their base car's entry.",
+  "cars": {
+    "car_hyper":        {"highpass_hz": 45,  "lowpass_hz": 0,     "gain_db": 0, "note": "light and nearly flat: a good system"},
+    "car_hyper_n2o":    {"highpass_hz": 45,  "lowpass_hz": 0,     "gain_db": 0},
+    "car_sedan":        {"highpass_hz": 90,  "lowpass_hz": 14000, "gain_db": 0, "note": "modest bass cut"},
+    "car_sedan_rwd":    {"highpass_hz": 90,  "lowpass_hz": 14000, "gain_db": 0},
+    "car_sedan_awd":    {"highpass_hz": 90,  "lowpass_hz": 14000, "gain_db": 0},
+    "car_sedan_gen_n2o":{"highpass_hz": 90,  "lowpass_hz": 14000, "gain_db": 0},
+    "car_electric":     {"highpass_hz": 70,  "lowpass_hz": 15000, "gain_db": 0},
+    "car_generic_suv":  {"highpass_hz": 80,  "lowpass_hz": 14000, "gain_db": 0},
+    "car_toyama_xr":    {"highpass_hz": 90,  "lowpass_hz": 14000, "gain_db": 0},
+    "car_phoenix_455":  {"highpass_hz": 110, "lowpass_hz": 10000, "gain_db": 0, "note": "an older car: smaller speakers"},
+    "car_gt70":         {"highpass_hz": 110, "lowpass_hz": 10000, "gain_db": 0},
+    "car_city":         {"highpass_hz": 150, "lowpass_hz": 9000,  "gain_db": 0, "note": "a small hatchback: two small speakers"},
+    "car_city_bigbay":  {"highpass_hz": 150, "lowpass_hz": 9000,  "gain_db": 0},
+    "car_runabout":     {"highpass_hz": 250, "lowpass_hz": 5000,  "gain_db": -3, "note": "a vintage tourer: a tinny aftermarket set"}
+  }
+}

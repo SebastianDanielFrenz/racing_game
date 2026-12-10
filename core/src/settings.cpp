@@ -216,6 +216,7 @@ std::vector<SettingDef> build_schema() {
         s.push_back(std::move(url));
         // In the Audio section with the other volumes (owner 2026-12-10; was radio.volume, a same-day key, not migrated).
         s.push_back(make_float("audio", "radio_volume", "Radio volume", "Radio level, before the master volume.", 0.7, 0.0, 1.0, 0.05));
+        s.push_back(make_bool("audio", "radio_car_speakers", "Car speaker sound", "The radio inside the car sounds like the car's own speakers (a bass cut, a treble roll-off; some cars have none). Off: the radio is played flat inside. Outside the car it is always muffled.", true));
         SettingDef st = make_int("radio", "station", "Radio station", "The radio's last station (0 = Auto).", 0, 0, 31, 1);
         st.shown = false;
         s.push_back(std::move(st));

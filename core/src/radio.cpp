@@ -22,7 +22,7 @@ std::optional<RadioConfig> parse_radio_config(const std::string& text, std::stri
     const F fields[] = {{"crossfade_s", &c.crossfade_s, 0, 30}, {"hud_show_s", &c.hud_show_s, 0, 60}, {"urgent_switch_s", &c.urgent_switch_s, 0, 600},
                         {"duck_engine_db", &c.duck_engine_db, 0, 30}, {"duck_horn_db", &c.duck_horn_db, 0, 30}, {"duck_load_min", &c.duck_load_min, 0, 1},
                         {"duck_rpm_min", &c.duck_rpm_min, 0, 1}, {"duck_attack_s", &c.duck_attack_s, 0, 10}, {"duck_release_s", &c.duck_release_s, 0, 30},
-                        {"pause_db", &c.pause_db, -60, 0}, {"inside_highpass_hz", &c.inside_highpass_hz, 0, 500}, {"outside_lowpass_hz", &c.outside_lowpass_hz, 100, 20000},
+                        {"pause_db", &c.pause_db, -60, 0}, {"outside_lowpass_hz", &c.outside_lowpass_hz, 100, 20000},
                         {"outside_loss_db", &c.outside_loss_db, 0, 60}, {"foot_ref_m", &c.foot_ref_m, 0.1, 100}, {"foot_db_per_doubling", &c.foot_db_per_doubling, 0, 24},
                         {"default_volume", &c.default_volume, 0, 1}};
     std::set<std::string> known = {"format", "recent_window", "max_consecutive_failures", "backoff_s", "seed", "auto_name", "no_signal_text", "stations", "source", "logo", "mood_logos", "hints", "formats", "retry_gap_s"};
@@ -312,7 +312,9 @@ RadioMix Radio::mix(const RadioListener& l, bool paused, double master_volume) c
         if (l.foot_distance_m > cfg_.foot_ref_m) db -= cfg_.foot_db_per_doubling * std::log2(l.foot_distance_m / cfg_.foot_ref_m);
         m.lowpass_hz = cfg_.outside_lowpass_hz;
     } else {
-        m.highpass_hz = cfg_.inside_highpass_hz;
+        m.highpass_hz = l.car_highpass_hz;
+        m.lowpass_hz = l.car_lowpass_hz;
+        db += l.car_gain_db;
     }
     m.gain = power_ && playing_ ? std::clamp(volume_ * master_volume, 0.0, 1.0) * std::pow(10.0, db / 20.0) : 0.0;
     return m;

@@ -316,3 +316,16 @@ links share the parent's tier). `Session` looks it up once per matched way (`Fra
 `motorway_rank_min` (8, data/radio/mood.json) -> Motorway whatever the limit; else a numeric limit <= 60 -> Urban; a local street (tier <=
 `local_rank_max` 4) with no numeric limit -> Urban; else Rural; no tier known -> the old speed-limit rule. "Inside a built-up area" is not
 known to the game, so a residential-class street with a >60 limit counts as Rural. Test `[road_class]` (sabotage: tier test removed).
+
+### Inside / outside mix, car speakers (2026-12-11)
+
+- "Outside sounds the same as inside": measured headless (`radio_mix_test.gd`, white noise on the Radio bus, spectrum analyzer, camera
+  cockpit vs chase): the mix WAS applied (800 Hz low-pass and -14 dB outside, the right bus, the right rig names) but Godot's filter
+  effects default to 6 dB per octave, so music above 2 kHz lost only ~35 dB in total and the mid band hardly changed. The low-pass is
+  now 24 dB per octave (>80 dB above 2 kHz, ~22 dB at 100-500 Hz incl. the fader), the high-pass 12 dB; the test pins > 60 dB.
+- The inside filter now belongs to the car: `data/vehicles/car_speakers.json` (rg.car_speakers/1, [AS] values per catalog id: highpass_hz,
+  lowpass_hz, gain_db; a preset uses its base car; a car without an entry is flat; hypercar 45 Hz / full range, saloons 90 Hz / 14 kHz, small
+  hatchback 150 Hz / 9 kHz, the Runabout 250 Hz / 5 kHz / -3 dB). `Garage::prepare_drive().speakers` -> `RgGarage.prepare_drive()["speakers"]`
+  -> `radio_player.speakers`. The old global `inside_highpass_hz` of stations.json is gone. Setting `audio.radio_car_speakers` (Audio, default
+  on, "Car speaker sound") switches the inside filter off; the outside muffling stays. Tests `[car_speakers]`, `G4` (preset resolution,
+  sabotage: preset looked up by its own id), `[radio]` mix section.

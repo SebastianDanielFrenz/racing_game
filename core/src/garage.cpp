@@ -279,6 +279,23 @@ std::unique_ptr<Garage> Garage::open(const GarageConfig& config, std::string* er
         }
     }
     {
+        // The radio's speaker character per car (rg/car_speakers.h): optional file, strict when present.
+        std::string path = config.car_speakers_path;
+        if (path.empty()) {
+            const std::string dflt = config.repo_root + "/data/vehicles/car_speakers.json";
+            std::error_code ec;
+            if (fs::is_regular_file(fs::path(dflt), ec)) path = dflt;
+        }
+        if (!path.empty()) {
+            auto table = load_car_speakers(path, &e);
+            if (!table) {
+                if (err != nullptr) *err = e;
+                return nullptr;
+            }
+            g->speakers_ = std::make_shared<const CarSpeakerTable>(std::move(*table));
+        }
+    }
+    {
         // Cabin insulation of every car (rg/cabin_acoustics.h): optional file, strict when present. A part key that is not in the
         // part-mass table is a typo (the interior map speaks part_masses.json keys), so it is refused when both are loaded.
         std::string path = config.cabin_acoustics_path;
@@ -1171,6 +1188,13 @@ DriveSelection Garage::prepare_drive(const std::string& id) {
         } else {
             d.cabin_shell = shell;
         }
+    }
+
+    // The radio's speaker character: the base car's entry (a preset has none of its own); none = flat.
+    if (speakers_) {
+        const CatalogEntry* base = e->preset_of.empty() ? e : catalog_.find(e->preset_of);
+        if (base != nullptr)
+            if (const CarSpeakers* s = speakers_->find(base->id)) d.speakers = *s;
     }
 
     // Assist defaults of the vehicle file that will be driven (the setup may have changed them).

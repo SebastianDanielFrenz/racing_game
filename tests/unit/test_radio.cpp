@@ -14,6 +14,7 @@
 #include "rg/radio_mood.h"
 #include "rg/settings.h"
 
+#include "rg/car_speakers.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -625,8 +626,17 @@ TEST_CASE("radio: ducking and the cabin mix", "[radio]") {
     SECTION("inside: high-pass only; outside: muffled and quieter") {
         const auto mi = r.radio.mix(in, false, 1.0);
         const auto mo = r.radio.mix({false, -1, 0}, false, 1.0);
-        CHECK(mi.highpass_hz == 80); CHECK(mi.lowpass_hz == 0);
+        CHECK(mi.highpass_hz == 0); CHECK(mi.lowpass_hz == 0); // flat inside without a car's speaker data
         CHECK(mo.lowpass_hz == 800);
+        // the car's speakers (rg/car_speakers.h) colour the inside only, and their gain is the car's
+        rg::RadioListener car = in;
+        car.car_highpass_hz = 90; car.car_lowpass_hz = 14000; car.car_gain_db = -3;
+        const auto mc = r.radio.mix(car, false, 1.0);
+        CHECK(mc.highpass_hz == 90); CHECK(mc.lowpass_hz == 14000);
+        CHECK(std::fabs(20 * std::log10(mc.gain / mi.gain) + 3.0) < 0.1);
+        car.inside_cabin = false; // outside: the car's speakers are not heard, the muffling stays
+        const auto mco = r.radio.mix(car, false, 1.0);
+        CHECK(mco.highpass_hz == 0); CHECK(mco.lowpass_hz == 800);
         CHECK(std::fabs(20 * std::log10(mo.gain / mi.gain) + 14.0) < 0.1);
         SECTION("sabotage S4: identical outside mix would fail this") { CHECK(mo.gain < mi.gain * 0.5); }
         const auto closed = r.radio.mix({false, 20, 0}, false, 1.0); // the cabin's own loss from rg::CabinAcoustics
@@ -830,4 +840,27 @@ TEST_CASE("radio: the title comes with the Play command, formats are filtered", 
     CHECK(doc->tracks[0].format == "m4a");
     CHECK(doc->tracks[1].format == "mp3");
     CHECK(doc->tracks[2].format.empty());
+}
+
+// Per-car speaker data (owner 2026-12-11). Recorded sabotage: preset resolution uses the preset's own id -> the preset case fails.
+TEST_CASE("radio: car speaker data", "[radio][car_speakers]") {
+    std::string err;
+    auto t = rg::load_car_speakers(std::string(RG_SOURCE_DIR) + "/data/vehicles/car_speakers.json", &err);
+    INFO(err);
+    REQUIRE(t);
+    REQUIRE(t->find("car_hyper"));
+    CHECK(t->find("car_hyper")->highpass_hz < t->find("car_sedan")->highpass_hz); // the hypercar's system is the lighter one
+    CHECK(t->find("car_city")->highpass_hz > t->find("car_sedan")->highpass_hz);  // a small hatchback cuts more bass
+    CHECK(t->find("no_such_car") == nullptr);                                       // no data = flat
+    // every entry is a plausible filter
+    for (const auto& [id, sp] : t->cars) { CHECK(sp.highpass_hz >= 0); CHECK((sp.lowpass_hz == 0 || sp.lowpass_hz > sp.highpass_hz)); }
+    // strict parsing
+    CHECK_FALSE(rg::parse_car_speakers(R"({"format":"rg.car_speakers/1","cars":{"a":{"highpass_hz":-5}}})", &err));
+    CHECK(rg::parse_car_speakers(R"({"format":"rg.car_speakers/1","cars":{"a":{"highpass_hz":200,"lowpass_hz":1500}}})", &err)); // valid: 1500 > 200
+    CHECK_FALSE(rg::parse_car_speakers(R"({"format":"rg.car_speakers/1","cars":{"a":{"hp":50}}})", &err));
+    CHECK_FALSE(rg::parse_car_speakers(R"({"format":"rg.car_speakers/2","cars":{}})", &err));
+    // the setting
+    const auto* def = rg::find_setting("audio.radio_car_speakers");
+    REQUIRE(def);
+    CHECK(std::get<bool>(def->default_value));
 }
