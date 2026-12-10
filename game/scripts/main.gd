@@ -1985,8 +1985,8 @@ func _process_body(delta: float) -> void:
 		_vehicle_audio.director = _director
 		_vehicle_audio.vehicle_name = VEHICLE_NAME
 		_vehicle_audio.cabin = _drive_selection.get("cabin", {}) # the car's cabin insulation (wind / tyre level re the reference saloon)
-	if _radio != null:
-		_radio.speakers = _drive_selection.get("speakers", {}) # the car's own speaker character for the radio ({} = flat)
+		if _radio != null:
+			_radio.speakers = _drive_selection.get("speakers", {}) # the car's own speaker character for the radio ({} = flat)
 		add_child(_vehicle_audio)
 		_fpv_audio = Node.new()
 		_fpv_audio.name = "FpvAudio"
