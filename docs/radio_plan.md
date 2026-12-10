@@ -323,7 +323,7 @@ known to the game, so a residential-class street with a >60 limit counts as Rura
   cockpit vs chase): the mix WAS applied (800 Hz low-pass and -14 dB outside, the right bus, the right rig names) but Godot's filter
   effects default to 6 dB per octave, so music above 2 kHz lost only ~35 dB in total and the mid band hardly changed. The low-pass is
   now 24 dB per octave (>80 dB above 2 kHz, ~22 dB at 100-500 Hz incl. the fader), the high-pass 12 dB; the test pins > 60 dB.
-- The inside filter now belongs to the car: `data/vehicles/car_speakers.json` (rg.car_speakers/1, [AS] values per catalog id: highpass_hz,
+- The inside filter now belongs to the car: `data/radio/car_speakers.json` (rg.car_speakers/1, [AS] values per catalog id: highpass_hz,
   lowpass_hz, gain_db; a preset uses its base car; a car without an entry is flat; hypercar 45 Hz / full range, saloons 90 Hz / 14 kHz, small
   hatchback 150 Hz / 9 kHz, the Runabout 250 Hz / 5 kHz / -3 dB). `Garage::prepare_drive().speakers` -> `RgGarage.prepare_drive()["speakers"]`
   -> `radio_player.speakers`. The old global `inside_highpass_hz` of stations.json is gone. Setting `audio.radio_car_speakers` (Audio, default

@@ -847,7 +847,7 @@ TEST_CASE("radio: the title comes with the Play command, formats are filtered", 
 // speakers" fails.
 TEST_CASE("radio: speaker profiles", "[radio][car_speakers]") {
     std::string err;
-    auto t = rg::load_car_speakers(std::string(RG_SOURCE_DIR) + "/data/vehicles/car_speakers.json", &err);
+    auto t = rg::load_car_speakers(std::string(RG_SOURCE_DIR) + "/data/radio/car_speakers.json", &err);
     INFO(err);
     REQUIRE(t);
     for (const char* k : {"audio_basic", "audio_system", "audio_coax", "audio_premium", "audio_component", "audio_hifi", "audio_boomy"}) CHECK(t->find(k));

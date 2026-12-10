@@ -1,6 +1,6 @@
 #pragma once
 // rg/car_speakers.h - the sound of the car's audio system for the radio (owner 2026-12-11: the speaker system is an upgradable part:
-// HiFi and typical sound profiles). Data: data/vehicles/car_speakers.json (rg.car_speakers/2), one profile per audio part of the part-mass
+// HiFi and typical sound profiles). Data: data/radio/car_speakers.json (rg.car_speakers/2), one profile per audio part of the part-mass
 // tree (the `audio` slot: audio_basic, audio_system, ..., chosen with the setup option trim_audio). A profile is a high-pass, a
 // low-pass, a six-band EQ (32 / 100 / 320 / 1000 / 3200 / 10000 Hz, dB) and a gain. A profile with everything zero is HiFi: the radio is
 // played 1:1 (the player bypasses every filter effect). No audio part fitted (removed) = no speakers: the radio is silent. A car whose model

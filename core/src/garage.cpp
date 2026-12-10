@@ -282,7 +282,7 @@ std::unique_ptr<Garage> Garage::open(const GarageConfig& config, std::string* er
         // The radio's speaker character per car (rg/car_speakers.h): optional file, strict when present.
         std::string path = config.car_speakers_path;
         if (path.empty()) {
-            const std::string dflt = config.repo_root + "/data/vehicles/car_speakers.json";
+            const std::string dflt = config.repo_root + "/data/radio/car_speakers.json";
             std::error_code ec;
             if (fs::is_regular_file(fs::path(dflt), ec)) path = dflt;
         }

@@ -49,7 +49,7 @@ struct GarageConfig {
     std::string part_masses_path; // data/vehicles/part_masses.json ("" = <repo_root>/data/vehicles/part_masses.json if it exists, else no part-mass tree)
     std::string damage_config_path; // data/vehicles/damage.json ("" = <repo_root>/data/vehicles/damage.json if it exists, else no damage model)
     std::string strip_visual_path; // data/vehicles/strip_visual.json ("" = <repo_root>/data/vehicles/strip_visual.json if it exists, else nothing is hidden)
-    std::string car_speakers_path; // data/vehicles/car_speakers.json ("" = <repo_root>/data/vehicles/car_speakers.json if it exists)
+    std::string car_speakers_path; // data/radio/car_speakers.json ("" = <repo_root>/data/radio/car_speakers.json if it exists)
     std::string cabin_acoustics_path; // data/vehicles/cabin_acoustics.json ("" = <repo_root>/data/vehicles/cabin_acoustics.json if it exists, else every car sounds like the reference saloon)
     std::string user_dir;      // selection and setups are saved under <user_dir>/garage/
     std::string work_root;     // scratch and drive materialisations

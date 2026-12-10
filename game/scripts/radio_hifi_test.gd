@@ -24,7 +24,7 @@ func _initialize() -> void:
 	var f := FileAccess.open("user://radio_credentials.cfg", FileAccess.WRITE)
 	f.store_string("api_key = x\n")
 	f.close()
-	var d = JSON.parse_string(FileAccess.get_file_as_string("res://../data/vehicles/car_speakers.json"))
+	var d = JSON.parse_string(FileAccess.get_file_as_string("res://../data/radio/car_speakers.json"))
 	_profiles = d["profiles"]
 	var gs := GDScript.new()
 	gs.source_code = "extends Node\nvar active_name := \"cockpit\"\n"
