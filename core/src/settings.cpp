@@ -214,7 +214,8 @@ std::vector<SettingDef> build_schema() {
         url.help = "Address of the music service, e.g. https://music.example.org. Applies at once.";
         url.type = SettingType::Path; url.default_value = std::string(); url.applies_live = true;
         s.push_back(std::move(url));
-        s.push_back(make_float("radio", "volume", "Radio volume", "Radio level, before the master volume.", 0.7, 0.0, 1.0, 0.05));
+        // In the Audio section with the other volumes (owner 2026-12-10; was radio.volume, a same-day key, not migrated).
+        s.push_back(make_float("audio", "radio_volume", "Radio volume", "Radio level, before the master volume.", 0.7, 0.0, 1.0, 0.05));
         SettingDef st = make_int("radio", "station", "Radio station", "The radio's last station (0 = Auto).", 0, 0, 31, 1);
         st.shown = false;
         s.push_back(std::move(st));
