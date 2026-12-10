@@ -28,6 +28,8 @@ rg::DriverSnapshot convert(const godot::Dictionary& d) {
     s.epb_fitted = static_cast<bool>(d.get("epb_fitted", false));
     s.epb_state = static_cast<int>(d.get("epb_state", 0));
     s.epb_refused = static_cast<bool>(d.get("epb_refused", false));
+    s.check_engine_fitted = static_cast<bool>(d.get("check_engine_fitted", false));
+    s.check_engine = static_cast<bool>(d.get("check_engine", false));
     s.abs_fitted = static_cast<bool>(d.get("abs_fitted", false));
     s.abs_on = static_cast<bool>(d.get("abs_on", false));
     s.abs_intervening = static_cast<bool>(d.get("abs_active", false));

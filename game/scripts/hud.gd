@@ -324,6 +324,8 @@ func _process_body(_delta: float) -> void:
 			safety.append(str(controls["esc"]["label"]))
 		if bool(controls["epb"]["fitted"]):
 			safety.append(str(controls["epb"]["label"]) if str(controls["epb"]["label"]) != "" else "EPB released")
+		if bool(controls["check_engine"]["active"]):
+			safety.append(str(controls["check_engine"]["label"])) # amber lamp: the damage changes what the physics does
 		if not safety.is_empty():
 			lines.append("   ".join(safety))
 		# Headlamp switch (O cycles auto / on / off): "AUTO", "AUTO LIGHTS", "LIGHTS", "MAIN BEAM" or off.

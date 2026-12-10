@@ -220,6 +220,8 @@ func _draw_body() -> void:
 		text(">",Vector2(650,32),28,UiTheme.role(&"good") if cabin_lamps["right"]["active"] else UiTheme.role(&"cluster_blinker_off"))
 		if cabin_lamps["epb"]["label"] != "":
 			text(cabin_lamps["epb"]["label"],Vector2(490,330),20,UiTheme.role(&"warning"))
+		if cabin_lamps["check_engine"]["active"]:
+			text(cabin_lamps["check_engine"]["label"],Vector2(490,356),20,UiTheme.role(&"warning"))
 	if tc_fitted:
 		# The mode that actually runs (physics_sim's assist unit: Off / On / Relaxed / Sport / Drift).
 		var tc_label := "TC OFF" if not tc_on else "TC " + tc_mode_name.to_upper()

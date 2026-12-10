@@ -78,7 +78,17 @@ struct DamageRuleConfig {
 // Health lost per second at `excess_k` past the rule's safe value (0 at or below it).
 double wear_rate_per_s(const DamageRuleConfig& rule, double excess_k);
 
+// When the check-engine lamp lights (data/vehicles/damage.json "check_engine"): the damage has to change what the physics does,
+// not merely have started (health below 100 % with every factor still at ~1 leaves the lamp off). All [AS].
+struct CheckEngineConfig {
+    double friction_above = 1.05;    // friction factor above this (worn bearings / pistons drag the engine)
+    double radiator_ua_below = 0.9;  // radiator conductance factor below this (boiled core, gas pockets)
+    double fan_flow_below = 0.9;     // fan air factor below this
+    bool on_seized = true;           // a seized part (the engine is held off)
+};
+
 struct DamageConfig {
+    CheckEngineConfig check_engine;
     std::vector<DamagePartConfig> parts;   // file order (the HUD and garage list them in it)
     std::vector<DamageRuleConfig> rules;   // file order (the order accumulation applies them in)
     double report_below = 0.995;           // a part below this health counts as damaged (HUD line, garage)
@@ -117,6 +127,8 @@ struct DamageScales {
     bool operator!=(const DamageScales& o) const { return !(*this == o); }
 };
 DamageScales damage_scales(const DamageConfig& config, const DamageState& state);
+// The check-engine lamp: the factors the physics is given (or a seized part) are past the configured thresholds.
+bool check_engine_lit(const CheckEngineConfig& c, const DamageScales& applied, bool seized);
 // The first part (config order) that has seized, nullptr when the engine runs.
 const DamagePartConfig* seized_part(const DamageConfig& config, const DamageState& state);
 

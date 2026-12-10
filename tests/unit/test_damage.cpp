@@ -434,3 +434,83 @@ TEST_CASE("damage: the garage hands the paths to the drive, reads the saved stat
     CHECK_FALSE(g->repair_damage("no_such_car", &err));
     g->cleanup();
 }
+
+// ---- the check-engine lamp (owner: lit when the damage impedes the physics, not merely when a part has started to wear) ----
+
+namespace {
+bool lamp(const rg::DamageConfig& c, const rg::DamageState& st) {
+    const rg::DamageScales sc = rg::damage_scales(c, st);
+    return rg::check_engine_lit(c.check_engine, sc, rg::seized_part(c, st) != nullptr);
+}
+} // namespace
+
+TEST_CASE("check engine: off on a healthy car and on worn parts whose factors are still within the margins", "[damage][check_engine]") {
+    const rg::DamageConfig c = shipped();
+    CHECK(c.check_engine.friction_above == 1.05);
+    CHECK(c.check_engine.radiator_ua_below == 0.9);
+    CHECK(c.check_engine.fan_flow_below == 0.9);
+    CHECK_FALSE(lamp(c, rg::DamageState{}));
+    rg::DamageState st;
+    st.health["radiator"] = 0.99;       // reported as damaged (< 0.995) but the radiator still passes 99 % of its heat: factor 0.9925
+    st.health["radiator_fan"] = 0.95;   // fan factor 0.95
+    st.health["crankshaft"] = 0.98;     // friction x1.04
+    CHECK(rg::damage_view(c, st).any_damaged);
+    CHECK_FALSE(lamp(c, st)); // damaged, no effect worth a lamp yet
+}
+
+TEST_CASE("check engine: on past each threshold, off just inside it", "[damage][check_engine]") {
+    const rg::DamageConfig c = shipped();
+    auto with = [](const char* part, double h) { rg::DamageState st; st.health[part] = h; return st; };
+    // friction: crankshaft factor 3 - 2 h; x1.05 at h = 0.975
+    CHECK_FALSE(lamp(c, with("crankshaft", 0.98)));
+    CHECK(lamp(c, with("crankshaft", 0.97)));
+    // radiator: factor 0.25 + 0.75 h; 0.9 at h = 0.8667
+    CHECK_FALSE(lamp(c, with("radiator", 0.87)));
+    CHECK(lamp(c, with("radiator", 0.86)));
+    // head gasket costs radiator conductance too: 0.6 + 0.4 h, below 0.9 at h < 0.75
+    CHECK_FALSE(lamp(c, with("head_gasket", 0.76)));
+    CHECK(lamp(c, with("head_gasket", 0.74)));
+    // fan: factor h; below 0.9
+    CHECK_FALSE(lamp(c, with("radiator_fan", 0.9)));
+    CHECK(lamp(c, with("radiator_fan", 0.89)));
+}
+
+TEST_CASE("check engine: a seized part lights it, unless the data says otherwise", "[damage][check_engine]") {
+    rg::DamageConfig c = shipped();
+    rg::DamageState st;
+    st.health["pistons"] = 0.15; // seize_below 0.2; friction x1.7 would light it anyway
+    CHECK(rg::seized_part(c, st) != nullptr);
+    CHECK(lamp(c, st));
+    const rg::DamageScales unity;
+    CHECK(rg::check_engine_lit(c.check_engine, unity, true));
+    c.check_engine.on_seized = false;
+    CHECK_FALSE(rg::check_engine_lit(c.check_engine, unity, true));
+    CHECK_FALSE(rg::check_engine_lit(c.check_engine, unity, false));
+}
+
+TEST_CASE("check engine: the Session reports it with the factors the physics got, and clears it on a repair", "[damage][check_engine][session]") {
+    rg::DamageState light, heavy;
+    light.health["radiator"] = 0.99;
+    heavy.health["radiator"] = 0.5;
+    for (const auto& [state, expect] : {std::pair{light, false}, std::pair{heavy, true}}) {
+        rg::SessionConfig config = thermal_car(1);
+        config.damage = damage_of(state);
+        rg::Session s(config);
+        for (int i = 0; i < 480; ++i) s.step();
+        const rg::DamageReport r = s.damage_report();
+        INFO("radiator ua factor " << r.applied.radiator_ua);
+        CHECK(r.check_engine == expect);
+        if (expect) {
+            s.request_damage_repair();
+            for (int i = 0; i < 480; ++i) s.step();
+            CHECK_FALSE(s.damage_report().check_engine);
+        }
+    }
+    // The difficulty setting off: the physics gets no damage, so no lamp.
+    rg::SessionConfig off = thermal_car(1);
+    off.damage = damage_of(heavy);
+    rg::Session s(off);
+    s.set_damage_enabled(false);
+    for (int i = 0; i < 480; ++i) s.step();
+    CHECK_FALSE(s.damage_report().check_engine);
+}

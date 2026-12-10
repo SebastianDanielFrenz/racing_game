@@ -483,6 +483,15 @@ ControlState DriverActions::state(std::string_view id, const DriverSnapshot& sna
         out.label = selector_display(snapshot);
         out.lamp_state = snapshot.transmission_kind;
         out.colour_role = !out.fitted ? "off" : snapshot.transmission_sport ? "sport" : "normal";
+    } else if (id == "check_engine") {
+        // Lit while the damage actually changes the physics (DamageReport::check_engine); amber like the other warnings.
+        out.fitted = snapshot.check_engine_fitted;
+        out.enabled = out.fitted;
+        out.active = out.fitted && snapshot.check_engine;
+        out.value = out.active ? 1 : 0;
+        out.lamp_segments = out.active ? 1 : 0;
+        out.label = out.active ? "CHECK ENGINE" : "";
+        out.colour_role = out.active ? "warning" : "off";
     } else if (id == "epb") {
         out.fitted = snapshot.epb_fitted;
         out.enabled = out.fitted;
