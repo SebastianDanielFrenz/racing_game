@@ -130,7 +130,7 @@ TEST_CASE("diag: hypercar rear suspension travel vs speed", "[.][diag][hyper_tra
     const auto& desc = session.vehicle_desc();
     REQUIRE(desc.wheels.size() == 4);
     const double travel_max = desc.wheels[2].suspension.travel_max;
-    const double stop_engage = 0.0945; // bump stop engagement (from the vehicle file: 90 % of travel_max)
+    const double stop_engage = 0.9 * desc.wheels[2].suspension.travel_max; // bump stop engagement: 90 % of travel_max (0.0675 m since the 75 mm travel fix)
     std::printf("DIAG rear spring %.0f N/m bump %.0f rebound %.0f travel_max %.4f; front spring %.0f; TC default %s\n",
                 desc.wheels[2].suspension.spring_rate, desc.wheels[2].suspension.damper_bump_rate,
                 desc.wheels[2].suspension.damper_rebound_rate, travel_max, desc.wheels[0].suspension.spring_rate,
