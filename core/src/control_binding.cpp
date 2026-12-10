@@ -100,7 +100,7 @@ bool AxisTuning::operator==(const AxisTuning& o) const {
 }
 
 bool Binding::operator==(const Binding& o) const {
-    if (type != o.type || key != o.key || index != o.index || sign != o.sign) return false;
+    if (type != o.type || key != o.key || index != o.index || sign != o.sign || modifier != o.modifier) return false;
     if (is_analogue()) return span == o.span && tuning == o.tuning;
     return true;
 }
@@ -161,8 +161,8 @@ bool same_input(const Binding& a, const Binding& b) {
     if (a.type != b.type) return false;
     switch (a.type) {
         case BindingType::Key: return a.key == b.key;
-        case BindingType::MouseButton:
-        case BindingType::JoyButton: return a.index == b.index;
+        case BindingType::MouseButton: return a.index == b.index;
+        case BindingType::JoyButton: return a.index == b.index && a.modifier == b.modifier;
         case BindingType::MouseMotion:
         case BindingType::JoyAxis: return a.index == b.index && spans_overlap(a.span, b.span);
     }
@@ -179,7 +179,12 @@ std::string input_name(const Binding& b) {
         case BindingType::MouseMotion: return b.index == 0 ? "Mouse X" : "Mouse Y";
         case BindingType::JoyButton: {
             const char* n = pad_button_name(b.index);
-            return n != nullptr ? std::string("Pad ") + n : "Pad button " + std::to_string(b.index);
+            std::string name = n != nullptr ? std::string("Pad ") + n : "Pad button " + std::to_string(b.index);
+            if (b.modifier >= 0) {
+                const char* m = pad_button_name(b.modifier);
+                name = (m != nullptr ? std::string("Pad ") + m : "Pad button " + std::to_string(b.modifier)) + " + " + (n != nullptr ? std::string(n) : "button " + std::to_string(b.index));
+            }
+            return name;
         }
         case BindingType::JoyAxis: {
             const char* n = pad_axis_name(b.index);
@@ -257,7 +262,7 @@ json binding_to_json(const Binding& b) {
     switch (b.type) {
         case BindingType::Key: j["key"] = b.key; break;
         case BindingType::MouseButton:
-        case BindingType::JoyButton: j["button"] = b.index; break;
+        case BindingType::JoyButton: j["button"] = b.index; if (b.modifier >= 0) j["modifier"] = b.modifier; break;
         case BindingType::MouseMotion:
         case BindingType::JoyAxis: j["axis"] = b.index; break;
     }
@@ -304,6 +309,13 @@ bool binding_from_json(const json& j, Binding& out, std::string* err) {
     } else if (type == "joy_button") {
         b.type = BindingType::JoyButton;
         if (!read_int(j, "button", 0, 63, b.index, err)) return false;
+        if (j.contains("modifier")) {
+            if (!read_int(j, "modifier", 0, 63, b.modifier, err)) return false;
+            if (b.modifier == b.index) {
+                if (err != nullptr) *err = "\"modifier\" must differ from \"button\"";
+                return false;
+            }
+        }
     } else if (type == "mouse_motion") {
         b.type = BindingType::MouseMotion;
         if (!read_int(j, "axis", 0, 1, b.index, err)) return false;

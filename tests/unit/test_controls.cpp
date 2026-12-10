@@ -63,7 +63,7 @@ std::string fmt(const Binding& b) {
         case BindingType::Key: o << "key:" << b.key; if (b.sign != 1.0F) o << ":" << static_cast<int>(b.sign); break;
         case BindingType::MouseButton: o << "mouse:" << b.index; break;
         case BindingType::MouseMotion: o << "motion:" << b.index; break;
-        case BindingType::JoyButton: o << "btn:" << b.index; if (b.sign != 1.0F) o << ":" << static_cast<int>(b.sign); break;
+        case BindingType::JoyButton: o << "btn:"; if (b.modifier >= 0) o << b.modifier << "+"; o << b.index; if (b.sign != 1.0F) o << ":" << static_cast<int>(b.sign); break;
         case BindingType::JoyAxis:
             o << "axis:" << b.index << ":" << rg::to_string(b.span);
             if (b.tuning.deadzone > 0.0F) o << ":dz" << b.tuning.deadzone;
@@ -223,7 +223,8 @@ TEST_CASE("controls: the default profiles equal the bindings the game had before
         // B7 (2026-10-14): driving actions that had no pad button. Paddles 16-19, touchpad 20, MISC1 15; D-pad right 14 and L3 7
         // are shared only with actions live in other modes (drone follow, free cam / on foot).
         {"traction_control", "btn:16"}, {"drive_mode", "btn:17"}, {"toggle_launch_control", "btn:18"}, {"toggle_aero", "btn:19"},
-        {"hazard", "btn:20"}, {"indicator_left", "btn:15"}, {"indicator_right", "btn:14"}, {"horn", "btn:7"},
+        {"hazard", "btn:20"}, {"indicator_left", "btn:10+13"}, {"indicator_right", "btn:10+14"}, {"horn", "btn:7"},
+        {"radio_next_station", "btn:14"}, // owner 2026-12-10: D-pad right; the indicators moved to the chord RB + D-pad
         {"telemetry_toggle", "btn:5"}, // RACE-13: Guide; every other pad button is taken in drive mode
     };
     for (const auto& [action, expected] : gamepad) {
@@ -877,4 +878,89 @@ TEST_CASE("controls data: bad default profiles are rejected at load", "[controls
     CHECK_FALSE(load(R"({"format":"rg.control_profile/1","class":"keyboard","bindings":{"a":[{"type":"joy_button","button":0}]}})"));
     CHECK_FALSE(load(R"({"format":"rg.control_profile/2","class":"keyboard","bindings":{}})"));
     CHECK_FALSE(load("garbage"));
+}
+
+// ---- pad chords (Binding::modifier, 2026-12-10) --------------------------------------------------------------------
+// Recorded sabotage (the property each case guards fails if the code is broken):
+//   C1 the plain binding of the chorded button also fires while the modifier is held -> "plain stays quiet" fails
+//   C2 the modifier's own edge action fires at press instead of release / also after a chord -> "tap" cases fail
+TEST_CASE("controls: pad chords - a held modifier turns D-pad right into the indicator, not the radio", "[controls][chord]") {
+    Controls c = make_controls();
+    c.joypad_connected(0, kGuidA, "Xbox Controller", 0x045e, 0x02ea, true);
+    const std::vector<float> axes(6, 0.0F);
+    const auto eval = [&](std::vector<int> buttons) {
+        InputSnapshot in;
+        in.pads.push_back(pad(0, std::move(buttons), axes));
+        return c.evaluate(in);
+    };
+    SECTION("plain D-pad right = next station") {
+        const auto s = eval({14});
+        CHECK(value(c, s, "radio_next_station") == 1.0F);
+        CHECK(value(c, s, "indicator_right") == 0.0F);
+    }
+    SECTION("RB held + D-pad right = right indicator; the plain action stays quiet (C1)") {
+        eval({10});
+        const auto s = eval({10, 14});
+        CHECK(value(c, s, "indicator_right") == 1.0F);
+        CHECK(value(c, s, "radio_next_station") == 0.0F);
+        CHECK(value(c, s, "cycle_view") == 0.0F);
+    }
+    SECTION("RB + D-pad left = left indicator, not auto shift") {
+        eval({10});
+        const auto s = eval({10, 13});
+        CHECK(value(c, s, "indicator_left") == 1.0F);
+        CHECK(value(c, s, "auto_shift") == 0.0F);
+    }
+    SECTION("tap on RB alone: the view cycles on RELEASE, not on press (C2)") {
+        const auto down = eval({10});
+        CHECK(value(c, down, "cycle_view") == 0.0F);
+        const auto up = eval({});
+        CHECK(value(c, up, "cycle_view") == 1.0F);
+        CHECK(value(c, eval({}), "cycle_view") == 0.0F); // one frame only
+    }
+    SECTION("RB used for a chord: releasing it does not cycle the view (C2)") {
+        eval({10});
+        eval({10, 14});
+        eval({10});
+        const auto up = eval({});
+        CHECK(value(c, up, "cycle_view") == 0.0F);
+        // and the next plain tap works again
+        eval({10});
+        CHECK(value(c, eval({}), "cycle_view") == 1.0F);
+    }
+    SECTION("held-type actions on the modifier button are not delayed") {
+        const auto s = eval({10});
+        CHECK(value(c, s, "cam_move_y") == 1.0F); // RB is also "up" for the free camera
+    }
+    SECTION("the shipped pad defaults have no conflict between the chord and the plain button") {
+        for (const auto& k : c.conflicts(c.key_for_slot(0))) {
+            const bool chord = k.action_a == "indicator_right" || k.action_b == "indicator_right" ||
+                               k.action_a == "indicator_left" || k.action_b == "indicator_left";
+            CHECK_FALSE(chord);
+        }
+    }
+    SECTION("describe names both buttons") {
+        const auto b = c.effective_bindings(c.key_for_slot(0), "indicator_right");
+        REQUIRE(b.size() == 1);
+        CHECK(rg::describe(b[0]).find('+') != std::string::npos);
+    }
+}
+
+TEST_CASE("controls: a chord survives the profile file", "[controls][chord]") {
+    Controls c = make_controls();
+    c.joypad_connected(0, kGuidA, "Xbox Controller", 0x045e, 0x02ea, true);
+    const std::string key = c.key_for_slot(0);
+    Binding b = joy_button(3);
+    b.modifier = 9;
+    std::string err;
+    REQUIRE(c.bind(key, "toggle_nitrous", 0, b, true, &err));
+    const std::string text = c.to_json();
+    Controls d = make_controls();
+    const auto report = d.load_text(text);
+    CHECK(report.ok());
+    CHECK(text.find("\"modifier\"") != std::string::npos);
+    const auto got = d.effective_bindings(key, "toggle_nitrous");
+    REQUIRE(got.size() == 1);
+    CHECK(got[0].modifier == 9);
+    CHECK(got[0].index == 3);
 }

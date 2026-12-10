@@ -55,9 +55,7 @@ Drive modes (physics_sim assists I7): the action `drive_mode` (key M, pad button
 
 ## Gamepad coverage (B7, 2026-10-14)
 
-Every keyboard default now has a pad default except the list below. The schema has no chords or held
-modifiers (an action's bindings are alternatives, not combinations; `combine` only joins two axes into
-pedals), so B7 used only buttons that no other action uses in the same mode. Two shared buttons are
+Every keyboard default now has a pad default except the list below. B7 had no chords (since 2026-12-10 a pad button binding can carry a `modifier`, see "Pad chords" below), so B7 used only buttons that no other action uses in the same mode. Two shared buttons are
 shared only across modes that never overlap: D-pad right (14: `cycle_drone_target`, drone follow) and
 L3 (7: `cam_fast`, free cam / on foot). A press in another mode is consumed and ignored by `main.gd`.
 
@@ -71,8 +69,8 @@ L3 (7: `cam_fast`, free cam / on foot). A press in another mode is consumed and 
 | ABS on / off | F2 | - | - | keyboard only |
 | ESC mode (cycle) | F3 | - | - | keyboard only |
 | hazard lights | F12 | touchpad click | 20 | |
-| left indicator | Z | MISC1 (Xbox share) | 15 | |
-| right indicator | X | D-pad right | 14 | shared with drone target (other mode) |
+| left indicator | Z | RB + D-pad left | 10 + 13 | chord (2026-12-10) |
+| right indicator | X | RB + D-pad right | 10 + 14 | chord; plain D-pad right = radio next station (not in drone follow, where it is the drone target) |
 | horn (hold) | J | L3 | 7 | shared with free cam fast (other modes) |
 
 Paddles, the touchpad and MISC1 are the back grips of Xbox Elite / Steam Deck / DualSense Edge pads and
@@ -139,3 +137,19 @@ sensitivity (see `core/include/rg/control_binding.h`).
 - The raw axis bars show half fill at 0.
 - Real devices (wheel, pedals, two identical pads, hot-plug, mouse look) could only be simulated headless;
   see the report's hand-check list.
+
+## Pad chords (2026-12-10)
+
+A `joy_button` binding may carry `"modifier": <pad button>` (0..63, not the button itself; JSON `rg.controls/1` and
+`rg.control_profile/1`). It is active while both buttons are held. Rules (`Controls::evaluate_record`):
+- While a modifier is held, the plain binding of every button that has a chord with it stays quiet.
+- A plain **edge** action on the modifier button itself fires on **release**, and only if no chord used that hold
+  (tap vs chord). Held/analogue actions on the modifier (clutch, throttle...) are not delayed, so pick a modifier whose
+  plain action is an edge action.
+- Default modifier: **RB (10)**; its drive-mode action is `cycle_view` (edge), so a tap still cycles the view, now on release.
+  In free cam RB stays `cam_move_y` (held, immediate).
+- Shipped chords: RB + D-pad right = right indicator, RB + D-pad left = left indicator (frees MISC1). Plain D-pad right =
+  `radio_next_station` (drive, free cam, on foot, FPV; not drone follow).
+- The controls screen shows a chord as "Pad RB + D-pad right". Capturing a new chord in the screen is not built yet;
+  chords are set by the defaults or the profile file. Tests `[controls][chord]` (sabotage: plain action not suppressed
+  during the chord fails two checks).
