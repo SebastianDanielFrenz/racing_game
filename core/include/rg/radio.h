@@ -1,0 +1,142 @@
+// radio.h - rg::Radio: stations, track choice, crossfade and duck decisions (docs/radio_plan.md sections 3-4).
+// Engine-neutral and presentation-only: the adapter fills RadioTelemetry/RadioDriveInput each frame, executes the
+// commands (fetch + decode + play) and reports back (track ended / failed). Time is the telemetry clock.
+#pragma once
+
+#include "rg/radio_library.h"
+#include "rg/radio_mood.h"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace rg {
+
+struct RadioStationDef {
+    std::string id, name;
+    std::optional<RadioMood> mood; // a station bound to a mood ...
+    std::string group;             // ... or to a playlist / folder name (lower-case); one of the two
+    double intensity = 0.5;        // the intensity a mood-bound station plays at
+};
+
+struct RadioConfig {
+    double crossfade_s = 2.5, hud_show_s = 4, urgent_switch_s = 20;
+    int recent_window = 20;
+    int max_consecutive_failures = 3;
+    double backoff_s[3] = {30, 120, 600};
+    double duck_engine_db = 5, duck_horn_db = 6, duck_load_min = 0.8, duck_rpm_min = 0.7, duck_attack_s = 0.2, duck_release_s = 1.5;
+    double pause_db = -10;
+    // mix (compute_radio_mix)
+    double inside_highpass_hz = 80, outside_lowpass_hz = 800, outside_loss_db = 14, foot_ref_m = 3, foot_db_per_doubling = 6;
+    double default_volume = 0.7;
+    std::uint64_t seed = 7;
+    std::string auto_name = "Auto", no_signal_text = "No signal";
+    std::vector<RadioStationDef> stations; // selectable stations after Auto
+};
+std::optional<RadioConfig> parse_radio_config(const std::string& json_text, std::string* err); // data/radio/stations.json
+std::optional<RadioConfig> load_radio_config(const std::string& path, std::string* err);
+
+struct RadioDriveInput {
+    double engine_load = 0, rpm_frac = 0; // 0..1
+    bool horn = false;
+    bool paused = false;
+};
+
+enum class RadioCmdKind { Play, FadeOut, ShowNowPlaying, Stop };
+struct RadioCommand {
+    RadioCmdKind kind = RadioCmdKind::Stop;
+    std::string ref, title, artist; // Play
+    std::string text;               // ShowNowPlaying
+    double gain_db = 0;             // Play: the track's own gain
+    double fade_s = 0;              // Play: fade in; FadeOut: fade out
+    double show_s = 0;              // ShowNowPlaying
+};
+
+// What the adapter's mixer should do right now.
+struct RadioMix {
+    double gain = 0;           // linear, applied to the whole radio bus
+    double highpass_hz = 0;    // 0 = off
+    double lowpass_hz = 0;     // 0 = off
+};
+struct RadioListener {
+    bool inside_cabin = true;
+    double cabin_loss_db = -1;   // extra attenuation outside the car; <0 = use the config default
+    double foot_distance_m = 0;  // on foot: distance from the car (0 = not on foot)
+};
+
+class Radio {
+public:
+    Radio(RadioConfig cfg, RadioMoodClassifier classifier, RadioQueryTable queries);
+
+    // The source: nullptr / Unavailable = no signal. The library must outlive its use here.
+    void set_source(const IRadioSource* source);
+
+    // ---- player controls (all safe while driving; the SOURCE is not switchable here, only in settings) ----
+    void set_power(bool on);
+    void toggle_power() { set_power(!power_); }
+    void next_station() { step_station(+1); }
+    void prev_station() { step_station(-1); }
+    void select_station(int index); // 0 = Auto
+    void toggle_auto();             // Auto <-> the last manual station
+    void skip();                    // next track on the current station
+    void set_volume(double v);
+
+    // ---- adapter events ----
+    void on_track_ended();
+    void on_track_failed();
+
+    // One call per frame. Returns the commands to execute.
+    std::vector<RadioCommand> tick(const RadioTelemetry& t, const RadioDriveInput& drive);
+
+    // ---- state for UI ----
+    bool power() const { return power_; }
+    bool is_auto() const { return station_ == 0; }
+    int station() const { return station_; }
+    int station_count() const { return static_cast<int>(cfg_.stations.size()) + 1; }
+    std::string station_name(int index) const;
+    double volume() const { return volume_; }
+    bool no_signal() const { return no_signal_; }
+    bool playing() const { return playing_; }
+    const std::string& track_id() const { return track_id_; }
+    const std::string& hud_text() const { return hud_text_; }
+    bool hud_visible(double now_s) const { return !hud_text_.empty() && now_s < hud_until_; }
+    double duck_db() const { return duck_db_; }
+    const RadioMoodClassifier& classifier() const { return classifier_; }
+    int tracks_started() const { return tracks_started_; }
+
+    RadioMix mix(const RadioListener& listener, bool paused, double master_volume) const;
+
+private:
+    enum class Why { Boundary, StationChange, Mood, Retry };
+    void step_station(int dir);
+    void start_next(Why why, std::vector<RadioCommand>& out);
+    void go_silent(std::vector<RadioCommand>& out, bool fade);
+    void show(const std::string& text);
+    std::string track_text(const RadioTrack& t) const;
+
+    RadioConfig cfg_;
+    RadioMoodClassifier classifier_;
+    RadioQueryTable queries_;
+    RadioRng rng_;
+    const IRadioSource* source_ = nullptr;
+    bool power_ = false;
+    int station_ = 0, last_manual_ = 1;
+    double volume_;
+    double now_ = 0, last_tick_ = 0;
+    bool ticked_ = false;
+    bool playing_ = false, no_signal_ = false;
+    std::string track_id_;
+    double play_started_ = 0, duration_s_ = 0;
+    RadioMood picked_mood_ = RadioMood::OpenRoad;
+    bool want_start_ = false;      // power on / station change / skip waiting for the next tick
+    Why want_why_ = Why::StationChange;
+    int failures_ = 0, backoff_step_ = 0;
+    double retry_at_ = 0;
+    std::vector<std::string> recent_;
+    std::string hud_text_;
+    double hud_until_ = 0;
+    double duck_db_ = 0;
+    int tracks_started_ = 0;
+};
+
+} // namespace rg

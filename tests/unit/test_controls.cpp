@@ -63,7 +63,7 @@ std::string fmt(const Binding& b) {
         case BindingType::Key: o << "key:" << b.key; if (b.sign != 1.0F) o << ":" << static_cast<int>(b.sign); break;
         case BindingType::MouseButton: o << "mouse:" << b.index; break;
         case BindingType::MouseMotion: o << "motion:" << b.index; break;
-        case BindingType::JoyButton: o << "btn:" << b.index; if (b.sign != 1.0F) o << ":" << static_cast<int>(b.sign); break;
+        case BindingType::JoyButton: o << "btn:"; if (b.modifier >= 0) o << b.modifier << "+"; o << b.index; if (b.sign != 1.0F) o << ":" << static_cast<int>(b.sign); break;
         case BindingType::JoyAxis:
             o << "axis:" << b.index << ":" << rg::to_string(b.span);
             if (b.tuning.deadzone > 0.0F) o << ":dz" << b.tuning.deadzone;
@@ -130,7 +130,7 @@ float value(const Controls& c, const rg::ActionState& s, const std::string& acti
 TEST_CASE("controls: the shipped schema and default profiles load and are consistent", "[controls]") {
     Controls c = make_controls();
     CHECK(c.ready());
-    CHECK(c.schema().size() == 59);
+    CHECK(c.schema().size() == 66);
     // sabotage: removing trailer_hook or trailer_spawn from data/controls/actions.json fails this count (and the frozen bindings below).
     // Every action has a label, every signed axis names both directions.
     for (const rg::ActionDef& a : c.schema().actions()) {
@@ -191,6 +191,7 @@ TEST_CASE("controls: the default profiles equal the bindings the game had before
         {"cam_move_y", "key:Q:-1, key:Ctrl:-1, key:E, key:Space"}, {"cam_fast", "key:Shift"},
         {"cam_look_x", "key:Left:-1, key:Right"}, {"cam_look_y", "key:Down:-1, key:Up"},
         {"jump", "key:Space"}, {"interact", "key:G"}, {"cycle_mode", "key:V"}, {"switch_world", "key:F8"}, {"reset_car", "key:R"}, {"log_marker", "key:Delete"}, {"telemetry_toggle", "key:F1"}, {"telemetry_prev_tab", "key:BracketLeft"}, {"telemetry_next_tab", "key:BracketRight"},
+        {"radio_power", "key:Period"}, {"radio_next_station", "key:Slash"}, {"radio_prev_station", "key:Semicolon"}, {"radio_auto", "key:Apostrophe"}, {"radio_skip", "key:Backslash"}, {"radio_volume_up", "key:Equal"}, {"radio_volume_down", "key:Minus"}, // radio: no pad default, every pad button is taken
         {"menu_confirm", "key:Enter, key:Kp Enter, key:Space"}, {"menu_back", "key:Escape"},
     };
     for (const auto& [action, expected] : keyboard) {
@@ -214,7 +215,7 @@ TEST_CASE("controls: the default profiles equal the bindings the game had before
         {"steer", "axis:0:full:dz0.08"}, {"throttle", "axis:5:positive:dz0.02"}, {"brake", "axis:4:positive:dz0.02"},
         {"handbrake", "btn:0"}, {"clutch", "btn:9"}, {"shift_up", "btn:1"}, {"shift_down", "btn:2"}, {"ignition", "btn:11"},
         {"starter", ""}, {"auto_shift", "btn:13"}, {"toggle_nitrous", "btn:3"}, {"flip_upright", "btn:12"},
-        {"cycle_view", "btn:10"}, {"cycle_camera", "btn:8"}, {"cycle_drone_target", "btn:14"}, {"cycle_mode", "btn:4"},
+        {"cycle_view", "btn:4"}, {"cycle_camera", "btn:8"}, {"cycle_drone_target", "btn:14"}, {"cycle_mode", "btn:10+4"},
         {"cam_move_x", "axis:0:full:dz0.15"}, {"cam_move_z", "axis:1:full:dz0.15:inv"},
         {"cam_move_y", "btn:9:-1, btn:10, axis:4:positive:dz0.02:s-1, axis:5:positive:dz0.02"}, {"cam_fast", "btn:7"},
         {"cam_look_x", "axis:2:full:dz0.15"}, {"cam_look_y", "axis:3:full:dz0.15:inv"},
@@ -222,7 +223,8 @@ TEST_CASE("controls: the default profiles equal the bindings the game had before
         // B7 (2026-10-14): driving actions that had no pad button. Paddles 16-19, touchpad 20, MISC1 15; D-pad right 14 and L3 7
         // are shared only with actions live in other modes (drone follow, free cam / on foot).
         {"traction_control", "btn:16"}, {"drive_mode", "btn:17"}, {"toggle_launch_control", "btn:18"}, {"toggle_aero", "btn:19"},
-        {"hazard", "btn:20"}, {"indicator_left", "btn:15"}, {"indicator_right", "btn:14"}, {"horn", "btn:7"},
+        {"hazard", "btn:20"}, {"indicator_left", "btn:10+13"}, {"indicator_right", "btn:10+14"}, {"horn", "btn:7"},
+        {"radio_next_station", "btn:14"}, // owner 2026-12-10: D-pad right; the indicators moved to the chord RB + D-pad
         {"telemetry_toggle", "btn:5"}, // RACE-13: Guide; every other pad button is taken in drive mode
     };
     for (const auto& [action, expected] : gamepad) {
@@ -876,4 +878,95 @@ TEST_CASE("controls data: bad default profiles are rejected at load", "[controls
     CHECK_FALSE(load(R"({"format":"rg.control_profile/1","class":"keyboard","bindings":{"a":[{"type":"joy_button","button":0}]}})"));
     CHECK_FALSE(load(R"({"format":"rg.control_profile/2","class":"keyboard","bindings":{}})"));
     CHECK_FALSE(load("garbage"));
+}
+
+// ---- pad chords (Binding::modifier, 2026-12-10) --------------------------------------------------------------------
+// Recorded sabotage (the property each case guards fails if the code is broken):
+//   C1 the plain binding of the chorded button also fires while the modifier is held -> "plain stays quiet" fails
+//   C2 the modifier's own edge action fires at press instead of release / also after a chord -> "tap" cases fail
+TEST_CASE("controls: pad chords - a held modifier turns D-pad right into the indicator, not the radio", "[controls][chord]") {
+    Controls c = make_controls();
+    c.joypad_connected(0, kGuidA, "Xbox Controller", 0x045e, 0x02ea, true);
+    const std::vector<float> axes(6, 0.0F);
+    const auto eval = [&](std::vector<int> buttons) {
+        InputSnapshot in;
+        in.pads.push_back(pad(0, std::move(buttons), axes));
+        return c.evaluate(in);
+    };
+    SECTION("plain D-pad right = next station") {
+        const auto s = eval({14});
+        CHECK(value(c, s, "radio_next_station") == 1.0F);
+        CHECK(value(c, s, "indicator_right") == 0.0F);
+    }
+    SECTION("RB held + D-pad right = right indicator; the plain action stays quiet (C1)") {
+        eval({10});
+        const auto s = eval({10, 14});
+        CHECK(value(c, s, "indicator_right") == 1.0F);
+        CHECK(value(c, s, "radio_next_station") == 0.0F);
+    }
+    SECTION("RB + D-pad left = left indicator, not auto shift") {
+        eval({10});
+        const auto s = eval({10, 13});
+        CHECK(value(c, s, "indicator_left") == 1.0F);
+        CHECK(value(c, s, "auto_shift") == 0.0F);
+    }
+    SECTION("View (Back) = next view; RB + View = next player mode; the plain one is quiet in the chord") {
+        const auto v = eval({4});
+        CHECK(value(c, v, "cycle_view") == 1.0F);
+        CHECK(value(c, v, "cycle_mode") == 0.0F);
+        eval({});
+        eval({10});
+        const auto m = eval({10, 4});
+        CHECK(value(c, m, "cycle_mode") == 1.0F);
+        CHECK(value(c, m, "cycle_view") == 0.0F);
+    }
+    SECTION("RB has no plain drive action now: tapping it does nothing") {
+        CHECK(value(c, eval({10}), "cycle_view") == 0.0F);
+        CHECK(value(c, eval({}), "cycle_view") == 0.0F);
+    }
+    SECTION("a plain edge action on the modifier fires on RELEASE, and not after a chord (C2)") {
+        REQUIRE(c.bind(c.key_for_slot(0), "toggle_nitrous", 0, joy_button(10), true));
+        const auto down = eval({10});
+        CHECK(value(c, down, "toggle_nitrous") == 0.0F);
+        CHECK(value(c, eval({}), "toggle_nitrous") == 1.0F);
+        eval({10});
+        eval({10, 14});
+        eval({10});
+        CHECK(value(c, eval({}), "toggle_nitrous") == 0.0F);
+    }
+    SECTION("held-type actions on the modifier button are not delayed") {
+        const auto s = eval({10});
+        CHECK(value(c, s, "cam_move_y") == 1.0F); // RB is also "up" for the free camera
+    }
+    SECTION("the shipped pad defaults have no conflict between the chord and the plain button") {
+        for (const auto& k : c.conflicts(c.key_for_slot(0))) {
+            const bool chord = k.action_a == "indicator_right" || k.action_b == "indicator_right" ||
+                               k.action_a == "indicator_left" || k.action_b == "indicator_left";
+            CHECK_FALSE(chord);
+        }
+    }
+    SECTION("describe names both buttons") {
+        const auto b = c.effective_bindings(c.key_for_slot(0), "indicator_right");
+        REQUIRE(b.size() == 1);
+        CHECK(rg::describe(b[0]).find('+') != std::string::npos);
+    }
+}
+
+TEST_CASE("controls: a chord survives the profile file", "[controls][chord]") {
+    Controls c = make_controls();
+    c.joypad_connected(0, kGuidA, "Xbox Controller", 0x045e, 0x02ea, true);
+    const std::string key = c.key_for_slot(0);
+    Binding b = joy_button(3);
+    b.modifier = 9;
+    std::string err;
+    REQUIRE(c.bind(key, "toggle_nitrous", 0, b, true, &err));
+    const std::string text = c.to_json();
+    Controls d = make_controls();
+    const auto report = d.load_text(text);
+    CHECK(report.ok());
+    CHECK(text.find("\"modifier\"") != std::string::npos);
+    const auto got = d.effective_bindings(key, "toggle_nitrous");
+    REQUIRE(got.size() == 1);
+    CHECK(got[0].modifier == 9);
+    CHECK(got[0].index == 3);
 }

@@ -30,6 +30,8 @@ const PowertrainFeed := preload("res://scripts/powertrain_feed.gd")
 var _feed := PowertrainFeed.new("cockpit")
 var _held_speed_kmh := 0.0
 var vehicle_name: String = ""
+var radio: Node = null # radio_player.gd: the radio_* controls below drive the in-car radio when set (else cosmetic state only)
+var on_radio_changed := Callable()
 var driver_actions: Object = null # RgDriverActions (submit/state), set by main.gd; null = local cosmetic state
 var model_root: Node3D
 var cockpit_path: String = ""
@@ -506,6 +508,38 @@ static func _ray_box(o: Vector3, d: Vector3, half: Vector3) -> float:
 # Acts on a control: step = +1 (click / wheel up) or -1 (shift + click / wheel down). Returns false when the
 # control is unknown or only dragged.
 func activate(node_name: String, step: int = 1) -> bool:
+	var acted := _activate_impl(node_name, step)
+	if acted:
+		_radio_after(node_name, step)
+	return acted
+
+# Cockpit radio (Ventura GT): the preset buttons pick stations 1..5 (power on when off), the volume knob (0..10) sets the level,
+# the tuning knob steps the stations. The music source is not a cockpit choice; it comes from settings.
+func _radio_after(node_name: String, step: int) -> void:
+	if radio == null or not radio.has_method("control") or not radio.source_enabled():
+		return
+	var entry: Dictionary = _by_node.get(node_name, {})
+	var channel := str(entry.get("spec", {}).get("action", {}).get("channel", ""))
+	var r = radio.radio
+	if channel.begins_with("radio_preset_"):
+		if not bool(r.get_state(0.0).get("power", false)):
+			r.set_power(true)
+		r.select_station(int(channel.substr(13)))
+	elif channel == "radio_volume":
+		r.set_volume(float(_cosmetic.get(channel, 0)) / 10.0)
+	elif channel == "radio_tune":
+		if not bool(r.get_state(0.0).get("power", false)):
+			r.set_power(true)
+		elif step > 0:
+			r.next_station()
+		else:
+			r.prev_station()
+	else:
+		return
+	if on_radio_changed.is_valid():
+		on_radio_changed.call()
+
+func _activate_impl(node_name: String, step: int = 1) -> bool:
 	var entry: Dictionary = _by_node.get(node_name, {})
 	if entry.is_empty():
 		return false

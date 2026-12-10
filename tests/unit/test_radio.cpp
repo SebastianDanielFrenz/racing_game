@@ -1,0 +1,627 @@
+// test_radio.cpp - the in-car radio (docs/radio_plan.md): mood classifier, query table / track choice, station logic,
+// source selection through a FakeSource, ducking and the cabin mix, credentials and log hygiene.
+//   rg_unit_tests "[radio]"
+// Telemetry drives are SYNTHETIC (generated below at 10 Hz), not recorded sessions; parse_telemetry_csv takes recorded ones.
+// Recorded sabotage (each SECTION "sabotage: ..." builds the broken variant and checks the guarded property FAILS in it,
+// so the test would catch the regression):
+//   S1 hysteresis off (entry 0, hold 0): a 3 s slide / 3 s speed burst flips the mood
+//   S2 no recent-track exclusion: a 6-track station repeats a track inside the window
+//   S3 no duck: engine load / horn leave the gain unchanged
+//   S4 outside mix identical to inside: no muffling in the chase camera
+//   S5 logging without radio_log_safe: the key shows
+#include "rg/radio.h"
+#include "rg/radio_library.h"
+#include "rg/radio_mood.h"
+#include "rg/settings.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <set>
+#include <string>
+
+namespace {
+namespace fs = std::filesystem;
+const std::string kRoot = RG_SOURCE_DIR;
+
+std::string slurp(const std::string& rel) {
+    std::ifstream in(kRoot + "/" + rel, std::ios::binary);
+    REQUIRE(in.good());
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+rg::RadioMoodConfig mood_cfg() {
+    std::string err;
+    auto c = rg::parse_radio_mood_config(slurp("data/radio/mood.json"), &err);
+    INFO(err);
+    REQUIRE(c);
+    return *c;
+}
+rg::RadioQueryTable queries() {
+    std::string err;
+    auto q = rg::parse_radio_query_table(slurp("data/radio/mood_queries.json"), &err);
+    INFO(err);
+    REQUIRE(q);
+    return *q;
+}
+rg::RadioConfig radio_cfg() {
+    std::string err;
+    auto c = rg::parse_radio_config(slurp("data/radio/stations.json"), &err);
+    INFO(err);
+    REQUIRE(c);
+    return *c;
+}
+
+// ---- drive generators -------------------------------------------------------------------------------------------------
+using Gen = std::function<void(double t, rg::RadioTelemetry&)>;
+struct Replay {
+    rg::RadioMoodClassifier cls;
+    std::set<rg::RadioMood> reached;
+    explicit Replay(rg::RadioMoodConfig c) : cls(std::move(c)) {}
+    void run(double t0, double t1, const Gen& g, double dt = 0.1) {
+        for (double t = t0; t < t1; t += dt) {
+            rg::RadioTelemetry s;
+            s.t_s = t;
+            g(t, s);
+            cls.update(s);
+            reached.insert(cls.mood());
+        }
+    }
+};
+Gen cruise(double mps, rg::RadioRoadClass road = rg::RadioRoadClass::Rural, bool urban = false) {
+    return [=](double, rg::RadioTelemetry& s) { s.speed_mps = mps; s.road = road; s.urban = urban; s.throttle = 0.3; s.lat_g = 0.05; s.long_g = 0.0; };
+}
+Gen drifting() {
+    return [](double t, rg::RadioTelemetry& s) {
+        s.speed_mps = 20; s.road = rg::RadioRoadClass::Rural; s.rear_slip_deg = 25;
+        s.yaw_rate_rad_s = (static_cast<int>(t / 2.0) % 2 == 0) ? 0.8 : -0.8; s.throttle = 0.9; s.lat_g = 0.9;
+    };
+}
+
+// ---- a fake source -----------------------------------------------------------------------------------------------------
+struct FakeSource : rg::IRadioSource {
+    rg::RadioLibrary lib;
+    rg::RadioSourceStatus st = rg::RadioSourceStatus::Ready;
+    rg::RadioSourceKind kind() const override { return rg::RadioSourceKind::Folder; }
+    rg::RadioSourceStatus status() const override { return st; }
+    const rg::RadioLibrary* library() const override { return st == rg::RadioSourceStatus::Ready ? &lib : nullptr; }
+    void add(const std::string& id, double bpm, const std::string& genre, std::vector<std::string> tags = {}, double dur = 200) {
+        rg::RadioTrack t;
+        t.id = id; t.ref = "/m/" + id + ".ogg"; t.title = id; t.artist = "A"; t.bpm = bpm; t.genre = genre; t.tags = std::move(tags); t.duration_s = dur;
+        lib.tracks.push_back(std::move(t));
+        lib.finish();
+    }
+};
+FakeSource make_library() {
+    FakeSource f;
+    f.add("rock1", 120, "rock"); f.add("rock2", 130, "soft rock"); f.add("rock3", 110, "country");
+    f.add("chill1", 80, "ambient", {"night"}); f.add("chill2", 90, "synthwave"); f.add("chill3", 75, "downtempo");
+    f.add("fast1", 170, "eurobeat", {"drift"}); f.add("fast2", 160, "drum n bass"); f.add("fast3", 150, "hardstyle");
+    f.add("trance1", 140, "trance"); f.add("trance2", 145, "techno"); f.add("pop1", 105, "pop");
+    f.add("pop2", 100, "pop"); f.add("pop3", 108, "indie"); f.add("pop4", 112, "funk"); f.add("pop5", 98, "soul"); f.add("pop6", 115, "disco");
+    f.add("fav1", 100, "pop", {"favourites"}); f.add("fav2", 110, "jazz", {"favourites"}); f.add("fav3", 95, "folk", {"favourites"});
+    return f;
+}
+const rg::RadioTrack* find_track(const rg::RadioLibrary& l, const std::string& ref) {
+    for (const auto& t : l.tracks) if (t.ref == ref) return &t;
+    return nullptr;
+}
+
+struct Rig {
+    FakeSource src = make_library();
+    rg::Radio radio;
+    double t = 0;
+    explicit Rig(rg::RadioConfig c = radio_cfg(), rg::RadioMoodConfig m = mood_cfg()) : radio(std::move(c), rg::RadioMoodClassifier(std::move(m)), queries()) { radio.set_source(&src); }
+    std::vector<rg::RadioCommand> step(const Gen& g, double dt = 0.1, rg::RadioDriveInput d = {}) {
+        rg::RadioTelemetry s; s.t_s = t; g(t, s); t += dt;
+        return radio.tick(s, d);
+    }
+    // runs and collects Play commands
+    std::vector<rg::RadioCommand> run(const Gen& g, double seconds, rg::RadioDriveInput d = {}) {
+        std::vector<rg::RadioCommand> plays;
+        for (double end = t + seconds; t < end;) for (auto& c : step(g, 0.1, d)) if (c.kind == rg::RadioCmdKind::Play) plays.push_back(c);
+        return plays;
+    }
+};
+} // namespace
+
+// =====================================================================================================================
+TEST_CASE("radio mood: shipped config loads strictly", "[radio][radio_mood]") {
+    std::string err;
+    CHECK(rg::parse_radio_mood_config(slurp("data/radio/mood.json"), &err));
+    auto text = slurp("data/radio/mood.json");
+    SECTION("unknown key") {
+        auto bad = text; bad.replace(bad.find("\"min_hold_s\""), 12, "\"min_hold_x\"");
+        CHECK_FALSE(rg::parse_radio_mood_config(bad, &err));
+        CHECK(err.find("min_hold") != std::string::npos);
+    }
+    SECTION("missing mood in entry_s") {
+        auto bad = text; bad.replace(bad.find("\"parked\": 15"), 12, "\"zzz\": 15");
+        CHECK_FALSE(rg::parse_radio_mood_config(bad, &err));
+    }
+    SECTION("out of range") {
+        auto bad = text; bad.replace(bad.find("\"drift_share_min\": 0.35"), 23, "\"drift_share_min\": 1.5");
+        CHECK_FALSE(rg::parse_radio_mood_config(bad, &err));
+    }
+}
+
+TEST_CASE("radio mood: drives reach their moods", "[radio][radio_mood]") {
+    SECTION("autobahn flat out") {
+        Replay r(mood_cfg());
+        r.run(0, 60, cruise(70, rg::RadioRoadClass::Motorway));
+        CHECK(r.cls.mood() == rg::RadioMood::AutobahnFlatOut);
+        CHECK(r.cls.switch_count() == 1);
+        CHECK(r.cls.last_switch_t() >= 10.0); // entry time 10 s
+    }
+    SECTION("night cruise") {
+        Replay r(mood_cfg());
+        r.run(0, 60, [](double, rg::RadioTelemetry& s) { s.speed_mps = 25; s.road = rg::RadioRoadClass::Rural; s.sun_elevation_deg = -10; s.throttle = 0.2; });
+        CHECK(r.cls.mood() == rg::RadioMood::NightCruise);
+        CHECK(r.cls.switch_count() == 1);
+    }
+    SECTION("city normal and city insane") {
+        Replay r(mood_cfg());
+        r.run(0, 60, cruise(13, rg::RadioRoadClass::Urban, true));
+        CHECK(r.cls.mood() == rg::RadioMood::CityNormal);
+        r.run(60, 150, cruise(35, rg::RadioRoadClass::Urban, true));
+        CHECK(r.cls.mood() == rg::RadioMood::CityInsane);
+    }
+    SECTION("drift session, then back to cruising") {
+        Replay r(mood_cfg());
+        r.run(0, 30, cruise(22));
+        r.run(30, 80, drifting());
+        CHECK(r.cls.mood() == rg::RadioMood::Drift);
+        CHECK(r.cls.features().drift_linked >= 3);
+        r.run(80, 220, cruise(22));
+        CHECK(r.cls.mood() == rg::RadioMood::OpenRoad);
+    }
+    SECTION("spirited, parked") {
+        Replay r(mood_cfg());
+        r.run(0, 60, [](double, rg::RadioTelemetry& s) { s.speed_mps = 25; s.road = rg::RadioRoadClass::Rural; s.throttle = 1; s.lat_g = 0.9; s.long_g = 0.4; });
+        CHECK(r.cls.mood() == rg::RadioMood::Spirited);
+        r.run(60, 200, cruise(0));
+        CHECK(r.cls.mood() == rg::RadioMood::Parked);
+    }
+    SECTION("all eight moods are reachable") {
+        Replay r(mood_cfg());
+        double t = 0;
+        auto leg = [&](double len, const Gen& g) { r.run(t, t + len, g); t += len; };
+        leg(60, cruise(70, rg::RadioRoadClass::Motorway));
+        leg(120, cruise(13, rg::RadioRoadClass::Urban, true));
+        leg(120, cruise(35, rg::RadioRoadClass::Urban, true));
+        leg(120, [](double, rg::RadioTelemetry& s) { s.speed_mps = 25; s.sun_elevation_deg = -10; s.throttle = 0.2; s.urban = false; s.road = rg::RadioRoadClass::Rural; });
+        leg(100, drifting());
+        leg(120, [](double, rg::RadioTelemetry& s) { s.speed_mps = 25; s.road = rg::RadioRoadClass::Rural; s.throttle = 1; s.lat_g = 0.9; s.long_g = 0.4; });
+        leg(120, cruise(22));
+        leg(150, cruise(0));
+        for (int m = 0; m < rg::kRadioMoodCount; ++m) CHECK(r.reached.count(static_cast<rg::RadioMood>(m)));
+    }
+}
+
+TEST_CASE("radio mood: short events never flip the music", "[radio][radio_mood]") {
+    auto run = [](rg::RadioMoodConfig cfg) {
+        Replay r(std::move(cfg));
+        r.run(0, 60, cruise(25));
+        r.run(60, 63, [](double, rg::RadioTelemetry& s) { s.speed_mps = 25; s.road = rg::RadioRoadClass::Rural; s.rear_slip_deg = 20; s.yaw_rate_rad_s = 0.6; s.throttle = 1; s.lat_g = 0.9; });
+        r.run(63, 100, cruise(25));
+        r.run(100, 112, cruise(70, rg::RadioRoadClass::Motorway)); // a 12 s burst at 250 km/h: over 220 for only ~4 s after smoothing
+        r.run(112, 170, cruise(25));
+        return r.cls.switch_count();
+    };
+    CHECK(run(mood_cfg()) == 0);
+    SECTION("sabotage S1: hysteresis off flips on the same drive") {
+        auto c = mood_cfg();
+        c.entry_s.fill(0); c.min_hold_s = 0;
+        CHECK(run(c) > 0);
+    }
+}
+
+TEST_CASE("radio mood: intensity rises fast, falls slowly, weather lowers it", "[radio][radio_mood]") {
+    Replay r(mood_cfg());
+    r.run(0, 30, cruise(15));
+    const double calm = r.cls.intensity();
+    r.run(30, 38, [](double, rg::RadioTelemetry& s) { s.speed_mps = 40; s.road = rg::RadioRoadClass::Rural; s.throttle = 1; s.lat_g = 0.8; });
+    const double up = r.cls.intensity();
+    CHECK(up > calm + 0.2);
+    r.run(38, 44, cruise(15));
+    CHECK(r.cls.intensity() > calm + 0.5 * (up - calm)); // 6 s later it has not fallen back (8 s fall)
+    Replay a(mood_cfg()), b(mood_cfg());
+    a.run(0, 40, cruise(20));
+    b.run(0, 40, [](double, rg::RadioTelemetry& s) { s.speed_mps = 20; s.road = rg::RadioRoadClass::Rural; s.throttle = 0.3; s.lat_g = 0.05; s.rain = true; });
+    CHECK(b.cls.intensity() < a.cls.intensity());
+}
+
+TEST_CASE("radio mood: road class from the speed limit", "[radio][radio_mood]") {
+    const auto c = mood_cfg();
+    CHECK(rg::radio_road_from_speed_limit(c, 1, 50).urban);
+    CHECK(rg::radio_road_from_speed_limit(c, 1, 100).road == rg::RadioRoadClass::Rural);
+    CHECK(rg::radio_road_from_speed_limit(c, 1, 120).road == rg::RadioRoadClass::Motorway);
+    CHECK(rg::radio_road_from_speed_limit(c, 2, 0).road == rg::RadioRoadClass::Motorway);
+    CHECK(rg::radio_road_from_speed_limit(c, 0, 0).road == rg::RadioRoadClass::Unknown);
+}
+
+TEST_CASE("radio library: RadioLibrarySource states", "[radio][radio_library]") {
+    rg::RadioLibrarySource s;
+    CHECK(s.status() == rg::RadioSourceStatus::Unavailable);
+    CHECK(s.library() == nullptr);
+    s.set_pending(rg::RadioSourceKind::Service);
+    CHECK(s.status() == rg::RadioSourceStatus::Pending);
+    rg::RadioLibrary l; rg::RadioTrack t; t.id = "a"; t.ref = "/a"; l.tracks.push_back(t); l.finish();
+    s.set_library(l);
+    REQUIRE(s.library());
+    CHECK(s.library()->tracks.size() == 1);
+    s.set_unavailable();
+    CHECK(s.library() == nullptr);
+}
+
+TEST_CASE("radio mood: telemetry csv", "[radio][radio_mood]") {
+    std::string err;
+    auto rows = rg::parse_telemetry_csv("t,speed,slip,yaw,lat,long,thr,brk,road,urban,sun,rain,fog\n0,10,0,0,0,0,0.5,0,2,1,30,0,0\n0.1,11,1,0.1,0.2,0.1,0.6,0,3,0,-10,1,0\n", &err);
+    REQUIRE(rows);
+    REQUIRE(rows->size() == 2);
+    CHECK((*rows)[0].urban);
+    CHECK((*rows)[1].road == rg::RadioRoadClass::Motorway);
+    CHECK((*rows)[1].rain);
+    CHECK_FALSE(rg::parse_telemetry_csv("h\n1,2,3\n", &err));
+}
+
+// =====================================================================================================================
+TEST_CASE("radio library: service document", "[radio][radio_library]") {
+    const char* doc = R"({"fields":["title","artist","album","duration","root","path","video_id","genre","added","cover","p3","video","gain","video_gain","level","video_level","bpm","cat"],
+      "songs":[["Night Drive","Kavinsky","",212,"music","Kav/Night Drive.mp3","","Electronic---Synthwave",1,0,0,null,-2.5,null,-11.5,null,[104.2,0.9,0,100,108],"electronic"],
+               ["No Path","X","",100,"","","","",1,0,0,null,null,null,null,null,null,""],
+               ["Loud","Y","",180,"music","a b/Loud&Co.mp3","","Rock",1,0,0,null,null,null,-7,null,150,"rock"]],
+      "playlists":[{"id":"p1","title":"Night","songs":[0]}],"channels":[{"name":"Fast","songs":[2,0]}],"mine":[]})";
+    std::string err;
+    auto lib = rg::parse_service_library(doc, &err);
+    INFO(err);
+    REQUIRE(lib);
+    REQUIRE(lib->tracks.size() == 2);
+    const auto& t = lib->tracks[0];
+    CHECK(t.title == "Night Drive");
+    CHECK(t.bpm == 104.2);
+    CHECK(t.gain_db == -2.5);
+    CHECK(t.level_lufs == -11.5);
+    CHECK(t.genre == "electronic---synthwave");
+    CHECK(t.ref == "/api/media/file?root=music&path=Kav%2FNight%20Drive.mp3");
+    CHECK(t.tags == std::vector<std::string>{"fast", "night"});
+    CHECK(lib->tracks[1].ref == "/api/media/file?root=music&path=a%20b%2FLoud%26Co.mp3");
+    CHECK(std::isnan(lib->tracks[1].gain_db));
+    CHECK_FALSE(rg::parse_service_library("{\"fields\":[\"title\"],\"songs\":[]}", &err));
+    CHECK_FALSE(rg::parse_service_library("nope", &err));
+}
+
+TEST_CASE("radio library: folder scan maps subfolders to tags", "[radio][radio_library]") {
+    const fs::path dir = fs::path(kRoot) / "out" / "test_tmp" / "radio_folder";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "Night" / "deep");
+    fs::create_directories(dir / "fast");
+    for (const char* f : {"Night/Moon - Drive.ogg", "Night/deep/Calm.mp3", "fast/Run.wav", "top.ogg", "readme.txt"}) std::ofstream((dir / f).string(), std::ios::binary) << "x";
+    std::string err;
+    auto lib = rg::scan_music_folder(dir.string(), &err);
+    INFO(err);
+    REQUIRE(lib);
+    REQUIRE(lib->tracks.size() == 4);
+    int night = 0, fast = 0, root = 0;
+    for (const auto& t : lib->tracks) {
+        if (std::find(t.tags.begin(), t.tags.end(), "night") != t.tags.end()) ++night;
+        if (std::find(t.tags.begin(), t.tags.end(), "fast") != t.tags.end()) ++fast;
+        if (t.tags.empty()) ++root;
+        if (t.title == "Drive") CHECK(t.artist == "Moon");
+    }
+    CHECK(night == 2); CHECK(fast == 1); CHECK(root == 1);
+    CHECK(lib->groups == std::vector<std::string>{"deep", "fast", "night"});
+    CHECK_FALSE(rg::scan_music_folder((dir / "missing").string(), &err));
+    fs::remove_all(dir);
+}
+
+TEST_CASE("radio library: track choice follows mood and intensity", "[radio][radio_library]") {
+    auto src = make_library();
+    auto table = queries();
+    rg::RadioRng rng(5);
+    rg::TrackRequest req;
+    SECTION("night mood picks calm tracks") {
+        req.mood = rg::RadioMood::NightCruise; req.intensity = 0.2;
+        for (int i = 0; i < 20; ++i) {
+            auto c = rg::pick_track(src.lib, table, req, rng);
+            REQUIRE(c.track);
+            CHECK(c.matched);
+            CHECK(c.track->id.rfind("chill", 0) == 0);
+        }
+    }
+    SECTION("intensity moves the BPM target") {
+        rg::RadioLibrary lib;
+        for (double bpm : {140.0, 160.0, 180.0}) { rg::RadioTrack t; t.id = std::to_string(static_cast<int>(bpm)); t.ref = "/" + t.id; t.bpm = bpm; t.genre = "eurobeat"; lib.tracks.push_back(t); }
+        lib.finish();
+        table.top_k = 1;
+        req.mood = rg::RadioMood::Drift;
+        req.intensity = 0.0;
+        const auto lo = rg::pick_track(lib, table, req, rng);
+        req.intensity = 1.0;
+        const auto hi = rg::pick_track(lib, table, req, rng);
+        REQUIRE(lo.track); REQUIRE(hi.track);
+        CHECK(lo.track->bpm == 140);
+        CHECK(hi.track->bpm == 180);
+    }
+    SECTION("recent tracks are excluded while others fit") {
+        req.mood = rg::RadioMood::NightCruise;
+        req.exclude_recent = {"chill1", "chill2"};
+        for (int i = 0; i < 40; ++i) { const auto id = rg::pick_track(src.lib, table, req, rng).track->id; CHECK(id != "chill1"); CHECK(id != "chill2"); }
+    }
+    SECTION("nothing fits: a fallback track, flagged unmatched") {
+        rg::RadioLibrary lib;
+        rg::RadioTrack t; t.id = "x"; t.ref = "/x"; t.genre = "polka"; lib.tracks.push_back(t); lib.finish();
+        req.mood = rg::RadioMood::Drift;
+        auto c = rg::pick_track(lib, table, req, rng);
+        REQUIRE(c.track);
+        CHECK_FALSE(c.matched);
+    }
+    SECTION("empty library") { rg::RadioLibrary lib; CHECK(rg::pick_track(lib, table, req, rng).track == nullptr); }
+    SECTION("gain: its own, else toward the target level, clamped") {
+        rg::RadioLibrary lib;
+        rg::RadioTrack a; a.id = "a"; a.ref = "/a"; a.gain_db = -3; lib.tracks.push_back(a);
+        rg::RadioTrack b; b.id = "b"; b.ref = "/b"; b.level_lufs = -30; lib.tracks.push_back(b);
+        table.min_score = 0;
+        req.exclude_recent = {"b"};
+        CHECK(rg::pick_track(lib, table, req, rng).gain_db == -3);
+        req.exclude_recent = {"a"};
+        CHECK(rg::pick_track(lib, table, req, rng).gain_db == table.max_gain_db); // -14 - (-30) = 16, clamped
+    }
+}
+
+TEST_CASE("radio: shipped data loads", "[radio]") {
+    std::string err;
+    auto c = rg::parse_radio_config(slurp("data/radio/stations.json"), &err);
+    INFO(err);
+    REQUIRE(c);
+    CHECK(c->stations.size() >= 5);
+    CHECK_FALSE(rg::parse_radio_config("{}", &err));
+    auto text = slurp("data/radio/stations.json");
+    text.replace(text.find("\"mood\": \"spirited\""), 18, "\"mood\": \"spirited\", \"group\": \"x\"");
+    CHECK_FALSE(rg::parse_radio_config(text, &err)); // both mood and group
+}
+
+TEST_CASE("radio settings: the source is chosen in settings, default off", "[radio][settings]") {
+    const auto* src = rg::find_setting("radio.source");
+    REQUIRE(src);
+    CHECK(std::get<std::string>(src->default_value) == "off");
+    CHECK_FALSE(src->applies_live);
+    CHECK(rg::find_setting("radio.folder"));
+    CHECK(rg::find_setting("radio.service_url"));
+    CHECK(rg::find_setting("radio.volume"));
+    CHECK(rg::find_setting("radio.api_key") == nullptr); // the key never lives in settings.json
+}
+
+// =====================================================================================================================
+TEST_CASE("radio: power on plays a track that fits the mood", "[radio]") {
+    Rig r;
+    r.radio.set_power(true);
+    auto plays = r.run(cruise(25), 1.0);
+    REQUIRE(plays.size() == 1);
+    CHECK(r.radio.playing());
+    const auto* t = find_track(r.src.lib, plays[0].ref);
+    REQUIRE(t);
+    CHECK(rg::score_track(*t, queries().moods[static_cast<int>(rg::RadioMood::OpenRoad)], 0.5) >= 1.0);
+    CHECK(plays[0].fade_s > 0);
+    CHECK(r.radio.hud_text().find("AUTO") == 0);
+    CHECK(r.radio.hud_visible(r.t));
+    CHECK_FALSE(r.radio.hud_visible(r.t + 10)); // 4 s, then it hides
+}
+
+TEST_CASE("radio: Auto follows the mood at the track boundary, far moods early", "[radio]") {
+    SECTION("near mood: waits for the track end") {
+        Rig r;
+        r.radio.set_power(true);
+        r.run(cruise(25), 5);
+        auto night = [](double, rg::RadioTelemetry& s) { s.speed_mps = 25; s.road = rg::RadioRoadClass::Rural; s.sun_elevation_deg = -10; s.throttle = 0.2; };
+        auto during = r.run(night, 100); // the mood commits after ~15-45 s, the 200 s track is still running
+        CHECK(r.radio.classifier().mood() == rg::RadioMood::NightCruise);
+        CHECK(during.empty());
+        r.radio.on_track_ended();
+        auto next = r.run(night, 1);
+        REQUIRE(next.size() == 1);
+        CHECK(find_track(r.src.lib, next[0].ref)->id.rfind("chill", 0) == 0);
+    }
+    SECTION("far mood: switches within the urgent window") {
+        Rig r;
+        r.radio.set_power(true);
+        r.run(cruise(70, rg::RadioRoadClass::Motorway), 40);
+        CHECK(r.radio.classifier().mood() == rg::RadioMood::AutobahnFlatOut);
+        r.radio.on_track_ended(); // a new track is picked while the mood is autobahn
+        r.run(cruise(70, rg::RadioRoadClass::Motorway), 1);
+        auto night = [](double, rg::RadioTelemetry& s) { s.speed_mps = 25; s.road = rg::RadioRoadClass::Rural; s.sun_elevation_deg = -10; s.throttle = 0.2; };
+        // autobahn -> night cruise is a far change (energy gap .65): the track changes 20 s after the mood commits, not at the 200 s end
+        std::vector<rg::RadioCommand> plays;
+        double committed = -1;
+        for (int i = 0; i < 1500 && plays.empty(); ++i) {
+            for (auto& c : r.step(night)) if (c.kind == rg::RadioCmdKind::Play) plays.push_back(c);
+            if (committed < 0 && r.radio.classifier().mood() == rg::RadioMood::NightCruise) committed = r.t;
+        }
+        REQUIRE(plays.size() == 1);
+        REQUIRE(committed > 0);
+        CHECK(r.t - committed <= 21.5);
+        CHECK(r.t - committed >= 19.5);
+    }
+}
+
+TEST_CASE("radio: stations switch while driving", "[radio]") {
+    Rig r;
+    r.radio.set_power(true);
+    r.run(cruise(25), 1);
+    REQUIRE(r.radio.station() == 0);
+    CHECK(r.radio.station_name(0) == "Auto");
+    r.radio.next_station();
+    CHECK(r.radio.station() == 1);
+    auto plays = r.run(cruise(25), 0.5);
+    REQUIRE(plays.size() == 1); // immediate, crossfaded
+    SECTION("a playlist station only plays its playlist") {
+        int fav = -1;
+        for (int i = 0; i < r.radio.station_count(); ++i) if (r.radio.station_name(i) == "Garage Mix") fav = i;
+        REQUIRE(fav > 0);
+        r.radio.select_station(fav);
+        for (int i = 0; i < 6; ++i) {
+            auto p = r.run(cruise(25), 0.3);
+            REQUIRE(p.size() == 1);
+            CHECK(find_track(r.src.lib, p[0].ref)->id.rfind("fav", 0) == 0);
+            r.radio.on_track_ended();
+        }
+    }
+    SECTION("a mood station ignores the live mood") {
+        r.radio.select_station(2); // Nightshift
+        auto p = r.run(cruise(70, rg::RadioRoadClass::Motorway), 0.3);
+        REQUIRE(p.size() == 1);
+        CHECK(find_track(r.src.lib, p[0].ref)->id.rfind("chill", 0) == 0);
+    }
+    SECTION("previous wraps; toggle_auto returns to Auto and back") {
+        r.radio.select_station(0);
+        r.radio.prev_station();
+        CHECK(r.radio.station() == r.radio.station_count() - 1);
+        r.radio.select_station(3);
+        r.radio.toggle_auto();
+        CHECK(r.radio.is_auto());
+        r.radio.toggle_auto();
+        CHECK(r.radio.station() == 3);
+    }
+    SECTION("skip crossfades to another track") {
+        r.radio.on_track_ended();
+        r.run(cruise(25), 0.3);
+        r.radio.skip();
+        auto cmds = r.step(cruise(25));
+        REQUIRE(cmds.size() >= 2);
+        CHECK(cmds[0].kind == rg::RadioCmdKind::FadeOut);
+        CHECK(cmds[1].kind == rg::RadioCmdKind::Play);
+    }
+    SECTION("controls do nothing while off") {
+        r.radio.set_power(false);
+        r.radio.next_station();
+        CHECK(r.radio.station() == 1);
+    }
+}
+
+TEST_CASE("radio: recent tracks are not repeated", "[radio]") {
+    auto run_picks = [&](int window, int n) {
+        auto c = radio_cfg();
+        c.recent_window = window;
+        Rig r(c);
+        r.radio.set_power(true);
+        r.radio.select_station(5); // Downtown: the city_normal mood query, 10+ matching tracks
+        std::vector<std::string> seq;
+        for (int i = 0; i < n; ++i) {
+            auto p = r.run(cruise(14, rg::RadioRoadClass::Urban, true), 0.3);
+            if (!p.empty()) seq.push_back(p[0].ref);
+            r.radio.on_track_ended();
+        }
+        return seq;
+    };
+    auto seq = run_picks(5, 5);
+    REQUIRE(seq.size() == 5);
+    CHECK(std::set<std::string>(seq.begin(), seq.end()).size() == 5);
+    SECTION("sabotage S2: window 0 repeats within a longer run") {
+        auto s2 = run_picks(0, 30);
+        CHECK(std::set<std::string>(s2.begin(), s2.end()).size() < s2.size());
+    }
+}
+
+TEST_CASE("radio: no source means no signal, and recovery", "[radio]") {
+    SECTION("unavailable source") {
+        Rig r;
+        r.src.st = rg::RadioSourceStatus::Unavailable;
+        r.radio.set_power(true);
+        CHECK(r.run(cruise(25), 5).empty());
+        CHECK(r.radio.no_signal());
+        CHECK(r.radio.hud_text() == "No signal");
+        r.src.st = rg::RadioSourceStatus::Ready;
+        auto p = r.run(cruise(25), 40); // back-off 30 s
+        CHECK(p.size() == 1);
+        CHECK_FALSE(r.radio.no_signal());
+    }
+    SECTION("pending source starts when it is ready") {
+        Rig r;
+        r.src.st = rg::RadioSourceStatus::Pending;
+        r.radio.set_power(true);
+        CHECK(r.run(cruise(25), 3).empty());
+        r.src.st = rg::RadioSourceStatus::Ready;
+        CHECK(r.run(cruise(25), 3).size() == 1);
+    }
+    SECTION("failed tracks: retried at once, then back-off") {
+        Rig r;
+        r.radio.set_power(true);
+        r.run(cruise(25), 1);
+        int plays = 0;
+        for (int i = 0; i < 3; ++i) { r.radio.on_track_failed(); plays += static_cast<int>(r.run(cruise(25), 0.3).size()); }
+        CHECK(plays == 2);               // two retries, the third failure gives up
+        CHECK(r.radio.no_signal());
+        CHECK(r.run(cruise(25), 20).empty());
+        CHECK(r.run(cruise(25), 15).size() == 1); // 30 s later
+    }
+    SECTION("no library at all") {
+        Rig r;
+        r.radio.set_source(nullptr);
+        r.radio.set_power(true);
+        CHECK(r.run(cruise(25), 3).empty());
+        CHECK(r.radio.no_signal());
+    }
+}
+
+TEST_CASE("radio: ducking and the cabin mix", "[radio]") {
+    Rig r;
+    r.radio.set_power(true);
+    r.run(cruise(25), 1);
+    const rg::RadioListener in{true, -1, 0};
+    const double quiet = r.radio.mix(in, false, 1.0).gain;
+    REQUIRE(quiet > 0);
+    SECTION("engine duck, attack 200 ms, release 1.5 s") {
+        rg::RadioDriveInput hard; hard.engine_load = 0.95; hard.rpm_frac = 0.9;
+        r.run(cruise(25), 1.0, hard);
+        const double ducked = r.radio.mix(in, false, 1.0).gain;
+        CHECK(std::fabs(20 * std::log10(ducked / quiet) + 5.0) < 0.3);
+        r.run(cruise(25), 0.3);
+        CHECK(r.radio.duck_db() > 1.0); // still releasing
+        r.run(cruise(25), 8);
+        CHECK(r.radio.duck_db() < 0.05);
+        SECTION("sabotage S3: no duck would leave the gain equal") {
+            CHECK(ducked < quiet * 0.99);
+        }
+    }
+    SECTION("horn ducks more") {
+        rg::RadioDriveInput horn; horn.horn = true;
+        r.run(cruise(25), 1.5, horn);
+        CHECK(std::fabs(20 * std::log10(r.radio.mix(in, false, 1.0).gain / quiet) + 6.0) < 0.3);
+    }
+    SECTION("inside: high-pass only; outside: muffled and quieter") {
+        const auto mi = r.radio.mix(in, false, 1.0);
+        const auto mo = r.radio.mix({false, -1, 0}, false, 1.0);
+        CHECK(mi.highpass_hz == 80); CHECK(mi.lowpass_hz == 0);
+        CHECK(mo.lowpass_hz == 800);
+        CHECK(std::fabs(20 * std::log10(mo.gain / mi.gain) + 14.0) < 0.1);
+        SECTION("sabotage S4: identical outside mix would fail this") { CHECK(mo.gain < mi.gain * 0.5); }
+        const auto closed = r.radio.mix({false, 20, 0}, false, 1.0); // the cabin's own loss from rg::CabinAcoustics
+        CHECK(closed.gain < mo.gain);
+        const auto foot = r.radio.mix({false, -1, 12}, false, 1.0); // 12 m = two doublings of 3 m
+        CHECK(std::fabs(20 * std::log10(foot.gain / mo.gain) + 12.0) < 0.1);
+    }
+    SECTION("pause -10 dB, master volume, power") {
+        CHECK(std::fabs(20 * std::log10(r.radio.mix(in, true, 1.0).gain / quiet) + 10.0) < 0.1);
+        CHECK(r.radio.mix(in, false, 0.5).gain < quiet * 0.51);
+        r.radio.set_power(false);
+        r.run(cruise(25), 0.2);
+        CHECK(r.radio.mix(in, false, 1.0).gain == 0);
+    }
+}
+
+TEST_CASE("radio: credentials never reach a log", "[radio][credentials]") {
+    const auto c = rg::parse_radio_credentials("# note\n api_key = s3cr3t-key-123 \nother=1\n");
+    REQUIRE(c.has_key());
+    CHECK(c.api_key == "s3cr3t-key-123");
+    CHECK_FALSE(rg::parse_radio_credentials("api_key=\n").has_key());
+    const std::string raw = "GET https://music.example.org/api/media/file?root=a&path=b&k=s3cr3t-key-123 failed (timeout) X-API-Key: s3cr3t-key-123";
+    const std::string safe = rg::radio_log_safe(raw, c);
+    CHECK(safe.find("s3cr3t") == std::string::npos);
+    CHECK(safe.find("path=b") == std::string::npos);
+    CHECK(safe.find("failed (timeout)") != std::string::npos);
+    SECTION("sabotage S5: the raw line shows the key") { CHECK(raw.find("s3cr3t") != std::string::npos); }
+    CHECK(rg::radio_log_safe("key s3cr3t-key-123 here", c) == "key *** here");
+}

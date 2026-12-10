@@ -216,3 +216,21 @@ ticket for the mood model and one for sources and credentials).
 | Play reports | Never tell the server what was played. |
 | Stations | "Auto" plus selectable invented station names, each bound to a mood or a playlist. Switchable while driving. |
 | Source | Chosen in the settings screen only (local folder or music service), never while driving. |
+
+## As built (2026-12-10)
+
+What exists, where it differs from the plan above, and how it is checked. The decisions table above wins over the plan.
+
+**Code.** `rg_core`: `rg/radio_mood.h` (classifier, strict `data/radio/mood.json`, `rg.radio_mood/1`; priority order is data and puts `parked` first - an idle car is parked whatever the sun says), `rg/radio_library.h` (`RadioLibrary`, `IRadioSource`/`RadioLibrarySource`, the service library parser, the folder scan, `data/radio/mood_queries.json` `rg.radio_queries/1`, `pick_track`, credentials parse and `radio_log_safe`), `rg/radio.h` (`rg::Radio`: stations, crossfade / far-mood / duck decisions, HUD text, `RadioMix` for the cabin or outside camera; `data/radio/stations.json` `rg.radio_stations/1`). Godot: `godot_ext/src/rg_radio.*` (conversion only), `game/scripts/radio_player.gd` (fetch, decode mp3/ogg/wav, two players, audio bus `Radio` with high-/low-pass), wiring in `main.gd` and `cockpit_controls.gd`, `input_map.gd consume_radio`.
+
+**Stations.** Index 0 is "Auto" (follows the mood); the rest are invented names in `stations.json`, each bound to ONE mood (at a fixed intensity) or ONE playlist / folder name. Next / previous / Auto toggle / skip / volume are driving controls (keys Period, Slash, Semicolon, Apostrophe, Backslash, Equal, Minus; no pad default, every pad button is taken in drive mode). The Ventura GT cockpit: preset buttons = stations 1-5 (they also switch the radio on), the volume knob (0-10), the tuning knob steps the stations.
+
+**Source.** `radio.source` = off | folder | service, plus `radio.folder`, `radio.service_url`, all `applies_live = false`: read when a world loads, not changeable while driving. The key is NOT a setting: `radio_credentials.cfg` (`api_key=...`) in the user folder; the settings screen shows only "set / not set"; every radio log line goes through `radio_log_safe` (key, query strings, X-API-Key text removed). Nothing is ever reported to the service (no `/api/music/played`).
+
+**Service contract (generic).** `GET <base>/api/music/library` with header `X-API-Key`: JSON with `fields` + `songs` rows (title, artist, duration, root, path, genre, gain, level, bpm, cat) and `playlists` / `channels` / `mine` lists of row indices; audio `GET <base>/api/media/file?root=..&path=..`. AtriHord already answers this (bpm, LUFS level, gain and genre are in the library listing), so no new endpoint was needed: Q2 is settled by what exists. A compatible service only has to give these two routes.
+
+**Auth path.** `media-dl.ksfhost.de` lets `X-API-Key` requests past Authelia (probe with an invalid key answers 401 from the backend). `music.ksfhost.de` answered the same probe with a 302 to Authelia on 2026-12-10, i.e. the deployed Caddy block for that host has no API-key branch (the repo copy `ksf-sso/Caddyfile.merged` does). Use `https://media-dl.ksfhost.de` as the service URL (same app) or deploy the `music.ksfhost.de` block as in `ksf-sso/music-host-rollout.md` section 3.
+
+**Mood inputs that do not exist yet.** The road class and the urban flag (G3 / G5) are not fed by the game, so the adapter derives them from the OSM speed limit (`radio_road_from_speed_limit`: <= 60 km/h urban, >= 110 or unrestricted motorway, thresholds in `mood.json`). Replace the call with the real flags when they exist.
+
+**Tests.** `rg_unit_tests "[radio]"` (synthetic drives, FakeSource, mix, credentials, sabotage sections S1-S5, see the header of `tests/unit/test_radio.cpp`). Not covered: real audio output, decoding on the GPU-less CI, a recorded drive CSV (the parser exists; only synthetic drives are checked in).

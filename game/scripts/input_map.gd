@@ -98,6 +98,9 @@ var _cockpit_mode := false
 var _world_input_active := true
 var _log_marker_count := 0
 var _telemetry_toggle_count := 0
+# In-car radio edge presses since the last consume_radio(): action id -> count.
+const RADIO_ACTIONS := ["radio_power", "radio_next_station", "radio_prev_station", "radio_auto", "radio_skip", "radio_volume_up", "radio_volume_down"]
+var _radio_counts := {}
 var _telemetry_tab_steps := 0 # +1 per next-tab press, -1 per previous-tab press
 
 # Raw input collected between two polls by _input.
@@ -346,6 +349,7 @@ func _clear_edges() -> void:
 	driver_actions.discard_pending()
 	_log_marker_count = 0
 	_telemetry_toggle_count = 0
+	_radio_counts.clear()
 	_telemetry_tab_steps = 0
 	_shift_up_count = 0
 	_shift_down_count = 0
@@ -427,6 +431,9 @@ func poll() -> void:
 		_log_marker_count += 1
 	if _edge("telemetry_toggle", held.call("telemetry_toggle")):
 		_telemetry_toggle_count += 1
+	for radio_action in RADIO_ACTIONS:
+		if _edge(radio_action, held.call(radio_action)):
+			_radio_counts[radio_action] = int(_radio_counts.get(radio_action, 0)) + 1
 	if _edge("telemetry_next_tab", held.call("telemetry_next_tab")):
 		_telemetry_tab_steps += 1
 	if _edge("telemetry_prev_tab", held.call("telemetry_prev_tab")):
@@ -637,6 +644,12 @@ func sync_ignition(value: float) -> void:
 func consume_telemetry_toggle() -> int:
 	var count := _telemetry_toggle_count
 	_telemetry_toggle_count = 0
+	return count
+
+# In-car radio: the presses of one radio action since the last call (consumed every frame, so a press in a menu never arrives later).
+func consume_radio(action: String) -> int:
+	var count := int(_radio_counts.get(action, 0))
+	_radio_counts.erase(action)
 	return count
 
 func consume_telemetry_tab_steps() -> int:
