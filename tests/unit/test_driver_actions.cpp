@@ -549,3 +549,22 @@ TEST_CASE("driver actions: a hold-to-fire action ignores a tap, fires once per h
     plain.apply(ctx, sink2);
     CHECK(sink2.get("assist.abs") == 0);
 }
+
+TEST_CASE("driver actions: the check-engine lamp is amber and lit only while the damage impedes the physics", "[driver_actions][check_engine]") {
+    Sink sink;
+    rg::DriverSnapshot s;
+    CHECK_FALSE(rg::DriverActions::state("check_engine", s, sink).fitted); // no damage model on a thermal engine
+    s.check_engine_fitted = true;
+    auto off = rg::DriverActions::state("check_engine", s, sink);
+    CHECK(off.fitted);
+    CHECK_FALSE(off.active);
+    CHECK(off.colour_role == "off");
+    s.check_engine = true;
+    auto on = rg::DriverActions::state("check_engine", s, sink);
+    CHECK(on.active);
+    CHECK(on.lamp_segments == 1);
+    CHECK(on.label == "CHECK ENGINE");
+    CHECK(on.colour_role == "warning");
+    s.check_engine_fitted = false; // a flag without a fitted lamp shows nothing
+    CHECK_FALSE(rg::DriverActions::state("check_engine", s, sink).active);
+}

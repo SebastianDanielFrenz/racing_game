@@ -258,6 +258,7 @@ struct DamageReport {
     bool enabled = true;       // difficulty.mechanical_damage (Session::set_damage_enabled)
     bool seized = false;       // a part has seized the engine: ignition and starter held at 0 until a repair
     std::string seized_part;   // its id
+    bool check_engine = false; // the check-engine lamp: the damage changes what the physics does (check_engine_lit, damage.json "check_engine")
     DamageState state;
     DamageScales applied;      // what the physics was last given (1, 1, 1 = never called)
 };

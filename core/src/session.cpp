@@ -1198,6 +1198,7 @@ void Session::publish_damage_locked() {
     const DamagePartConfig* seized = damage_->seized();
     damage_report_.seized = damage_seized_;
     damage_report_.seized_part = damage_seized_ && seized != nullptr ? seized->id : std::string();
+    damage_report_.check_engine = damage_enabled_applied_ && check_engine_lit(config_.damage->config.check_engine, damage_applied_, damage_seized_);
 }
 
 void Session::apply_damage_scales(const DamageScales& scales) {
@@ -1210,6 +1211,7 @@ void Session::apply_damage_scales(const DamageScales& scales) {
     damage_applied_ = scales;
     std::lock_guard<std::mutex> lock(damage_mutex_);
     damage_report_.applied = scales;
+    damage_report_.check_engine = damage_enabled_applied_ && check_engine_lit(config_.damage->config.check_engine, damage_applied_, damage_seized_);
 }
 
 void Session::apply_damage_controls() {

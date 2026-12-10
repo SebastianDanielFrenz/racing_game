@@ -76,6 +76,9 @@ struct DriverSnapshot {
     bool epb_fitted = false;
     int epb_state = 0; // released / latched / handbrake
     bool epb_refused = false;
+    // Check-engine lamp (rg::DamageReport::check_engine): the car has the damage model on a thermal engine / the damage changes what the physics does.
+    bool check_engine_fitted = false;
+    bool check_engine = false;
     bool abs_fitted = false;
     bool abs_on = false;
     bool abs_intervening = false;

@@ -1339,6 +1339,11 @@ godot::Dictionary RgSimulation::get_vehicle_powertrain(const String& vehicle_nam
         park_fitted = park_fitted || std::holds_alternative<ps::drivetrain::ParkLockDesc>(component.params);
     d["park_lock_fitted"] = park_fitted;
     d["park_lock_engaged"] = p.park_lock_engaged != 0;
+    {   // Check-engine lamp (damage model on a car with the thermal engine): lit while the damage changes what the physics does.
+        const rg::DamageReport dr = session_->damage_report();
+        d["check_engine_fitted"] = dr.present && dr.thermal && dr.enabled;
+        d["check_engine"] = dr.check_engine;
+    }
     // Automatic gearbox plan A1 (physics automatic_tcu): 0 manual, 1 automatic, 2 dual-clutch.
     d["transmission_kind"] = static_cast<int>(p.transmission_kind);
     d["transmission_selector"] = static_cast<int>(p.transmission_selector);
