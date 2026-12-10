@@ -245,6 +245,17 @@ func _process(delta: float) -> void:
 			_finish_boot()
 
 func _input(event: InputEvent) -> void:
+	if screen == "settings":
+		var step := 0
+		if event is InputEventJoypadButton and event.pressed:
+			if event.button_index == JOY_BUTTON_LEFT_SHOULDER: step = -1
+			elif event.button_index == JOY_BUTTON_RIGHT_SHOULDER: step = 1
+		elif event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode == KEY_PAGEUP: step = -1
+			elif event.keycode == KEY_PAGEDOWN: step = 1
+		if step != 0 and settings_step_tab(step):
+			get_viewport().set_input_as_handled()
+		return
 	if screen != "boot" or _boot_done:
 		return
 	var pressed := false
@@ -433,29 +444,100 @@ func _build_credits() -> void:
 
 # ---- settings (built from RgShell.get_settings_schema) ---------------------------
 
+const UiWordTabs := preload("res://scripts/ui/ui_word_tabs.gd")
+var settings_tabs_path: String = "" # data/settings/settings_tabs.json (which settings sections sit on which tab)
+var _settings_tab: String = ""
+var _settings_tab_boxes: Dictionary = {} # tab id -> VBoxContainer
+var _settings_tab_strip: Control
+var _settings_scroll: ScrollContainer
+
+# The tabs: from the data file, else one tab with everything. Returns [{id, label, sections, controls_button}].
+func _settings_tab_defs() -> Array:
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(settings_tabs_path)) if settings_tabs_path != "" and FileAccess.file_exists(settings_tabs_path) else null
+	if parsed is Dictionary and parsed.get("tabs") is Array and not (parsed["tabs"] as Array).is_empty():
+		return parsed["tabs"]
+	return [{"id": "all", "label": "Settings", "sections": [], "controls_button": true}]
+
 func _build_settings() -> void:
 	_backdrop(&"surface_screen")
 	var page := _page("Settings", "Changes apply at once where marked; they are saved when you leave this screen")
 	var body: VBoxContainer = page["body"]
+	_settings_scroll = body.get_parent() as ScrollContainer
+	var defs := _settings_tab_defs()
+	var fallback := "all"
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(settings_tabs_path)) if settings_tabs_path != "" and FileAccess.file_exists(settings_tabs_path) else null
+	if parsed is Dictionary:
+		fallback = str(parsed.get("fallback_tab", str(defs[0]["id"])))
+	_settings_tab_boxes.clear()
+	var by_title: Dictionary = {}
+	for d in defs:
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 8)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		body.add_child(box)
+		_settings_tab_boxes[str(d["id"])] = box
+		for title in d.get("sections", []):
+			by_title[str(title)] = str(d["id"])
+	if not _settings_tab_boxes.has(fallback):
+		fallback = str(defs[0]["id"])
 	for section in shell.get_settings_schema():
-		body.add_child(_label(str(section["title"]), 24, HORIZONTAL_ALIGNMENT_LEFT))
+		var tab_id: String = by_title.get(str(section["title"]), fallback)
+		var tab_box: VBoxContainer = _settings_tab_boxes[tab_id]
+		tab_box.add_child(_label(str(section["title"]), 24, HORIZONTAL_ALIGNMENT_LEFT))
 		for def in section["settings"]:
-			body.add_child(_setting_row(def))
+			tab_box.add_child(_setting_row(def))
 		if str(section["title"]) == "Radio":
-			body.add_child(_label(_radio_key_status(), 13, HORIZONTAL_ALIGNMENT_LEFT, true))
-	body.add_child(_label("Controls", 24, HORIZONTAL_ALIGNMENT_LEFT))
-	var controls_row := HBoxContainer.new()
-	controls_row.add_theme_constant_override("separation", 12)
-	body.add_child(controls_row)
-	_button(controls_row, "controls", "Controls...", func(): menu_item_chosen.emit("controls"), 240)
-	controls_row.add_child(_label("Rebind keys, buttons, axes and pedals per device; the choices are remembered per device.", 13, HORIZONTAL_ALIGNMENT_LEFT, true))
+			tab_box.add_child(_label(_radio_key_status(), 13, HORIZONTAL_ALIGNMENT_LEFT, true))
+	for d in defs:
+		if not bool(d.get("controls_button", false)):
+			continue
+		var cbox: VBoxContainer = _settings_tab_boxes[str(d["id"])]
+		cbox.add_child(_label("Controls", 24, HORIZONTAL_ALIGNMENT_LEFT))
+		var controls_row := HBoxContainer.new()
+		controls_row.add_theme_constant_override("separation", 12)
+		cbox.add_child(controls_row)
+		_button(controls_row, "controls", "Controls...", func(): menu_item_chosen.emit("controls"), 240)
+		var controls_note := _label("Rebind keys, buttons, axes and pedals per device; the choices are remembered per device.", 13, HORIZONTAL_ALIGNMENT_LEFT, true)
+		controls_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		controls_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		controls_row.add_child(controls_note)
+	# the tab strip sits between the title and the scrolling body (LB / RB or PageUp / PageDown change tab)
+	var strip := UiWordTabs.new()
+	strip.alignment = BoxContainer.ALIGNMENT_CENTER
+	for d in defs:
+		var tab_button: Button = strip.add_tab(StringName(str(d["id"])), null, str(d["label"]))
+		tab_button.add_theme_font_size_override("font_size", 20) # 720p: the tab bar must leave room for the rows
+		_buttons["tab_" + str(d["id"])] = tab_button
+	strip.tab_selected.connect(func(id: StringName): _show_settings_tab(str(id)))
+	var frame := (body.get_parent() as Control).get_parent()
+	frame.add_child(strip)
+	frame.move_child(strip, (body.get_parent() as Control).get_index())
+	_settings_tab_strip = strip
+	var first := str(defs[0]["id"])
+	strip.select(StringName(_settings_tab if _settings_tab_boxes.has(_settings_tab) else first))
 	_button(page["footer"], "reset_settings", "Reset to defaults", func():
 		shell.reset_all_settings()
 		for key in _setting_controls.keys():
 			setting_changed.emit(key)
 		show_screen("settings"), 240)
 	_button(page["footer"], "back", "Back", func(): back_requested.emit(), 180)
-	_focus_first()
+	call_deferred("_grab_focus_if_alive", _buttons["tab_" + str(strip.selected)])
+
+func _show_settings_tab(id: String) -> void:
+	_settings_tab = id
+	for key in _settings_tab_boxes:
+		(_settings_tab_boxes[key] as Control).visible = key == id
+	if _settings_scroll != null:
+		_settings_scroll.scroll_vertical = 0
+
+# Moves the settings tab by `step` (wraps); false when the settings screen is not up.
+func settings_step_tab(step: int) -> bool:
+	if screen != "settings" or _settings_tab_strip == null or not is_instance_valid(_settings_tab_strip):
+		return false
+	var ids: Array = _settings_tab_boxes.keys()
+	var at := maxi(ids.find(_settings_tab), 0)
+	_settings_tab_strip.select(StringName(str(ids[(at + step + ids.size()) % ids.size()])))
+	return true
 
 # The music service key is never a setting and never shown: only whether the credentials file holds one.
 func _radio_key_status() -> String:

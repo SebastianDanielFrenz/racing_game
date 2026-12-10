@@ -49,12 +49,12 @@ void RgRadio::set_source_off() {
 void RgRadio::set_source_folder(const String& folder) {
     if (scanning_ && scan_.valid()) scan_.wait();
     source_.set_pending(rg::RadioSourceKind::Folder);
-    if (radio_) radio_->set_source(&source_);
+    if (radio_) { radio_->set_source(&source_); radio_->source_replaced(); }
     const std::string path = to_std(folder);
     scan_ = std::async(std::launch::async, [path]() { std::string err; return rg::scan_music_folder(path, &err); });
     scanning_ = true;
 }
-void RgRadio::set_source_service_pending() { source_.set_pending(rg::RadioSourceKind::Service); if (radio_) radio_->set_source(&source_); }
+void RgRadio::set_source_service_pending() { source_.set_pending(rg::RadioSourceKind::Service); if (radio_) { radio_->set_source(&source_); radio_->source_replaced(); } }
 void RgRadio::set_source_service_library(const String& json) {
     std::string err;
     auto lib = rg::parse_service_library(to_std(json), &err);
@@ -62,7 +62,7 @@ void RgRadio::set_source_service_library(const String& json) {
     source_.set_library(std::move(*lib));
     last_error_ = String();
 }
-void RgRadio::set_source_unavailable() { source_.set_unavailable(); }
+void RgRadio::set_source_unavailable() { source_.set_unavailable(); if (radio_) radio_->source_replaced(); }
 
 void RgRadio::poll_scan() {
     if (!scanning_ || !scan_.valid()) return;
@@ -146,6 +146,11 @@ Dictionary RgRadio::get_state(double now_s) const {
     d["playing"] = radio_->playing();
     d["hud_text"] = from_std(radio_->hud_text());
     d["hud_visible"] = radio_->hud_visible(now_s);
+    d["logo_id"] = from_std(radio_->logo_id());
+    d["logo_alpha"] = radio_->logo_alpha(now_s);
+    d["logo_left_px"] = radio_->config().logo_left_px;
+    d["logo_size_px"] = radio_->config().logo_size_px;
+    d["logo_center_y"] = radio_->config().logo_center_y;
     d["mood"] = from_std(rg::radio_mood_name(radio_->classifier().mood()));
     d["mood_label"] = from_std(rg::radio_mood_label(radio_->classifier().mood()));
     d["intensity"] = radio_->classifier().intensity();

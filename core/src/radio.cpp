@@ -25,7 +25,7 @@ std::optional<RadioConfig> parse_radio_config(const std::string& text, std::stri
                         {"pause_db", &c.pause_db, -60, 0}, {"inside_highpass_hz", &c.inside_highpass_hz, 0, 500}, {"outside_lowpass_hz", &c.outside_lowpass_hz, 100, 20000},
                         {"outside_loss_db", &c.outside_loss_db, 0, 60}, {"foot_ref_m", &c.foot_ref_m, 0.1, 100}, {"foot_db_per_doubling", &c.foot_db_per_doubling, 0, 24},
                         {"default_volume", &c.default_volume, 0, 1}};
-    std::set<std::string> known = {"format", "recent_window", "max_consecutive_failures", "backoff_s", "seed", "auto_name", "no_signal_text", "stations", "source"};
+    std::set<std::string> known = {"format", "recent_window", "max_consecutive_failures", "backoff_s", "seed", "auto_name", "no_signal_text", "stations", "source", "logo", "mood_logos"};
     for (const auto& f : fields) known.insert(f.key);
     for (auto it = doc->begin(); it != doc->end(); ++it)
         if (!known.count(it.key())) return fail("unknown key '" + it.key() + "'");
@@ -46,13 +46,35 @@ std::optional<RadioConfig> parse_radio_config(const std::string& text, std::stri
     for (size_t i = 0; i < 3; ++i) { if (!(*bo)[i].is_number() || (*bo)[i].get<double>() < 0) return fail("bad backoff_s"); c.backoff_s[i] = (*bo)[i].get<double>(); }
     if (!detail::get_string(*doc, "auto_name", c.auto_name) || c.auto_name.empty() || c.auto_name.size() > 24) return fail("bad auto_name");
     if (!detail::get_string(*doc, "no_signal_text", c.no_signal_text) || c.no_signal_text.empty() || c.no_signal_text.size() > 24) return fail("bad no_signal_text");
+    auto lg = doc->find("logo");
+    if (lg == doc->end() || !lg->is_object()) return fail("missing 'logo' block");
+    struct L { const char* key; double* dst; double lo, hi; };
+    const L lfields[] = {{"hold_s", &c.logo_hold_s, 0, 60}, {"fade_s", &c.logo_fade_s, 0, 10}, {"left_px", &c.logo_left_px, 0, 400},
+                         {"size_px", &c.logo_size_px, 16, 400}, {"center_y", &c.logo_center_y, 0, 1}};
+    for (auto it = lg->begin(); it != lg->end(); ++it) {
+        bool ok = false;
+        for (const auto& f : lfields) ok = ok || it.key() == f.key;
+        if (!ok) return fail("unknown logo key '" + it.key() + "'");
+    }
+    for (const auto& f : lfields) {
+        double x;
+        if (!detail::get_number(*lg, f.key, x) || !(x >= f.lo && x <= f.hi)) return fail(std::string("bad logo.") + f.key);
+        *f.dst = x;
+    }
+    auto ml = doc->find("mood_logos");
+    if (ml == doc->end() || !ml->is_object()) return fail("missing 'mood_logos'");
+    for (int i = 0; i < kRadioMoodCount; ++i) {
+        if (!detail::get_string(*ml, radio_mood_name(static_cast<RadioMood>(i)), c.mood_logos[i]) || c.mood_logos[i].empty())
+            return fail(std::string("mood_logos needs a logo for ") + radio_mood_name(static_cast<RadioMood>(i)));
+    }
+    if (ml->size() != static_cast<size_t>(kRadioMoodCount)) return fail("mood_logos has an unknown mood");
     auto st = doc->find("stations");
     if (st == doc->end() || !st->is_array() || st->empty() || st->size() > 30) return fail("stations must list 1..30 entries");
     std::set<std::string> ids;
     for (const auto& e : *st) {
         if (!e.is_object()) return fail("station is not an object");
         for (auto k = e.begin(); k != e.end(); ++k)
-            if (k.key() != "id" && k.key() != "name" && k.key() != "mood" && k.key() != "group" && k.key() != "intensity") return fail("unknown station key '" + k.key() + "'");
+            if (k.key() != "id" && k.key() != "name" && k.key() != "mood" && k.key() != "group" && k.key() != "intensity" && k.key() != "logo") return fail("unknown station key '" + k.key() + "'");
         RadioStationDef d;
         if (!detail::get_string(e, "id", d.id) || d.id.empty() || !ids.insert(d.id).second) return fail("bad or repeated station id");
         if (!detail::get_string(e, "name", d.name) || d.name.empty() || d.name.size() > 24) return fail("bad station name in " + d.id);
@@ -62,6 +84,8 @@ std::optional<RadioConfig> parse_radio_config(const std::string& text, std::stri
         if (has_mood == has_group) return fail("station " + d.id + " needs exactly one of mood / group");
         if (has_mood) { d.mood = parse_radio_mood(mood); if (!d.mood) return fail("bad mood in " + d.id); }
         for (char& ch : d.group) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (e.contains("logo") && (!detail::get_string(e, "logo", d.logo) || d.logo.empty())) return fail("bad logo in " + d.id);
+        if (d.logo.empty()) d.logo = d.id;
         if (e.contains("intensity") && (!detail::get_number(e, "intensity", d.intensity) || d.intensity < 0 || d.intensity > 1)) return fail("bad intensity in " + d.id);
         c.stations.push_back(std::move(d));
     }
@@ -78,6 +102,12 @@ Radio::Radio(RadioConfig cfg, RadioMoodClassifier classifier, RadioQueryTable qu
     : cfg_(std::move(cfg)), classifier_(std::move(classifier)), queries_(std::move(queries)), rng_(cfg_.seed), volume_(cfg_.default_volume) {}
 
 void Radio::set_source(const IRadioSource* source) { source_ = source; }
+void Radio::source_replaced() {
+    playing_ = false; track_id_.clear(); no_signal_ = false;
+    failures_ = 0; backoff_step_ = 0; retry_at_ = 0;
+    recent_.clear();
+    if (power_) { want_start_ = true; want_why_ = Why::StationChange; }
+}
 
 std::string Radio::station_name(int index) const {
     if (index <= 0) return cfg_.auto_name;
@@ -88,7 +118,7 @@ std::string Radio::station_name(int index) const {
 void Radio::set_power(bool on) {
     if (on == power_) return;
     power_ = on;
-    if (on) { want_start_ = true; want_why_ = Why::StationChange; failures_ = 0; backoff_step_ = 0; retry_at_ = 0; show(station_name(station_)); }
+    if (on) { want_start_ = true; want_why_ = Why::StationChange; failures_ = 0; backoff_step_ = 0; retry_at_ = 0; show(station_name(station_)); show_logo(); }
     else { want_start_ = false; hud_text_.clear(); }
 }
 void Radio::select_station(int index) {
@@ -97,7 +127,7 @@ void Radio::select_station(int index) {
     station_ = index;
     if (index > 0) last_manual_ = index;
     failures_ = 0; backoff_step_ = 0; retry_at_ = 0;
-    if (power_) { want_start_ = true; want_why_ = Why::StationChange; show(index == 0 ? "AUTO · " + std::string(radio_mood_label(classifier_.mood())) : station_name(index)); }
+    if (power_) { want_start_ = true; want_why_ = Why::StationChange; show(index == 0 ? "AUTO · " + std::string(radio_mood_label(classifier_.mood())) : station_name(index)); show_logo(); }
 }
 void Radio::step_station(int dir) {
     if (!power_) return;
@@ -122,6 +152,18 @@ void Radio::on_track_failed() {
 }
 
 void Radio::show(const std::string& text) { hud_text_ = text; hud_until_ = now_ + cfg_.hud_show_s; }
+
+// A station or Auto-mood change: the logo of what is selected now, restarting the hold.
+void Radio::show_logo() {
+    if (station_ == 0) { logo_mood_ = classifier_.mood(); logo_id_ = cfg_.mood_logos[static_cast<int>(logo_mood_)]; }
+    else logo_id_ = cfg_.stations[static_cast<size_t>(station_ - 1)].logo;
+    logo_until_ = now_ + cfg_.logo_hold_s;
+}
+double Radio::logo_alpha(double now_s) const {
+    if (!logo_visible(now_s)) return 0.0;
+    if (now_s <= logo_until_ || cfg_.logo_fade_s <= 0.0) return now_s <= logo_until_ ? 1.0 : 0.0;
+    return std::clamp(1.0 - (now_s - logo_until_) / cfg_.logo_fade_s, 0.0, 1.0);
+}
 
 std::string Radio::track_text(const RadioTrack& t) const {
     std::string who = t.artist.empty() ? t.title : t.artist + " – " + t.title;
@@ -185,6 +227,8 @@ std::vector<RadioCommand> Radio::tick(const RadioTelemetry& t, const RadioDriveI
     const double dt = ticked_ ? std::max(0.0, now_ - last_tick_) : 0.0;
     ticked_ = true; last_tick_ = now_;
     classifier_.update(t);
+    // under Auto the logo follows the mood: a mood change restarts the hold like a station change
+    if (power_ && station_ == 0 && classifier_.mood() != logo_mood_) show_logo();
 
     // ducking: a dB envelope with attack / release
     double target = 0;

@@ -234,3 +234,22 @@ What exists, where it differs from the plan above, and how it is checked. The de
 **Mood inputs that do not exist yet.** The road class and the urban flag (G3 / G5) are not fed by the game, so the adapter derives them from the OSM speed limit (`radio_road_from_speed_limit`: <= 60 km/h urban, >= 110 or unrestricted motorway, thresholds in `mood.json`). Replace the call with the real flags when they exist.
 
 **Tests.** `rg_unit_tests "[radio]"` (synthetic drives, FakeSource, mix, credentials, sabotage sections S1-S5, see the header of `tests/unit/test_radio.cpp`). Not covered: real audio output, decoding on the GPU-less CI, a recorded drive CSV (the parser exists; only synthetic drives are checked in).
+
+## Live settings, settings tabs, station logo (2026-12-11)
+
+- **Live source (owner: "a world reload should not be necessary for music settings").** `radio.source` / `radio.folder` /
+  `radio.service_url` are `applies_live`. main.gd `_apply_setting` calls `_configure_radio()` while a world runs: the player stops,
+  `RgRadio.set_source_*` rebuilds the source (folder scan on a worker thread, library fetch by HTTPRequest) and
+  `rg::Radio::source_replaced()` forgets the running track so a new one starts on the current station. The credentials file is
+  polled twice a second while the service is the source and reloads it when its key changed. The rule "chosen in settings, never
+  while driving" is unchanged (the settings screen is reachable only from the menus / pause). Test `radio_service_test.gd`
+  (fake service `tools/radio_fake_service.py`: service -> folder -> off in one process) and `[radio][live]`.
+- **Settings tabs.** `data/settings/settings_tabs.json` (rg.settings_tabs/1) maps the schema's section titles to tabs Video
+  (Graphics, Camera, Level of detail), Audio, Radio, Gameplay (Difficulty), World (Map data, Network), Controls (the Controls...
+  button); a section no tab lists falls into `fallback_tab`. `shell_ui.gd _build_settings` draws a word tab bar (UiWordTabs, as
+  the telemetry overlay); LB / RB or PageUp / PageDown step the tab; keys unchanged. Screenshots `--settings-tab-shots <dir>`.
+- **Station / mood logo.** `rg::Radio::logo_id()/logo_alpha(now)`: the logo of the station, under Auto of the current mood
+  (`stations.json` `logo`, `mood_logos`), shown `logo.hold_s` (3 s) after the LAST station or Auto-mood change (each change restarts
+  it), then a `fade_s` fade; hidden while the radio is off. Place and size are data (`logo` block: left_px, size_px, center_y at
+  720p). `game/scripts/radio_logo.gd` only draws generated vector art (glyph per id in `data/radio/logos.json`, theme roles);
+  contact sheet `radio_logo_shots.gd`. Tests `[radio][logo]`.

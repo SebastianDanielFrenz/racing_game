@@ -90,6 +90,21 @@ func _press_escape() -> void:
 	up.pressed = false
 	Input.parse_input_event(up)
 
+func _node_paths(root: Node, into: Dictionary) -> void:
+	into[str(root.get_path())] = true
+	for child in root.get_children():
+		_node_paths(child, into)
+
+# Names the nodes present now and not in `before` (a failing count says WHICH node stayed behind).
+func _extra_nodes(before: Dictionary) -> String:
+	var now := {}
+	_node_paths(main, now)
+	var extra: Array = []
+	for k in now:
+		if not before.has(k):
+			extra.append(k)
+	return ", ".join(extra.slice(0, 8))
+
 func _count_nodes(root: Node) -> int:
 	var n := 1
 	for child in root.get_children():
@@ -129,7 +144,7 @@ func _check_bindings(ui: CanvasLayer) -> void:
 	var defaults: Dictionary = parsed
 	_check(_default_pad_buttons(defaults, "reset_car").is_empty(), "no gamepad button resets the car (pad buttons %s)" % str(_default_pad_buttons(defaults, "reset_car")))
 	_check(_default_pad_buttons(defaults, "toggle_nitrous") == [JOY_BUTTON_Y], "gamepad Y is the nitrous arm toggle (pad buttons %s)" % str(_default_pad_buttons(defaults, "toggle_nitrous")))
-	_check(_default_pad_buttons(defaults, "cycle_view") == [JOY_BUTTON_RIGHT_SHOULDER], "the driving-view switch is on RB (pad buttons %s)" % str(_default_pad_buttons(defaults, "cycle_view")))
+	_check(_default_pad_buttons(defaults, "cycle_view") == [JOY_BUTTON_BACK], "the driving-view switch is on View/Back (owner 2026-12-10; pad buttons %s)" % str(_default_pad_buttons(defaults, "cycle_view")))
 	_check(_default_pad_buttons(defaults, "cycle_drone_target") == [JOY_BUTTON_DPAD_RIGHT], "D-pad right is only the next drone target now (pad buttons %s)" % str(_default_pad_buttons(defaults, "cycle_drone_target")))
 	var y_users: Array = []
 	var rb_users: Array = []
@@ -142,7 +157,14 @@ func _check_bindings(ui: CanvasLayer) -> void:
 	y_users.sort()
 	rb_users.sort()
 	_check(y_users == ["toggle_nitrous"], "Y is bound to nothing but the nitrous arm (%s)" % ", ".join(y_users))
-	_check(rb_users == ["cam_move_y", "cycle_view"], "RB is the driving-view switch and free cam up only - different modes (%s)" % ", ".join(rb_users))
+	_check(rb_users == ["cam_move_y"], "RB is free cam up only; apart from that it is the chord modifier (%s)" % ", ".join(rb_users))
+	var chord_users: Array = []
+	for action in defaults.get("bindings", {}).keys():
+		for b in defaults["bindings"][action]:
+			if int(b.get("modifier", -1)) == JOY_BUTTON_RIGHT_SHOULDER:
+				chord_users.append(str(action))
+	chord_users.sort()
+	_check(chord_users == ["cycle_mode", "indicator_left", "indicator_right"], "RB + a button: the two indicators and the mode cycle (%s)" % ", ".join(chord_users))
 	# the live keyboard profile still has the reset on R only (the first run: nothing was rebound)
 	var controls: Node = main.get_controls()
 	var reset_keys := PackedStringArray()
@@ -305,6 +327,8 @@ func _run() -> void:
 	garage.select("car_sedan")
 	# ---- free roam, round 1 ----
 	var node_count_before: int = _count_nodes(main)
+	var node_paths_before := {}
+	_node_paths(main, node_paths_before)
 	if await _start_flat_world("round 1"):
 		_check(str(main._drive_selection.get("vehicle_id", "")) == "car_hyper_n2o", "Free roam starts the last-driven car rather than the browsed car")
 		_check(str(garage.get_last_driven_id()) == "car_hyper_n2o", "successful load remembers the driven car")
@@ -353,7 +377,7 @@ func _run() -> void:
 		_check(not sim.is_paused(), "the pause flag is cleared with the world")
 		_check(not main._hud.visible, "the HUD is hidden again")
 		await _wait_seconds(0.2)
-		_check(_count_nodes(main) == node_count_before, "no node is left behind after the world is gone (%d before, %d after)" % [node_count_before, _count_nodes(main)])
+		_check(_count_nodes(main) == node_count_before, "no node is left behind after the world is gone (%d before, %d after: %s)" % [node_count_before, _count_nodes(main), _extra_nodes(node_paths_before)])
 
 	# ---- free roam, round 2: the same process again ----
 	if _screen() == "main_menu" and await _start_flat_world("round 2"):

@@ -48,6 +48,10 @@ var _redline_rpm := 7000.0
 var _config_source := "off"
 var _last_end_check := 0.0
 
+var _last_settings: Dictionary = {}
+var _key_mtime := 0
+var _key_check := 0.0
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # keeps playing in the pause menu (the core lowers it by 10 dB)
 	process_priority = -500
@@ -101,13 +105,18 @@ func _setup_audio() -> void:
 
 # --- world lifecycle -------------------------------------------------------------------------------------------------------
 # Called when a world has loaded: reads the settings (source, folder, service URL, volume, last station, power).
+# Also called again while the world runs when the source / folder / URL setting changes (live, no reload): the current track
+# stops, the library is rebuilt in the background (folder scan: worker thread in RgRadio; service: HTTPRequest) and the radio
+# resumes on the station and power state it had.
 func configure(settings: Dictionary) -> void:
 	if radio == null:
 		return
+	_last_settings = settings.duplicate()
 	stop_all()
 	_config_source = str(settings.get("source", "off"))
 	radio.set_volume(float(settings.get("volume", 0.7)))
 	_api_key = _read_key()
+	_key_mtime = _key_file_mtime()
 	_base_url = str(settings.get("service_url", "")).strip_edges().rstrip("/")
 	match _config_source:
 		"folder":
@@ -148,6 +157,24 @@ func stop_all() -> void:
 
 func source_enabled() -> bool:
 	return radio != null and _config_source != "off"
+
+func _key_file_mtime() -> int:
+	return FileAccess.get_modified_time(CREDENTIALS_FILE) if FileAccess.file_exists(CREDENTIALS_FILE) else 0
+
+# The credentials file is re-read when it changes (checked twice a second while the service is the source).
+func _watch_credentials(delta: float) -> void:
+	if _config_source != "service":
+		return
+	_key_check -= delta
+	if _key_check > 0.0:
+		return
+	_key_check = 0.5
+	var m := _key_file_mtime()
+	if m != _key_mtime:
+		_key_mtime = m
+		if _read_key() != _api_key and not _last_settings.is_empty():
+			_log("radio: credentials changed, reloading the service")
+			configure(_last_settings)
 
 func _read_key() -> String:
 	if not FileAccess.file_exists(CREDENTIALS_FILE):
@@ -200,6 +227,7 @@ func _process(delta: float) -> void:
 	if radio == null:
 		return
 	_clock += delta
+	_watch_credentials(delta)
 	var commands: Array = radio.tick(_telemetry(delta), _drive_input())
 	for c in commands:
 		_run_command(c)

@@ -7,6 +7,9 @@
   "inside_highpass_hz": 80, "outside_lowpass_hz": 800, "outside_loss_db": 14, "foot_ref_m": 3, "foot_db_per_doubling": 6,
   "default_volume": 0.7,
   "auto_name": "Auto", "no_signal_text": "No signal",
+  "logo": {"hold_s": 3, "fade_s": 0.4, "left_px": 28, "size_px": 88, "center_y": 0.5},
+  "mood_logos": {"drift": "mood_drift", "city_insane": "mood_city_insane", "autobahn_flat_out": "mood_autobahn", "night_cruise": "mood_night",
+                 "city_normal": "mood_city", "open_road": "mood_open_road", "spirited": "mood_spirited", "parked": "mood_parked"},
   "stations": [
     {"id": "apex",      "name": "Apex FM",      "mood": "spirited",          "intensity": 0.7},
     {"id": "night",     "name": "Nightshift",   "mood": "night_cruise",      "intensity": 0.3},

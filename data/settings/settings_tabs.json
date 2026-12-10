@@ -1,0 +1,13 @@
+{
+  "format": "rg.settings_tabs/1",
+  "source": "Owner 2026-12-11: the settings screen in tabs. Sections are the titles of the settings schema; a section no tab lists lands in fallback_tab, so a new section never disappears. A tab with controls_button true carries the Controls... button.",
+  "fallback_tab": "world",
+  "tabs": [
+    {"id": "video", "label": "Video", "sections": ["Graphics", "Camera", "Level of detail"]},
+    {"id": "audio", "label": "Audio", "sections": ["Audio"]},
+    {"id": "radio", "label": "Radio", "sections": ["Radio"]},
+    {"id": "game", "label": "Gameplay", "sections": ["Difficulty"]},
+    {"id": "world", "label": "World", "sections": ["Map data", "Network"]},
+    {"id": "controls", "label": "Controls", "sections": [], "controls_button": true}
+  ]
+}

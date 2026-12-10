@@ -192,25 +192,25 @@ std::vector<SettingDef> build_schema() {
     server.type = SettingType::Path; server.default_value = std::string(); server.applies_live = false;
     s.push_back(std::move(server));
 
-    // In-car radio (docs/radio_plan.md; owner decisions 2026-12-10): the music source is chosen here and never while driving
-    // (it applies when the next world loads). The AtriHord API key is NOT a setting: it lives in radio_credentials.cfg.
+    // In-car radio (docs/radio_plan.md; owner decisions 2026-12-10): the music source is chosen here and never while driving;
+    // a change applies at once (no world reload, owner 2026-12-11): the radio rebuilds its source in the background. The AtriHord API key is NOT a setting: it lives in radio_credentials.cfg.
     {
         SettingDef src = make_choice("radio", "source", "Music source",
                                      "Where the radio gets its music: a folder on this PC, or a music service with the AtriHord "
-                                     "API (the key goes in radio_credentials.cfg). Applies when the next world loads.",
+                                     "API (the key goes in radio_credentials.cfg). Applies at once.",
                                      "off", {"off", "folder", "service"});
-        src.applies_live = false;
+        src.applies_live = true;
         s.push_back(std::move(src));
         SettingDef folder;
         folder.section = "radio"; folder.key = "radio.folder"; folder.label = "Music folder";
         folder.help = "Folder with music (mp3, ogg, wav). Subfolders named like a mood (night, fast, city, drift, ...) or like a "
-                      "station pick that music. Applies when the next world loads.";
-        folder.type = SettingType::Path; folder.default_value = std::string(); folder.applies_live = false;
+                      "station pick that music. Applies at once.";
+        folder.type = SettingType::Path; folder.default_value = std::string(); folder.applies_live = true;
         s.push_back(std::move(folder));
         SettingDef url;
         url.section = "radio"; url.key = "radio.service_url"; url.label = "Music service URL";
-        url.help = "Address of the music service, e.g. https://music.example.org. Applies when the next world loads.";
-        url.type = SettingType::Path; url.default_value = std::string(); url.applies_live = false;
+        url.help = "Address of the music service, e.g. https://music.example.org. Applies at once.";
+        url.type = SettingType::Path; url.default_value = std::string(); url.applies_live = true;
         s.push_back(std::move(url));
         s.push_back(make_float("radio", "volume", "Radio volume", "Radio level, before the master volume.", 0.7, 0.0, 1.0, 0.05));
         SettingDef st = make_int("radio", "station", "Radio station", "The radio's last station (0 = Auto).", 0, 0, 31, 1);

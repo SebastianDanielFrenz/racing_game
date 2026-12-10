@@ -388,9 +388,9 @@ TEST_CASE("radio settings: the source is chosen in settings, default off", "[rad
     const auto* src = rg::find_setting("radio.source");
     REQUIRE(src);
     CHECK(std::get<std::string>(src->default_value) == "off");
-    CHECK_FALSE(src->applies_live);
-    CHECK(rg::find_setting("radio.folder"));
-    CHECK(rg::find_setting("radio.service_url"));
+    CHECK(src->applies_live); // live since 2026-12-11: no world reload for the music settings
+    CHECK(rg::find_setting("radio.folder")->applies_live);
+    CHECK(rg::find_setting("radio.service_url")->applies_live);
     CHECK(rg::find_setting("radio.volume"));
     CHECK(rg::find_setting("radio.api_key") == nullptr); // the key never lives in settings.json
 }
@@ -624,4 +624,92 @@ TEST_CASE("radio: credentials never reach a log", "[radio][credentials]") {
     CHECK(safe.find("failed (timeout)") != std::string::npos);
     SECTION("sabotage S5: the raw line shows the key") { CHECK(raw.find("s3cr3t") != std::string::npos); }
     CHECK(rg::radio_log_safe("key s3cr3t-key-123 here", c) == "key *** here");
+}
+
+// ---- station / mood logo (owner 2026-12-11) ---------------------------------------------------------------------------
+// Recorded sabotages: L1 a later change does not restart the hold -> "each change restarts" fails; L2 the logo stays visible with
+// the radio off -> "not shown when off" fails; L3 the mood change under Auto does not touch the logo -> "Auto follows the mood" fails.
+TEST_CASE("radio: the logo shows 3 s after the LAST station or mood change", "[radio][logo]") {
+    Rig r;
+    CHECK_FALSE(r.radio.logo_visible(r.t)); // off
+    r.radio.set_power(true);
+    r.run(cruise(25), 1.0);
+    const double hold = r.radio.config().logo_hold_s;
+    const double fade = r.radio.config().logo_fade_s;
+    CHECK(hold == 3.0);
+    REQUIRE(r.radio.station() == 0);
+    CHECK(r.radio.logo_id().rfind("mood_", 0) == 0);
+    SECTION("visible during the hold, fades, then gone") {
+        r.run(cruise(25), 1.0);
+        CHECK(r.radio.logo_alpha(r.t) == 1.0);
+        r.run(cruise(25), 1.5); // past the hold, inside the fade
+        r.radio.logo_alpha(r.t);
+        r.run(cruise(25), 2.0);
+        CHECK_FALSE(r.radio.logo_visible(r.t));
+        CHECK(r.radio.logo_alpha(r.t) == 0.0);
+        (void)fade;
+    }
+    SECTION("each station change restarts the 3 s (L1)") {
+        r.run(cruise(25), 2.5);
+        r.radio.next_station();
+        const std::string first = r.radio.logo_id();
+        CHECK(first == r.radio.config().stations[0].logo);
+        r.run(cruise(25), 2.5); // 5 s after the first change, 2.5 s after the second
+        CHECK(r.radio.logo_alpha(r.t) == 1.0);
+        r.radio.next_station();
+        CHECK(r.radio.logo_id() == r.radio.config().stations[1].logo);
+        CHECK(r.radio.logo_id() != first);
+        r.run(cruise(25), 2.7);
+        CHECK(r.radio.logo_alpha(r.t) == 1.0);
+        r.run(cruise(25), 1.0 + fade);
+        CHECK_FALSE(r.radio.logo_visible(r.t));
+    }
+    SECTION("Auto follows the mood (L3)") {
+        r.run(cruise(25), 10.0);
+        const std::string before = r.radio.logo_id();
+        for (int i = 0; i < 400 && r.radio.logo_id() == before; ++i) r.step(cruise(70, rg::RadioRoadClass::Motorway), 0.1);
+        CHECK(r.radio.logo_id() != before);
+        CHECK(r.radio.logo_alpha(r.t) == 1.0);
+    }
+    SECTION("not shown when the radio is off (L2)") {
+        r.radio.set_power(false);
+        CHECK_FALSE(r.radio.logo_visible(r.t));
+        CHECK(r.radio.logo_alpha(r.t) == 0.0);
+    }
+    SECTION("a manual station keeps its own logo whatever the mood does") {
+        r.radio.select_station(1);
+        const std::string id = r.radio.logo_id();
+        r.run(cruise(70, rg::RadioRoadClass::Motorway), 30.0);
+        CHECK(r.radio.logo_id() == id);
+    }
+}
+
+TEST_CASE("radio: logo config is strict", "[radio][logo]") {
+    std::string err;
+    const auto text = slurp("data/radio/stations.json");
+    auto c = rg::parse_radio_config(text, &err);
+    REQUIRE(c);
+    for (int i = 0; i < rg::kRadioMoodCount; ++i) CHECK_FALSE(c->mood_logos[i].empty());
+    for (const auto& s : c->stations) CHECK_FALSE(s.logo.empty());
+    auto bad = text; bad.replace(bad.find("\"hold_s\""), 8, "\"hold_x\"");
+    CHECK_FALSE(rg::parse_radio_config(bad, &err));
+    bad = text; bad.replace(bad.find("\"parked\": \"mood_parked\""), 24, "\"parkd\": \"mood_parked\"");
+    CHECK_FALSE(rg::parse_radio_config(bad, &err));
+}
+
+// Recorded sabotage: source_replaced() empty -> no new Play after a live source change (the radio would stay silent until the
+// forgotten track "ended").
+TEST_CASE("radio: a live source change starts a new track at once", "[radio][live]") {
+    Rig r;
+    r.radio.set_power(true);
+    REQUIRE(r.run(cruise(25), 1.0).size() == 1);
+    CHECK(r.radio.playing());
+    r.radio.source_replaced(); // the adapter stopped its players and swapped the source
+    CHECK_FALSE(r.radio.playing());
+    const auto plays = r.run(cruise(25), 0.5);
+    CHECK(plays.size() == 1);
+    CHECK(r.radio.playing());
+    r.radio.set_power(false);
+    r.radio.source_replaced();
+    CHECK(r.run(cruise(25), 1.0).empty()); // off stays off
 }

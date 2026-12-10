@@ -549,6 +549,16 @@ func _add_sun_and_sky() -> void:
 	_radio.vehicle_name = VEHICLE_NAME
 	add_child(_radio)
 	_radio.now_playing.connect(_on_radio_now_playing)
+	var logo_layer := CanvasLayer.new()
+	logo_layer.name = "RadioLogoLayer"
+	logo_layer.layer = 5
+	add_child(logo_layer)
+	var radio_logo := Control.new()
+	radio_logo.set_script(load("res://scripts/radio_logo.gd"))
+	radio_logo.name = "RadioLogo"
+	radio_logo.logos_path = _rg_data_path("radio/logos.json")
+	radio_logo.player = _radio
+	logo_layer.add_child(radio_logo)
 	# Wet road look + rain / snow particles (weather_fx.gd, rg/wet_look.h).
 	if _simulation != null and _simulation.has_method("get_wet_look"):
 		_weather_fx = load("res://scripts/weather_fx.gd").new()
@@ -868,6 +878,14 @@ func _build_scene(user_args: PackedStringArray) -> void:
 		palette_shots.main = self
 		palette_shots.out_dir = user_args[palette_shots_index + 1]
 		add_child(palette_shots)
+	var settings_tab_shots_index := user_args.find("--settings-tab-shots")
+	if settings_tab_shots_index >= 0 and settings_tab_shots_index + 1 < user_args.size():
+		var settings_tab_shots := Node.new()
+		settings_tab_shots.name = "SettingsTabShots"
+		settings_tab_shots.set_script(load("res://scripts/settings_tab_shots.gd"))
+		settings_tab_shots.main = self
+		settings_tab_shots.out_dir = user_args[settings_tab_shots_index + 1]
+		add_child(settings_tab_shots)
 	var garage_shots_index := user_args.find("--garage-shots")
 	if garage_shots_index >= 0 and garage_shots_index + 1 < user_args.size():
 		var garage_shots := Node.new()
@@ -2293,6 +2311,7 @@ func _build_shell(user_args: PackedStringArray) -> void:
 	_shell_ui.set_script(load("res://scripts/shell_ui.gd"))
 	_shell_ui.shell = _shell
 	_shell_ui.fixed_keys_path = _rg_data_path("controls/fixed_keys.json")
+	_shell_ui.settings_tabs_path = _rg_data_path("settings/settings_tabs.json")
 	_shell_ui.controls = _controls
 	_shell_ui.input_map = _input_map
 	_shell_ui.controls_changed.connect(func(): _input_map.sync_menu_actions())
@@ -2834,6 +2853,10 @@ func _apply_setting(key: String) -> void:
 		"radio.volume":
 			if _radio != null and _radio.radio != null:
 				_radio.radio.set_volume(float(value))
+		"radio.source", "radio.folder", "radio.service_url":
+			# live (owner 2026-12-11): rebuild the radio's source now; with no world running it is configured at the next load
+			if world_state == "running":
+				_configure_radio()
 		"network.server_url":
 			OS.set_environment("RG_SERVER_URL", _server_env_override if _server_env_override != "" else str(value).strip_edges())
 		"map_data.store_dir":

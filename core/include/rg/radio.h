@@ -17,6 +17,7 @@ struct RadioStationDef {
     std::optional<RadioMood> mood; // a station bound to a mood ...
     std::string group;             // ... or to a playlist / folder name (lower-case); one of the two
     double intensity = 0.5;        // the intensity a mood-bound station plays at
+    std::string logo;              // logo id shown on a change (default = id)
 };
 
 struct RadioConfig {
@@ -32,6 +33,10 @@ struct RadioConfig {
     std::uint64_t seed = 7;
     std::string auto_name = "Auto", no_signal_text = "No signal";
     std::vector<RadioStationDef> stations; // selectable stations after Auto
+    // Station / mood logo on the left screen edge (owner 2026-12-11): visible for logo_hold_s after the LAST station or Auto-mood
+    // change, then a short fade. The adapter draws it at the given place (px at 720p logical, centre height as a screen fraction).
+    double logo_hold_s = 3, logo_fade_s = 0.4, logo_left_px = 28, logo_size_px = 88, logo_center_y = 0.5;
+    std::string mood_logos[kRadioMoodCount]; // the logo id of each mood under Auto
 };
 std::optional<RadioConfig> parse_radio_config(const std::string& json_text, std::string* err); // data/radio/stations.json
 std::optional<RadioConfig> load_radio_config(const std::string& path, std::string* err);
@@ -77,6 +82,8 @@ public:
     void next_station() { step_station(+1); }
     void prev_station() { step_station(-1); }
     void select_station(int index); // 0 = Auto
+    // The adapter replaced the music source and stopped its players (a live settings change): forget the running track, start a new one.
+    void source_replaced();
     void toggle_auto();             // Auto <-> the last manual station
     void skip();                    // next track on the current station
     void set_volume(double v);
@@ -100,6 +107,11 @@ public:
     const std::string& track_id() const { return track_id_; }
     const std::string& hud_text() const { return hud_text_; }
     bool hud_visible(double now_s) const { return !hud_text_.empty() && now_s < hud_until_; }
+    // The logo of the current station (Auto: of the current mood). Hidden while the radio is off; each change restarts the hold.
+    const std::string& logo_id() const { return logo_id_; }
+    bool logo_visible(double now_s) const { return power_ && !logo_id_.empty() && now_s < logo_until_ + cfg_.logo_fade_s; }
+    double logo_alpha(double now_s) const; // 1 during the hold, then a linear fade to 0 over logo_fade_s
+    const RadioConfig& config() const { return cfg_; }
     double duck_db() const { return duck_db_; }
     const RadioMoodClassifier& classifier() const { return classifier_; }
     int tracks_started() const { return tracks_started_; }
@@ -135,6 +147,10 @@ private:
     std::vector<std::string> recent_;
     std::string hud_text_;
     double hud_until_ = 0;
+    std::string logo_id_;
+    double logo_until_ = 0;
+    RadioMood logo_mood_ = RadioMood::OpenRoad;
+    void show_logo();
     double duck_db_ = 0;
     int tracks_started_ = 0;
 };
