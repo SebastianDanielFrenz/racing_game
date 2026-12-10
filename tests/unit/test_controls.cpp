@@ -215,7 +215,7 @@ TEST_CASE("controls: the default profiles equal the bindings the game had before
         {"steer", "axis:0:full:dz0.08"}, {"throttle", "axis:5:positive:dz0.02"}, {"brake", "axis:4:positive:dz0.02"},
         {"handbrake", "btn:0"}, {"clutch", "btn:9"}, {"shift_up", "btn:1"}, {"shift_down", "btn:2"}, {"ignition", "btn:11"},
         {"starter", ""}, {"auto_shift", "btn:13"}, {"toggle_nitrous", "btn:3"}, {"flip_upright", "btn:12"},
-        {"cycle_view", "btn:10"}, {"cycle_camera", "btn:8"}, {"cycle_drone_target", "btn:14"}, {"cycle_mode", "btn:4"},
+        {"cycle_view", "btn:4"}, {"cycle_camera", "btn:8"}, {"cycle_drone_target", "btn:14"}, {"cycle_mode", "btn:10+4"},
         {"cam_move_x", "axis:0:full:dz0.15"}, {"cam_move_z", "axis:1:full:dz0.15:inv"},
         {"cam_move_y", "btn:9:-1, btn:10, axis:4:positive:dz0.02:s-1, axis:5:positive:dz0.02"}, {"cam_fast", "btn:7"},
         {"cam_look_x", "axis:2:full:dz0.15"}, {"cam_look_y", "axis:3:full:dz0.15:inv"},
@@ -903,7 +903,6 @@ TEST_CASE("controls: pad chords - a held modifier turns D-pad right into the ind
         const auto s = eval({10, 14});
         CHECK(value(c, s, "indicator_right") == 1.0F);
         CHECK(value(c, s, "radio_next_station") == 0.0F);
-        CHECK(value(c, s, "cycle_view") == 0.0F);
     }
     SECTION("RB + D-pad left = left indicator, not auto shift") {
         eval({10});
@@ -911,22 +910,29 @@ TEST_CASE("controls: pad chords - a held modifier turns D-pad right into the ind
         CHECK(value(c, s, "indicator_left") == 1.0F);
         CHECK(value(c, s, "auto_shift") == 0.0F);
     }
-    SECTION("tap on RB alone: the view cycles on RELEASE, not on press (C2)") {
-        const auto down = eval({10});
-        CHECK(value(c, down, "cycle_view") == 0.0F);
-        const auto up = eval({});
-        CHECK(value(c, up, "cycle_view") == 1.0F);
-        CHECK(value(c, eval({}), "cycle_view") == 0.0F); // one frame only
+    SECTION("View (Back) = next view; RB + View = next player mode; the plain one is quiet in the chord") {
+        const auto v = eval({4});
+        CHECK(value(c, v, "cycle_view") == 1.0F);
+        CHECK(value(c, v, "cycle_mode") == 0.0F);
+        eval({});
+        eval({10});
+        const auto m = eval({10, 4});
+        CHECK(value(c, m, "cycle_mode") == 1.0F);
+        CHECK(value(c, m, "cycle_view") == 0.0F);
     }
-    SECTION("RB used for a chord: releasing it does not cycle the view (C2)") {
+    SECTION("RB has no plain drive action now: tapping it does nothing") {
+        CHECK(value(c, eval({10}), "cycle_view") == 0.0F);
+        CHECK(value(c, eval({}), "cycle_view") == 0.0F);
+    }
+    SECTION("a plain edge action on the modifier fires on RELEASE, and not after a chord (C2)") {
+        REQUIRE(c.bind(c.key_for_slot(0), "toggle_nitrous", 0, joy_button(10), true));
+        const auto down = eval({10});
+        CHECK(value(c, down, "toggle_nitrous") == 0.0F);
+        CHECK(value(c, eval({}), "toggle_nitrous") == 1.0F);
         eval({10});
         eval({10, 14});
         eval({10});
-        const auto up = eval({});
-        CHECK(value(c, up, "cycle_view") == 0.0F);
-        // and the next plain tap works again
-        eval({10});
-        CHECK(value(c, eval({}), "cycle_view") == 1.0F);
+        CHECK(value(c, eval({}), "toggle_nitrous") == 0.0F);
     }
     SECTION("held-type actions on the modifier button are not delayed") {
         const auto s = eval({10});

@@ -146,8 +146,8 @@ A `joy_button` binding may carry `"modifier": <pad button>` (0..63, not the butt
 - A plain **edge** action on the modifier button itself fires on **release**, and only if no chord used that hold
   (tap vs chord). Held/analogue actions on the modifier (clutch, throttle...) are not delayed, so pick a modifier whose
   plain action is an edge action.
-- Default modifier: **RB (10)**; its drive-mode action is `cycle_view` (edge), so a tap still cycles the view, now on release.
-  In free cam RB stays `cam_move_y` (held, immediate).
+- Default modifier: **RB (10)**; it has no plain drive-mode action (the view cycle moved to View/Back, 4; owner 2026-12-10); in free cam it stays
+  `cam_move_y` (held, immediate). RB + View (4) = `cycle_mode` (was plain View).
 - Shipped chords: RB + D-pad right = right indicator, RB + D-pad left = left indicator (frees MISC1). Plain D-pad right =
   `radio_next_station` (drive, free cam, on foot, FPV; not drone follow).
 - The controls screen shows a chord as "Pad RB + D-pad right". Capturing a new chord in the screen is not built yet;
