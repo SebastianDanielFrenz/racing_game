@@ -39,6 +39,7 @@ public:
     void set_power(bool on);
     void toggle_power();
     void next_station();
+    void next_or_power_on();
     void prev_station();
     void select_station(int index);
     void toggle_auto();
@@ -51,6 +52,7 @@ public:
     godot::Dictionary get_mix(const godot::Dictionary& listener, bool paused, double master_volume) const;
 
     // The credentials file text -> {has_key, api_key}. The key is for the request header only; never print it.
+    godot::String availability_hint(const godot::String& source, bool has_key) const;
     static godot::Dictionary parse_credentials(const godot::String& text);
     // `line` with the key, every query string and any X-API-Key header text removed.
     static godot::String log_safe(const godot::String& line, const godot::String& api_key);

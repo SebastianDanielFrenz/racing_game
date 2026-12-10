@@ -125,8 +125,10 @@ Dictionary RgRadio::road_from_speed_limit(int kind, double kph) const {
 void RgRadio::set_power(bool on) { if (radio_) radio_->set_power(on); }
 void RgRadio::toggle_power() { if (radio_) radio_->toggle_power(); }
 void RgRadio::next_station() { if (radio_) radio_->next_station(); }
+void RgRadio::next_or_power_on() { if (radio_) radio_->next_or_power_on(); }
 void RgRadio::prev_station() { if (radio_) radio_->prev_station(); }
 void RgRadio::select_station(int index) { if (radio_) radio_->select_station(index); }
+String RgRadio::availability_hint(const String& source, bool has_key) const { return radio_ ? from_std(radio_->availability_hint(to_std(source), has_key)) : String(); }
 void RgRadio::toggle_auto() { if (radio_) radio_->toggle_auto(); }
 void RgRadio::skip() { if (radio_) radio_->skip(); }
 void RgRadio::set_volume(double v) { if (radio_) radio_->set_volume(v); }
@@ -215,6 +217,8 @@ void RgRadio::_bind_methods() {
     ClassDB::bind_method(D_METHOD("prev_station"), &RgRadio::prev_station);
     ClassDB::bind_method(D_METHOD("select_station", "index"), &RgRadio::select_station);
     ClassDB::bind_method(D_METHOD("toggle_auto"), &RgRadio::toggle_auto);
+    ClassDB::bind_method(D_METHOD("next_or_power_on"), &RgRadio::next_or_power_on);
+    ClassDB::bind_method(D_METHOD("availability_hint", "source", "has_key"), &RgRadio::availability_hint);
     ClassDB::bind_method(D_METHOD("skip"), &RgRadio::skip);
     ClassDB::bind_method(D_METHOD("set_volume", "v"), &RgRadio::set_volume);
     ClassDB::bind_method(D_METHOD("on_track_ended"), &RgRadio::on_track_ended);

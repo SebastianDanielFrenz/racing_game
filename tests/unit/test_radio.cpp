@@ -713,3 +713,35 @@ TEST_CASE("radio: a live source change starts a new track at once", "[radio][liv
     r.radio.source_replaced();
     CHECK(r.run(cruise(25), 1.0).empty()); // off stays off
 }
+
+// ---- first-use path (owner 2026-12-11: "how do I start the radio?") ---------------------------------------------------------
+// Recorded sabotages: F1 next_or_power_on() only steps stations -> "off -> on" fails; F2 availability_hint() returns "" for a
+// source setting of off -> "source off" hint fails; F3 hint ignores a missing key -> "no key" fails.
+TEST_CASE("radio: the pad's next-station press turns an off radio on", "[radio][first_use]") {
+    Rig r;
+    REQUIRE_FALSE(r.radio.power());
+    r.radio.next_or_power_on();
+    CHECK(r.radio.power());
+    CHECK(r.radio.station() == 0); // on, at the station it had (Auto), not one further
+    r.radio.next_or_power_on();
+    CHECK(r.radio.station() == 1); // later presses step
+    r.radio.set_power(false);
+    r.radio.next_or_power_on();
+    CHECK(r.radio.power());
+}
+
+TEST_CASE("radio: a press the radio cannot serve gets a short hint", "[radio][first_use]") {
+    Rig r;
+    SECTION("ready source: no hint") { CHECK(r.radio.availability_hint("folder", false).empty()); CHECK(r.radio.availability_hint("service", true).empty()); }
+    SECTION("source off") { CHECK(r.radio.availability_hint("off", false) == r.radio.config().hint_no_source); }
+    SECTION("service without a key") { CHECK(r.radio.availability_hint("service", false) == r.radio.config().hint_no_key); }
+    SECTION("no tracks / loading") {
+        r.src.lib = rg::RadioLibrary{};
+        r.src.lib.finish();
+        CHECK(r.radio.availability_hint("folder", false) == r.radio.config().hint_no_tracks);
+    }
+    SECTION("hints are short") {
+        for (const std::string* h : {&r.radio.config().hint_no_source, &r.radio.config().hint_no_key, &r.radio.config().hint_no_tracks, &r.radio.config().hint_loading})
+            CHECK(h->size() <= 32);
+    }
+}

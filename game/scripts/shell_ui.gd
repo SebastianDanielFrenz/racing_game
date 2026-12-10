@@ -544,7 +544,8 @@ func _radio_key_status() -> String:
 	var has_key := false
 	if FileAccess.file_exists("user://radio_credentials.cfg") and ClassDB.class_exists("RgRadio"):
 		has_key = bool(RgRadio.parse_credentials(FileAccess.get_file_as_string("user://radio_credentials.cfg")).get("has_key", false))
-	return "Service key: set" if has_key else "Service key: not set (api_key=... in radio_credentials.cfg, user folder)"
+	var path := ProjectSettings.globalize_path("user://radio_credentials.cfg")
+	return "Key: %s. Key file: %s (line: api_key=...)" % ["set" if has_key else "not set", path]
 
 func _setting_row(def: Dictionary) -> Control:
 	var key: String = str(def["key"])

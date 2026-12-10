@@ -32,6 +32,8 @@ struct RadioConfig {
     double default_volume = 0.7;
     std::uint64_t seed = 7;
     std::string auto_name = "Auto", no_signal_text = "No signal";
+    // short HUD hints for a press the radio cannot serve yet (first use): source off / no key / no tracks / still loading
+    std::string hint_no_source = "Radio: set source in Settings", hint_no_key = "Radio: no key", hint_no_tracks = "Radio: no tracks", hint_loading = "Radio: loading";
     std::vector<RadioStationDef> stations; // selectable stations after Auto
     // Station / mood logo on the left screen edge (owner 2026-12-11): visible for logo_hold_s after the LAST station or Auto-mood
     // change, then a short fade. The adapter draws it at the given place (px at 720p logical, centre height as a screen fraction).
@@ -84,6 +86,11 @@ public:
     void select_station(int index); // 0 = Auto
     // The adapter replaced the music source and stopped its players (a live settings change): forget the running track, start a new one.
     void source_replaced();
+    // The pad's "next station": while the radio is off it turns it on (first use), later presses step the station.
+    void next_or_power_on();
+    // "" when the radio can serve a press, else the short hint to show: source_setting is the settings value (off | folder | service),
+    // has_key whether the credentials file holds a key (only asked for the service).
+    std::string availability_hint(const std::string& source_setting, bool has_key) const;
     void toggle_auto();             // Auto <-> the last manual station
     void skip();                    // next track on the current station
     void set_volume(double v);

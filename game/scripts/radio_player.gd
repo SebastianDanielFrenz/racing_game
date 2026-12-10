@@ -478,10 +478,15 @@ func _inside_cabin() -> bool:
 func control(action: String, count: int = 1) -> void:
 	if radio == null:
 		return
+	# first use: a press the radio cannot serve (no source, no key, no tracks) shows a short hint instead of silence
+	var hint: String = radio.availability_hint(_config_source, _api_key != "")
+	if hint != "":
+		now_playing.emit(hint, 3.0)
+		return
 	for _i in range(count):
 		match action:
 			"radio_power": radio.toggle_power()
-			"radio_next_station": radio.next_station()
+			"radio_next_station": radio.next_or_power_on() # off -> on (the pad has no power button), then next
 			"radio_prev_station": radio.prev_station()
 			"radio_auto": radio.toggle_auto()
 			"radio_skip": radio.skip()

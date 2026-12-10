@@ -2434,7 +2434,7 @@ func _radio_input(in_drive: bool) -> void:
 	var changed := false
 	for action in _input_map.RADIO_ACTIONS:
 		var presses: int = _input_map.consume_radio(action)
-		if presses > 0 and in_drive and world_state == "running" and _radio.source_enabled():
+		if presses > 0 and in_drive and world_state == "running":
 			_radio.control(action, presses)
 			changed = true
 	if changed:

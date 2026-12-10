@@ -25,7 +25,7 @@ std::optional<RadioConfig> parse_radio_config(const std::string& text, std::stri
                         {"pause_db", &c.pause_db, -60, 0}, {"inside_highpass_hz", &c.inside_highpass_hz, 0, 500}, {"outside_lowpass_hz", &c.outside_lowpass_hz, 100, 20000},
                         {"outside_loss_db", &c.outside_loss_db, 0, 60}, {"foot_ref_m", &c.foot_ref_m, 0.1, 100}, {"foot_db_per_doubling", &c.foot_db_per_doubling, 0, 24},
                         {"default_volume", &c.default_volume, 0, 1}};
-    std::set<std::string> known = {"format", "recent_window", "max_consecutive_failures", "backoff_s", "seed", "auto_name", "no_signal_text", "stations", "source", "logo", "mood_logos"};
+    std::set<std::string> known = {"format", "recent_window", "max_consecutive_failures", "backoff_s", "seed", "auto_name", "no_signal_text", "stations", "source", "logo", "mood_logos", "hints"};
     for (const auto& f : fields) known.insert(f.key);
     for (auto it = doc->begin(); it != doc->end(); ++it)
         if (!known.count(it.key())) return fail("unknown key '" + it.key() + "'");
@@ -46,6 +46,18 @@ std::optional<RadioConfig> parse_radio_config(const std::string& text, std::stri
     for (size_t i = 0; i < 3; ++i) { if (!(*bo)[i].is_number() || (*bo)[i].get<double>() < 0) return fail("bad backoff_s"); c.backoff_s[i] = (*bo)[i].get<double>(); }
     if (!detail::get_string(*doc, "auto_name", c.auto_name) || c.auto_name.empty() || c.auto_name.size() > 24) return fail("bad auto_name");
     if (!detail::get_string(*doc, "no_signal_text", c.no_signal_text) || c.no_signal_text.empty() || c.no_signal_text.size() > 24) return fail("bad no_signal_text");
+    if (auto h = doc->find("hints"); h != doc->end()) {
+        if (!h->is_object()) return fail("bad hints");
+        std::string* dst[] = {&c.hint_no_source, &c.hint_no_key, &c.hint_no_tracks, &c.hint_loading};
+        const char* keys[] = {"no_source", "no_key", "no_tracks", "loading"};
+        for (auto it = h->begin(); it != h->end(); ++it) {
+            bool ok = false;
+            for (const char* k : keys) ok = ok || it.key() == k;
+            if (!ok) return fail("unknown hint '" + it.key() + "'");
+        }
+        for (int i = 0; i < 4; ++i)
+            if (h->contains(keys[i]) && (!detail::get_string(*h, keys[i], *dst[i]) || dst[i]->empty() || dst[i]->size() > 40)) return fail(std::string("bad hint ") + keys[i]);
+    }
     auto lg = doc->find("logo");
     if (lg == doc->end() || !lg->is_object()) return fail("missing 'logo' block");
     struct L { const char* key; double* dst; double lo, hi; };
@@ -133,6 +145,19 @@ void Radio::step_station(int dir) {
     if (!power_) return;
     const int n = station_count();
     select_station(((station_ + dir) % n + n) % n);
+}
+void Radio::next_or_power_on() { if (!power_) set_power(true); else step_station(1); }
+std::string Radio::availability_hint(const std::string& source_setting, bool has_key) const {
+    if (source_setting != "folder" && source_setting != "service") return cfg_.hint_no_source;
+    if (source_setting == "service" && !has_key) return cfg_.hint_no_key;
+    if (!source_) return cfg_.hint_no_source;
+    switch (source_->status()) {
+    case RadioSourceStatus::Pending: return cfg_.hint_loading;
+    case RadioSourceStatus::Unavailable: return cfg_.hint_no_tracks;
+    case RadioSourceStatus::Ready: break;
+    }
+    const RadioLibrary* lib = source_->library();
+    return lib && !lib->empty() ? std::string() : cfg_.hint_no_tracks;
 }
 void Radio::toggle_auto() { select_station(station_ == 0 ? std::clamp(last_manual_, 1, station_count() - 1) : 0); }
 void Radio::skip() { if (power_) { want_start_ = true; want_why_ = Why::Boundary; } }
