@@ -32,6 +32,7 @@ var _engine_gain: float = db_to_linear(-12.0)
 var master_volume: float = 1.0
 var engine_volume: float = 1.0
 var tyre_volume: float = 1.0
+var wind_volume: float = 1.0
 # True while the world is paused: the simulation stands still, and so must its
 # sound (the engine voice would otherwise keep playing the last rpm).
 var muted: bool = false
@@ -163,6 +164,9 @@ func _applied_engine_gain() -> float:
 func _applied_tyre_gain() -> float:
 	return 0.0 if muted else master_volume * tyre_volume
 
+func _applied_wind_gain() -> float:
+	return 0.0 if muted else master_volume * wind_volume
+
 func _relative(points: PackedVector3Array) -> PackedVector3Array:
 	var result := PackedVector3Array()
 	var listener: Camera3D = director.active_camera()
@@ -246,9 +250,9 @@ func _process_body(delta: float) -> void:
 		needed = _fallback_needed(fallback_players, RATE, false)
 	if _wheel_count > 0:
 		var tyre_pcm: PackedFloat32Array = tyre_bank.render(needed, _applied_tyre_gain())
-		# Wind rides on the tyre channels (the same spatial objects at the wheels) and the tyre volume setting.
+		# Wind rides on the tyre channels (the same spatial objects at the wheels) with its own volume setting.
 		if wind_noise != null:
-			tyre_pcm = wind_noise.mix_into(tyre_pcm, _wheel_count, _applied_tyre_gain())
+			tyre_pcm = wind_noise.mix_into(tyre_pcm, _wheel_count, _applied_wind_gain())
 		_output(tyre_pcm, _wheel_count, tyre_spatial, fallback_players)
 		_log_params(delta, tyre_speed, airspeed)
 	var view: String = str(director.active_name)

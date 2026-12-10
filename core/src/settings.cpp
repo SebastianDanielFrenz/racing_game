@@ -139,6 +139,8 @@ std::vector<SettingDef> build_schema() {
                            1.0, 0.0, 1.0, 0.05));
     s.push_back(make_float("audio", "tyre_volume", "Tyre volume", "Tyre noise level, before the master volume.", 1.0,
                            0.0, 1.0, 0.05));
+    s.push_back(make_float("audio", "wind_volume", "Wind volume", "Wind noise level, before the master volume.", 1.0,
+                           0.0, 1.0, 0.05));
     // Difficulty (owner on PR #33): the mechanical damage model (rg/damage.h) - parts that wear when the engine runs too
     // hot. Separate from any later collision damage, which gets its own switch here.
     s.push_back(make_bool("difficulty", "mechanical_damage", "Mechanical damage",
