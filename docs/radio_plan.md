@@ -306,3 +306,13 @@ audio/ogg, 22 of 25 sampled Opus and 3 AAC; .m4a 240 = AAC; 1 wav; no mp3/ogg). 
 - Tests: `[loudness]` - BS.1770 references (1 kHz -20 dBFS = -23.0 LUFS mono / -20.0 stereo, also at 44.1 and 96 kHz, EBU -23 / -23.0,
   gating, silence, peak), the gain law (attenuation, boost with room, cap case, custom ceiling, NaN), the shipped table and a service row;
   recorded sabotages: peak cap removed (cap case fails), K-weighting skipped (reference cases fail).
+
+### Road class from the OSM highway tier (2026-12-11)
+
+Owner: >220 km/h on an OSM trunk never reached AUTOBAHN (road class came from the speed limit only). The matched way's tier is reachable
+without a geo2map change: `g2m::RoadSegment::rank` (track 0 ... unclassified 4, tertiary 5, secondary 6, primary 7, trunk 8, motorway 9;
+links share the parent's tier). `Session` looks it up once per matched way (`FrameSnapshot::road_highway_rank`, -1 = none),
+`get_vehicle_speed_limit` gains `highway_rank` and `highway` (the class name of the tier). `rg::radio_road_from_osm`: tier >=
+`motorway_rank_min` (8, data/radio/mood.json) -> Motorway whatever the limit; else a numeric limit <= 60 -> Urban; a local street (tier <=
+`local_rank_max` 4) with no numeric limit -> Urban; else Rural; no tier known -> the old speed-limit rule. "Inside a built-up area" is not
+known to the game, so a residential-class street with a >60 limit counts as Rural. Test `[road_class]` (sabotage: tier test removed).

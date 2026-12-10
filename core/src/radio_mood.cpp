@@ -43,6 +43,7 @@ std::optional<RadioMoodConfig> parse_radio_mood_config(const std::string& text, 
         {"drift_slip_deg", &c.drift_slip_deg, 0, 90}, {"drift_yaw_rad_s", &c.drift_yaw_rad_s, 0, 10},
         {"drift_window_s", &c.drift_window_s, 1, 600}, {"drift_link_gap_s", &c.drift_link_gap_s, 0, 60},
         {"urban_hold_s", &c.urban_hold_s, 0, 600}, {"night_sun_deg", &c.night_sun_deg, -90, 90}, {"urban_limit_kph_max", &c.urban_limit_kph_max, 1, 300}, {"motorway_limit_kph_min", &c.motorway_limit_kph_min, 1, 300},
+        {"motorway_rank_min", &c.motorway_rank_min, 0, 20}, {"local_rank_max", &c.local_rank_max, -1, 20},
         {"idle_speed_kph", &c.idle_speed_kph, 0, 100}, {"idle_time_s", &c.idle_time_s, 0, 3600},
         {"drift_share_min", &c.drift_share_min, 0, 1}, {"insane_speed_rel", &c.insane_speed_rel, 0, 20},
         {"city_speed_rel_max", &c.city_speed_rel_max, 0, 20}, {"autobahn_kph", &c.autobahn_kph, 0, 1000},
@@ -225,6 +226,16 @@ RadioRoadInfo radio_road_from_speed_limit(const RadioMoodConfig& cfg, int limit_
     if (limit_kph <= cfg.urban_limit_kph_max) { r.road = RadioRoadClass::Urban; r.urban = true; }
     else if (limit_kph >= cfg.motorway_limit_kph_min) r.road = RadioRoadClass::Motorway;
     else r.road = RadioRoadClass::Rural;
+    return r;
+}
+
+RadioRoadInfo radio_road_from_osm(const RadioMoodConfig& cfg, int highway_rank, int limit_kind, double limit_kph) {
+    if (highway_rank < 0) return radio_road_from_speed_limit(cfg, limit_kind, limit_kph);
+    RadioRoadInfo r;
+    if (highway_rank >= cfg.motorway_rank_min) { r.road = RadioRoadClass::Motorway; return r; }
+    const bool numeric = limit_kind == 1;
+    if ((numeric && limit_kph <= cfg.urban_limit_kph_max) || (!numeric && highway_rank <= cfg.local_rank_max)) { r.road = RadioRoadClass::Urban; r.urban = true; return r; }
+    r.road = RadioRoadClass::Rural;
     return r;
 }
 

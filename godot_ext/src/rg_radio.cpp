@@ -128,6 +128,16 @@ Dictionary RgRadio::road_from_speed_limit(int kind, double kph) const {
     return d;
 }
 
+Dictionary RgRadio::road_from_osm(int highway_rank, int kind, double kph) const {
+    Dictionary d;
+    d["road"] = 0; d["urban"] = false;
+    if (!radio_) return d;
+    const rg::RadioRoadInfo r = rg::radio_road_from_osm(radio_->classifier().config(), highway_rank, kind, kph);
+    d["road"] = static_cast<int>(r.road);
+    d["urban"] = r.urban;
+    return d;
+}
+
 void RgRadio::set_power(bool on) { if (radio_) radio_->set_power(on); }
 void RgRadio::toggle_power() { if (radio_) radio_->toggle_power(); }
 void RgRadio::next_station() { if (radio_) radio_->next_station(); }
@@ -229,6 +239,7 @@ void RgRadio::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_source_unavailable"), &RgRadio::set_source_unavailable);
     ClassDB::bind_method(D_METHOD("tick", "telemetry", "drive"), &RgRadio::tick);
     ClassDB::bind_method(D_METHOD("road_from_speed_limit", "kind", "kph"), &RgRadio::road_from_speed_limit);
+    ClassDB::bind_method(D_METHOD("road_from_osm", "highway_rank", "kind", "kph"), &RgRadio::road_from_osm);
     ClassDB::bind_method(D_METHOD("set_power", "on"), &RgRadio::set_power);
     ClassDB::bind_method(D_METHOD("toggle_power"), &RgRadio::toggle_power);
     ClassDB::bind_method(D_METHOD("next_station"), &RgRadio::next_station);

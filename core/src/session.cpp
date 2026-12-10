@@ -1692,6 +1692,7 @@ FrameSnapshot Session::capture_frame_snapshot() const {
         const g2m::geom::PointMm point{std::llround(frame.grid_easting(position.x) * 1000.0),
                                       std::llround(frame.grid_northing(position.y) * 1000.0)};
         const bool want_road_ahead = road_ahead_wanted_.load(std::memory_order_relaxed);
+        std::shared_ptr<const std::vector<g2m::RoadSegment>> best_roads;
         std::vector<std::shared_ptr<const std::vector<g2m::RoadSegment>>> road_tiles; // kept alive for the trace
         if (key) {
             if (want_road_ahead) road_tiles.reserve(9);
@@ -1709,7 +1710,17 @@ FrameSnapshot Session::capture_frame_snapshot() const {
                 if (candidate.distance_mm < snap.road_speed_limit.distance_mm ||
                     (candidate.distance_mm == snap.road_speed_limit.distance_mm && candidate.way_id < snap.road_speed_limit.way_id)) {
                     snap.road_speed_limit = candidate;
+                    best_roads = roads;
                 }
+            }
+            // The matched way's highway tier (looked up once per way, not per tick).
+            if (snap.road_speed_limit.way_id != 0 && best_roads) {
+                if (snap.road_speed_limit.way_id != road_rank_way_) {
+                    road_rank_way_ = snap.road_speed_limit.way_id;
+                    road_rank_value_ = -1;
+                    for (const auto& seg : *best_roads) if (seg.way_id == road_rank_way_) { road_rank_value_ = seg.rank; break; }
+                }
+                snap.road_highway_rank = road_rank_value_;
             }
         }
         // Road ahead for the cinematic camera: re-traced every 12th tick

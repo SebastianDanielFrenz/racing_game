@@ -1501,6 +1501,11 @@ godot::Dictionary RgSimulation::get_vehicle_speed_limit(const String& vehicle_na
     d["kph"] = limit.kph;
     d["conditional"] = limit.conditional;
     d["osm_way_id"] = match.way_id;
+    const int rank = frame_snapshot().road_highway_rank;
+    d["highway_rank"] = rank;
+    // The class name the geo2map tier stands for (a *_link shares its parent's tier; the tiers below tertiary are single classes).
+    static const char* const kNames[] = {"track", "service", "living_street", "residential", "unclassified", "tertiary", "secondary", "primary", "trunk", "motorway"};
+    d["highway"] = String(rank >= 0 && rank <= 9 ? kNames[rank] : "");
     d["road_found"] = match.way_id != 0;
     return d;
 }

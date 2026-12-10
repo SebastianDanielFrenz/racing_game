@@ -350,6 +350,9 @@ struct FrameSnapshot {
     // World::set_aero_wakes (truck, traffic within 200 m). The tyre smoke's wake trails (rg/wake_trail.h) read this.
     std::vector<ps::aero::WakeSource> wakes;
     g2m::RoadSpeedMatch road_speed_limit{};
+    // OSM highway tier of the matched way (geo2map RoadSegment::rank: track 0, service 1, living_street 2, residential 3, unclassified 4,
+    // tertiary 5, secondary 6, primary 7, trunk 8, motorway 9; a *_link shares its parent's tier); -1 = no road matched.
+    int road_highway_rank = -1;
     WalkerSnapshot walker;
     // The FPV drone (state.active false = none). Positions session metres.
     FpvDroneState fpv;
@@ -1109,6 +1112,8 @@ private:
     std::atomic<std::uint64_t> fpv_spawned_{0}, fpv_despawned_{0}, fpv_spawn_failed_{0};
     std::atomic<std::uint64_t> walker_spawned_{0}, walker_entered_{0}, walker_enter_refused_{0}, walker_despawned_{0},
         walker_spawn_failed_{0};
+    mutable std::int64_t road_rank_way_ = 0;       // cache of the highway tier lookup for the matched way (stepping thread)
+    mutable int road_rank_value_ = -1;
     OrientedRect walker_footprint_{};      // latest own-car footprint (stepping thread)
     bool walker_can_enter_ = false;
     double walker_enter_distance_m_ = 0.0;

@@ -269,7 +269,7 @@ func _telemetry(delta: float) -> Dictionary:
 		match str(limit.get("kind", "unknown")):
 			"numeric": kind = 1
 			"unrestricted": kind = 2
-		var info: Dictionary = radio.road_from_speed_limit(kind, float(limit.get("kph", 0.0)))
+		var info: Dictionary = radio.road_from_osm(int(limit.get("highway_rank", -1)), kind, float(limit.get("kph", 0.0)))
 		t["road"] = int(info.get("road", 0))
 		t["urban"] = bool(info.get("urban", false))
 	if sky_controller != null and sky_controller.get("sky") != null:

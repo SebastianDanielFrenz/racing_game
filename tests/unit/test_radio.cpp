@@ -235,6 +235,33 @@ TEST_CASE("radio mood: intensity rises fast, falls slowly, weather lowers it", "
     CHECK(b.cls.intensity() < a.cls.intensity());
 }
 
+// Owner 2026-12-11: >220 km/h on an OSM trunk road never reached AUTOBAHN (its limit was lower or absent). Recorded sabotage: the rank
+// test removed (rank >= motorway_rank_min no longer decides) -> the trunk / motorway cases fail.
+TEST_CASE("radio mood: road class from the OSM highway tier first", "[radio][radio_mood][road_class]") {
+    const auto c = mood_cfg();
+    using R = rg::RadioRoadClass;
+    // ranks: track 0, service 1, living_street 2, residential 3, unclassified 4, tertiary 5, secondary 6, primary 7, trunk 8, motorway 9
+    for (int limit_kind : {0, 1, 2})
+        for (double kph : {0.0, 30.0, 70.0, 100.0}) {
+            CHECK(rg::radio_road_from_osm(c, 8, limit_kind, kph).road == R::Motorway); // a trunk is a motorway whatever its limit says
+            CHECK(rg::radio_road_from_osm(c, 9, limit_kind, kph).road == R::Motorway);
+        }
+    CHECK_FALSE(rg::radio_road_from_osm(c, 8, 1, 50).urban);
+    CHECK(rg::radio_road_from_osm(c, 3, 0, 0).road == R::Urban);          // residential, no limit known
+    CHECK(rg::radio_road_from_osm(c, 1, 0, 0).urban);                      // service
+    CHECK(rg::radio_road_from_osm(c, 4, 1, 100).road == R::Rural);         // an unclassified road with a 100 limit is not a town street
+    CHECK(rg::radio_road_from_osm(c, 5, 1, 50).road == R::Urban);          // the limit <= 60 rule still applies to any class
+    CHECK(rg::radio_road_from_osm(c, 5, 0, 0).road == R::Rural);           // tertiary, no limit: rural
+    CHECK(rg::radio_road_from_osm(c, 7, 1, 100).road == R::Rural);         // primary
+    CHECK(rg::radio_road_from_osm(c, 6, 2, 0).road == R::Rural);           // "unrestricted" on a secondary road is not a motorway
+    // no class known: exactly the speed-limit rule
+    for (int k : {0, 1, 2})
+        for (double kph : {0.0, 50.0, 100.0, 130.0}) {
+            CHECK(rg::radio_road_from_osm(c, -1, k, kph).road == rg::radio_road_from_speed_limit(c, k, kph).road);
+            CHECK(rg::radio_road_from_osm(c, -1, k, kph).urban == rg::radio_road_from_speed_limit(c, k, kph).urban);
+        }
+}
+
 TEST_CASE("radio mood: road class from the speed limit", "[radio][radio_mood]") {
     const auto c = mood_cfg();
     CHECK(rg::radio_road_from_speed_limit(c, 1, 50).urban);

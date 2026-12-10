@@ -47,6 +47,9 @@ struct RadioMoodConfig {
     double night_sun_deg = -4;
     // road class from the OSM speed limit while no road-class feed exists (G3/G5): limit <= urban_limit -> urban, >= motorway_limit or unrestricted -> motorway
     double urban_limit_kph_max = 60, motorway_limit_kph_min = 110;
+    // OSM highway tier (geo2map RoadSegment::rank, see session.h road_highway_rank): >= motorway_rank_min (trunk 8, motorway 9) is
+    // a motorway; <= local_rank_max (track .. unclassified) is a local street (urban unless its numeric limit says otherwise).
+    double motorway_rank_min = 8, local_rank_max = 4;
     double idle_speed_kph = 5, idle_time_s = 20;
     // mood thresholds
     double drift_share_min = 0.35;
@@ -117,6 +120,10 @@ private:
 struct RadioRoadInfo { RadioRoadClass road = RadioRoadClass::Unknown; bool urban = false; };
 // limit_kind: 0 unknown, 1 numeric (limit_kph), 2 unrestricted (RoadSpeedMatch kind of the speed-limit dashboard).
 RadioRoadInfo radio_road_from_speed_limit(const RadioMoodConfig& cfg, int limit_kind, double limit_kph);
+// The matched way's highway tier first (rank < 0 = none known: the speed-limit rule above decides alone):
+// trunk / motorway (and their links) -> Motorway whatever the limit; else a numeric limit <= urban_limit_kph_max -> Urban;
+// a local street (rank <= local_rank_max) with no numeric limit -> Urban; everything else -> Rural.
+RadioRoadInfo radio_road_from_osm(const RadioMoodConfig& cfg, int highway_rank, int limit_kind, double limit_kph);
 
 // CSV of recorded telemetry: header line then rows
 // t,speed_mps,rear_slip_deg,yaw_rate,lat_g,long_g,throttle,brake,road(0..3),urban,sun_deg,rain,fog

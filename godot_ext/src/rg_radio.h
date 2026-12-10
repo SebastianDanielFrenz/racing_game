@@ -35,6 +35,7 @@ public:
 
     godot::Array tick(const godot::Dictionary& telemetry, const godot::Dictionary& drive);
     godot::Dictionary road_from_speed_limit(int kind, double kph) const; // {road:int, urban:bool}
+    godot::Dictionary road_from_osm(int highway_rank, int kind, double kph) const; // the same, the way's highway tier first
 
     void set_power(bool on);
     void toggle_power();
