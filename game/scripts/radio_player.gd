@@ -239,12 +239,33 @@ func _on_library_response(result: int, code: int, _headers_in: PackedStringArray
 		_log("radio: library unusable (%s)" % str(st.get("source_error", "")))
 
 # --- frame -----------------------------------------------------------------------------------------------------------------
+var _logged_mood := ""
+var _logged_candidate := ""
+
+# Owner 2026-12-10: Auto's mood switches go to the log, with the inputs behind them. A changed candidate (the rules' choice
+# before the entry/hold times allow a switch) is logged too, so a switch that is held back is visible.
+func _log_mood(t: Dictionary) -> void:
+	var s: Dictionary = radio.get_state(_clock)
+	var mood := str(s.get("mood", ""))
+	var cand := str(s.get("mood_candidate", ""))
+	if mood == _logged_mood and cand == _logged_candidate:
+		return
+	var what := "switch" if mood != _logged_mood else "candidate"
+	_logged_mood = mood
+	_logged_candidate = cand
+	print("RG_RADIO_MOOD %s t=%.1f mood=%s candidate=%s speed=%.0f km/h rel=%.2f aggr=%.2f drift=%.2f/%d road=%s urban=%s night=%s weather=%s idle=%s" % [
+		what, _clock, mood, cand, float(s.get("speed_kph", 0.0)), float(s.get("speed_rel", 0.0)), float(s.get("aggression", 0.0)),
+		float(s.get("drift_share", 0.0)), int(s.get("drift_linked", 0)), ["unknown", "urban", "rural", "motorway"][clampi(int(t.get("road", 0)), 0, 3)], str(s.get("urban", false)),
+		str(s.get("night", false)), str(s.get("weather", false)), str(s.get("idle", false))])
+
 func _process(delta: float) -> void:
 	if radio == null:
 		return
 	_clock += delta
 	_watch_credentials(delta)
-	var commands: Array = radio.tick(_telemetry(delta), _drive_input())
+	var tel_now: Dictionary = _telemetry(delta)
+	var commands: Array = radio.tick(tel_now, _drive_input())
+	_log_mood(tel_now)
 	for c in commands:
 		_run_command(c)
 	_poll_measure()

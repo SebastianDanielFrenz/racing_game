@@ -184,6 +184,14 @@ Dictionary RgRadio::get_state(double now_s) const {
     d["mood"] = from_std(rg::radio_mood_name(radio_->classifier().mood()));
     d["mood_label"] = from_std(rg::radio_mood_label(radio_->classifier().mood()));
     d["intensity"] = radio_->classifier().intensity();
+    {   // why Auto is where it is (logged by radio_player.gd on every mood or candidate change)
+        const auto& c = radio_->classifier();
+        const auto& f = c.features();
+        d["mood_candidate"] = from_std(rg::radio_mood_name(c.candidate()));
+        d["speed_kph"] = f.speed_kph; d["speed_rel"] = f.speed_rel; d["aggression"] = f.aggression;
+        d["drift_share"] = f.drift_share; d["drift_linked"] = f.drift_linked;
+        d["urban"] = f.urban; d["night"] = f.night; d["weather"] = f.weather; d["idle"] = f.idle;
+    }
     d["duck_db"] = radio_->duck_db();
     d["tracks_started"] = radio_->tracks_started();
     const char* st = "none";
