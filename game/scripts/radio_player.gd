@@ -313,7 +313,7 @@ func _run_command(c: Dictionary) -> void:
 		"fade_out":
 			_fade_out_active(float(c.get("fade_s", 2.5)))
 		"show":
-			now_playing.emit(str(c.get("text", "")), float(c.get("show_s", 4.0)))
+			pass # the title is shown when the track really starts (_play_bytes), not when it is picked
 		"stop":
 			stop_all()
 
@@ -328,15 +328,13 @@ func _start_track(c: Dictionary) -> void:
 		_http_track.cancel_request()
 		var rc := _http_track.request(_base_url + ref, _headers())
 		if rc != OK:
-			_log("radio: track request failed (%d)" % rc)
 			_pending_play = {}
-			radio.on_track_failed()
+			_track_failed(FAIL_FETCH, "request error %d" % rc, 0, 0, "")
 	else:
 		var bytes := FileAccess.get_file_as_bytes(ref)
 		if bytes.is_empty():
-			_log("radio: cannot read a track")
 			_pending_play = {}
-			radio.on_track_failed()
+			_track_failed(FAIL_FETCH, "cannot read the file", 0, 0, ref.get_extension().to_lower())
 			return
 		_play_bytes(bytes, ref, c)
 
@@ -345,9 +343,10 @@ func _on_track_response(result: int, code: int, _h: PackedStringArray, body: Pac
 	_pending_play = {}
 	if c.is_empty():
 		return
+	var fmt := _guess_name(str(c.get("ref", ""))).get_extension().to_lower()
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or body.is_empty():
-		_log("radio: track failed (http %d, result %d)" % [code, result])
-		radio.on_track_failed()
+		var reason := FAIL_AUTH if code == 401 or code == 403 else FAIL_FETCH
+		_track_failed(reason, "http result %d" % result, code, body.size(), fmt)
 		return
 	_play_bytes(body, _guess_name(str(c.get("ref", ""))), c)
 
@@ -363,11 +362,20 @@ func _guess_name(ref: String) -> String:
 	return ref
 
 func _play_bytes(bytes: PackedByteArray, name: String, c: Dictionary) -> void:
+	var fmt := name.get_extension().to_lower()
+	# an HTML page instead of audio = the login page of the gate (key rejected / redirected)
+	if looks_like_html(bytes):
+		_track_failed(FAIL_AUTH, "got a web page, not audio", 200, bytes.size(), fmt)
+		return
 	var stream := decode_audio(bytes, name)
 	if stream == null:
-		_log("radio: cannot decode a track (%s)" % name.get_extension().to_lower())
-		radio.on_track_failed()
+		_track_failed(FAIL_FORMAT, "cannot decode", 200, bytes.size(), fmt)
 		return
+	_started_at = _clock
+	_log("RG_RADIO track ok bytes=%d format=%s length_s=%.1f" % [bytes.size(), fmt, stream.get_length()])
+	var text := str(c.get("now_playing", ""))
+	if text != "":
+		now_playing.emit(text, 4.0)
 	var next := 1 - _active
 	_active = next
 	var p := _players[next]
@@ -380,13 +388,33 @@ func _play_bytes(bytes: PackedByteArray, name: String, c: Dictionary) -> void:
 	p.volume_db = -80.0
 	p.play()
 
+const FAIL_FETCH := 0
+const FAIL_AUTH := 1
+const FAIL_FORMAT := 2
+const FAIL_NO_AUDIO := 3
+const FAIL_NAMES := ["fetch", "auth", "format", "no_audio"]
+var _started_at := -100.0
+
+# One RG_RADIO line per failed attempt (never the key or a query string: _log goes through RgRadio.log_safe); the core backs
+# off (gap between attempts, give up after 3 in a row) and returns the short HUD hint when it gives up.
+func _track_failed(reason: int, why: String, http: int, bytes: int, fmt: String) -> void:
+	_log("RG_RADIO track failed reason=%s (%s) http=%d bytes=%d format=%s" % [FAIL_NAMES[reason], why, http, bytes, fmt])
+	var hint: String = radio.on_track_failed(reason)
+	if hint != "":
+		now_playing.emit(hint, 4.0)
+
+static func looks_like_html(bytes: PackedByteArray) -> bool:
+	var head := bytes.slice(0, mini(bytes.size(), 64)).get_string_from_utf8().strip_edges().to_lower()
+	return head.begins_with("<!doctype") or head.begins_with("<html") or head.begins_with("<?xml") or head.begins_with("{")
+
 # mp3 / ogg / wav bytes -> AudioStream (null when the format is unknown or broken)
 static func decode_audio(bytes: PackedByteArray, name: String) -> AudioStream:
 	match name.get_extension().to_lower():
 		"mp3":
 			var s := AudioStreamMP3.new()
 			s.data = bytes
-			return s
+			# an MP3 stream accepts any bytes; garbage has no length (and would finish at once)
+			return s if s.get_length() > 0.2 else null
 		"ogg":
 			return AudioStreamOggVorbis.load_from_buffer(bytes)
 		"wav":
@@ -428,6 +456,10 @@ static func _decode_wav(b: PackedByteArray) -> AudioStreamWAV:
 
 func _on_player_finished(index: int) -> void:
 	if index == _active and radio != null and _pending_play.is_empty():
+		if _clock - _started_at < 1.5:
+			# a stream that ends the moment it starts is not a track that was played
+			_track_failed(FAIL_NO_AUDIO, "stream ended at once", 0, 0, "")
+			return
 		radio.on_track_ended()
 
 # Folder tracks carry no duration: start the next one so that it crossfades over the tail of this one.

@@ -46,7 +46,7 @@ public:
     void skip();
     void set_volume(double v);
     void on_track_ended();
-    void on_track_failed();
+    godot::String on_track_failed(int reason); // 0 fetch, 1 auth, 2 format, 3 no audio; returns the HUD hint when the radio gives up
 
     godot::Dictionary get_state(double now_s) const;
     godot::Dictionary get_mix(const godot::Dictionary& listener, bool paused, double master_volume) const;
@@ -68,6 +68,7 @@ private:
     std::future<std::optional<rg::RadioLibrary>> scan_;
     bool scanning_ = false;
     godot::String last_error_;
+    bool all_filtered_ = false; // the service library held only formats the player cannot decode
 };
 
 } // namespace rg_godot

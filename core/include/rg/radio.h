@@ -34,6 +34,10 @@ struct RadioConfig {
     std::string auto_name = "Auto", no_signal_text = "No signal";
     // short HUD hints for a press the radio cannot serve yet (first use): source off / no key / no tracks / still loading
     std::string hint_no_source = "Radio: set source in Settings", hint_no_key = "Radio: no key", hint_no_tracks = "Radio: no tracks", hint_loading = "Radio: loading";
+    // why a track could not start (shown when the radio gives up after max_consecutive_failures)
+    std::string hint_fetch_failed = "Radio: fetch failed", hint_auth = "Radio: key rejected", hint_format = "Radio: format", hint_no_audio = "Radio: no audio", hint_no_playable = "Radio: mp3/ogg/wav only";
+    double retry_gap_s = 1.5; // between two failed attempts (no skip storm)
+    std::vector<std::string> formats = {"mp3", "ogg", "wav"}; // what the adapter can decode
     std::vector<RadioStationDef> stations; // selectable stations after Auto
     // Station / mood logo on the left screen edge (owner 2026-12-11): visible for logo_hold_s after the LAST station or Auto-mood
     // change, then a short fade. The adapter draws it at the given place (px at 720p logical, centre height as a screen fraction).
@@ -49,10 +53,12 @@ struct RadioDriveInput {
     bool paused = false;
 };
 
+enum class RadioFail { Fetch, Auth, Format, NoAudio };
 enum class RadioCmdKind { Play, FadeOut, ShowNowPlaying, Stop };
 struct RadioCommand {
     RadioCmdKind kind = RadioCmdKind::Stop;
     std::string ref, title, artist; // Play
+    std::string now_playing;        // Play: the HUD text to show once the track really starts
     std::string text;               // ShowNowPlaying
     double gain_db = 0;             // Play: the track's own gain
     double fade_s = 0;              // Play: fade in; FadeOut: fade out
@@ -97,7 +103,8 @@ public:
 
     // ---- adapter events ----
     void on_track_ended();
-    void on_track_failed();
+    // Why a track could not start; on_track_failed returns the short HUD hint when the radio gives up (3 in a row), else "".
+    std::string on_track_failed(RadioFail reason = RadioFail::Fetch);
 
     // One call per frame. Returns the commands to execute.
     std::vector<RadioCommand> tick(const RadioTelemetry& t, const RadioDriveInput& drive);

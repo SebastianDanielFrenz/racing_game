@@ -25,7 +25,7 @@ std::optional<RadioConfig> parse_radio_config(const std::string& text, std::stri
                         {"pause_db", &c.pause_db, -60, 0}, {"inside_highpass_hz", &c.inside_highpass_hz, 0, 500}, {"outside_lowpass_hz", &c.outside_lowpass_hz, 100, 20000},
                         {"outside_loss_db", &c.outside_loss_db, 0, 60}, {"foot_ref_m", &c.foot_ref_m, 0.1, 100}, {"foot_db_per_doubling", &c.foot_db_per_doubling, 0, 24},
                         {"default_volume", &c.default_volume, 0, 1}};
-    std::set<std::string> known = {"format", "recent_window", "max_consecutive_failures", "backoff_s", "seed", "auto_name", "no_signal_text", "stations", "source", "logo", "mood_logos", "hints"};
+    std::set<std::string> known = {"format", "recent_window", "max_consecutive_failures", "backoff_s", "seed", "auto_name", "no_signal_text", "stations", "source", "logo", "mood_logos", "hints", "formats", "retry_gap_s"};
     for (const auto& f : fields) known.insert(f.key);
     for (auto it = doc->begin(); it != doc->end(); ++it)
         if (!known.count(it.key())) return fail("unknown key '" + it.key() + "'");
@@ -48,15 +48,21 @@ std::optional<RadioConfig> parse_radio_config(const std::string& text, std::stri
     if (!detail::get_string(*doc, "no_signal_text", c.no_signal_text) || c.no_signal_text.empty() || c.no_signal_text.size() > 24) return fail("bad no_signal_text");
     if (auto h = doc->find("hints"); h != doc->end()) {
         if (!h->is_object()) return fail("bad hints");
-        std::string* dst[] = {&c.hint_no_source, &c.hint_no_key, &c.hint_no_tracks, &c.hint_loading};
-        const char* keys[] = {"no_source", "no_key", "no_tracks", "loading"};
+        std::string* dst[] = {&c.hint_no_source, &c.hint_no_key, &c.hint_no_tracks, &c.hint_loading, &c.hint_fetch_failed, &c.hint_auth, &c.hint_format, &c.hint_no_audio, &c.hint_no_playable};
+        const char* keys[] = {"no_source", "no_key", "no_tracks", "loading", "fetch_failed", "auth", "format", "no_audio", "no_playable"};
         for (auto it = h->begin(); it != h->end(); ++it) {
             bool ok = false;
             for (const char* k : keys) ok = ok || it.key() == k;
             if (!ok) return fail("unknown hint '" + it.key() + "'");
         }
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 9; ++i)
             if (h->contains(keys[i]) && (!detail::get_string(*h, keys[i], *dst[i]) || dst[i]->empty() || dst[i]->size() > 40)) return fail(std::string("bad hint ") + keys[i]);
+    }
+    if (!detail::get_number(*doc, "retry_gap_s", c.retry_gap_s) || c.retry_gap_s < 0 || c.retry_gap_s > 60) return fail("bad retry_gap_s");
+    if (auto f = doc->find("formats"); f != doc->end()) {
+        if (!f->is_array() || f->empty()) return fail("bad formats");
+        c.formats.clear();
+        for (const auto& e : *f) { if (!e.is_string() || e.get<std::string>().empty()) return fail("bad formats"); c.formats.push_back(e.get<std::string>()); }
     }
     auto lg = doc->find("logo");
     if (lg == doc->end() || !lg->is_object()) return fail("missing 'logo' block");
@@ -163,17 +169,27 @@ void Radio::toggle_auto() { select_station(station_ == 0 ? std::clamp(last_manua
 void Radio::skip() { if (power_) { want_start_ = true; want_why_ = Why::Boundary; } }
 void Radio::set_volume(double v) { volume_ = std::clamp(v, 0.0, 1.0); }
 void Radio::on_track_ended() { if (power_ && playing_) { failures_ = 0; backoff_step_ = 0; playing_ = false; want_start_ = true; want_why_ = Why::Boundary; } }
-void Radio::on_track_failed() {
-    if (!power_) return;
+std::string Radio::on_track_failed(RadioFail reason) {
+    if (!power_) return {};
     playing_ = false;
     ++failures_;
-    if (failures_ < cfg_.max_consecutive_failures) { want_start_ = true; want_why_ = Why::Retry; return; }
+    // a gap between attempts: a broken track must never cause an instant skip storm
+    if (failures_ < cfg_.max_consecutive_failures) { want_start_ = false; retry_at_ = now_ + cfg_.retry_gap_s; return {}; }
+    std::string hint;
+    switch (reason) {
+    case RadioFail::Fetch: hint = cfg_.hint_fetch_failed; break;
+    case RadioFail::Auth: hint = cfg_.hint_auth; break;
+    case RadioFail::Format: hint = cfg_.hint_format; break;
+    case RadioFail::NoAudio: hint = cfg_.hint_no_audio; break;
+    }
+    show(hint);
     no_signal_ = true;
     const int step = std::min(backoff_step_, 2);
     retry_at_ = now_ + cfg_.backoff_s[step];
     ++backoff_step_;
     failures_ = 0;
     want_start_ = false;
+    return hint;
 }
 
 void Radio::show(const std::string& text) { hud_text_ = text; hud_until_ = now_ + cfg_.hud_show_s; }
@@ -231,6 +247,7 @@ void Radio::start_next(Why why, std::vector<RadioCommand>& out) {
     p.kind = RadioCmdKind::Play;
     p.ref = pick.track->ref; p.title = pick.track->title; p.artist = pick.track->artist;
     p.gain_db = pick.gain_db; p.fade_s = fade;
+    p.now_playing = track_text(*pick.track);
     out.push_back(p);
     playing_ = true;
     track_id_ = pick.track->id;

@@ -253,3 +253,21 @@ What exists, where it differs from the plan above, and how it is checked. The de
   it), then a `fade_s` fade; hidden while the radio is off. Place and size are data (`logo` block: left_px, size_px, center_y at
   720p). `game/scripts/radio_logo.gd` only draws generated vector art (glyph per id in `data/radio/logos.json`, theme roles);
   contact sheet `radio_logo_shots.gd`. Tests `[radio][logo]`.
+
+## Failing tracks, formats, audibility (2026-12-11, owner: "titles flash by, nothing plays")
+
+- Causes found in the code: (1) the player decodes mp3 / ogg / wav only, but the service library lists every file (the AtriHord
+  library holds downloads, often m4a / opus / flac): each pick failed, was retried at once and its title was shown at the pick, so
+  titles flashed with no sound; (2) `AudioStreamMP3` accepts ANY bytes, so a login page or a broken file "played" and finished at
+  once, and the core then asked for the next track (a skip storm); (3) no reason was ever shown.
+- Fixes: the service library is filtered to `formats` (data/radio/stations.json, default mp3 / ogg / wav; a library with nothing
+  playable shows "Radio: mp3/ogg/wav only"); an HTML / JSON body is "key rejected", an MP3 with no length is a format failure, a stream
+  that ends within 1.5 s is "no audio"; a failure waits `retry_gap_s` (1.5 s), the third in a row gives up with the reason as a HUD hint
+  (fetch failed / key rejected / format / no audio) and the existing 30 / 120 / 600 s back-off; the title is shown when the track
+  really starts (`RadioCommand::now_playing`), not when it is picked; one `RG_RADIO track ok|failed ...` console line per attempt
+  (reason, http status, bytes, format; never the key or a query).
+- Not solved: m4a / opus / flac cannot be played (Godot has no decoder). If the owner's library is mostly those, the radio needs a
+  transcoding endpoint on the service (or mp3 / ogg copies) - a server task.
+- Tests: `[radio][failure]` (gap, give-up hint, formats), `radio_audible_test.gd` (ffmpeg-made mp3 / ogg / m4a / flac / opus / junk mp3
+  through a folder and through `tools/radio_fake_service.py` serving real files, Radio bus peak meter above silence; `--expect=gate`:
+  login page instead of audio -> "key rejected" after 3 tries, silent).

@@ -546,12 +546,12 @@ TEST_CASE("radio: no source means no signal, and recovery", "[radio]") {
         r.src.st = rg::RadioSourceStatus::Ready;
         CHECK(r.run(cruise(25), 3).size() == 1);
     }
-    SECTION("failed tracks: retried at once, then back-off") {
+    SECTION("failed tracks: retried after a gap, then back-off") {
         Rig r;
         r.radio.set_power(true);
         r.run(cruise(25), 1);
         int plays = 0;
-        for (int i = 0; i < 3; ++i) { r.radio.on_track_failed(); plays += static_cast<int>(r.run(cruise(25), 0.3).size()); }
+        for (int i = 0; i < 3; ++i) { r.radio.on_track_failed(); plays += static_cast<int>(r.run(cruise(25), 2.0).size()); }
         CHECK(plays == 2);               // two retries, the third failure gives up
         CHECK(r.radio.no_signal());
         CHECK(r.run(cruise(25), 20).empty());
@@ -744,4 +744,59 @@ TEST_CASE("radio: a press the radio cannot serve gets a short hint", "[radio][fi
         for (const std::string* h : {&r.radio.config().hint_no_source, &r.radio.config().hint_no_key, &r.radio.config().hint_no_tracks, &r.radio.config().hint_loading})
             CHECK(h->size() <= 32);
     }
+}
+
+// ---- failed tracks: no skip storm, a reason, formats (owner report 2026-12-11: titles flashed, nothing played) ------------------
+// Recorded sabotages: R1 retry_gap_s ignored (retry at once) -> "no skip storm" fails; R2 the give-up returns no hint -> "reason hint"
+// fails; R3 retain_formats keeps everything -> "formats" fails.
+TEST_CASE("radio: a failing track does not cause a skip storm", "[radio][failure]") {
+    Rig r;
+    r.radio.set_power(true);
+    REQUIRE(r.run(cruise(25), 1.0).size() == 1);
+    const double gap = r.radio.config().retry_gap_s;
+    CHECK(gap >= 1.0);
+    CHECK(r.radio.on_track_failed(rg::RadioFail::Format).empty());
+    CHECK(r.run(cruise(25), gap * 0.5).empty()); // inside the gap: nothing new is picked
+    CHECK(r.run(cruise(25), gap).size() == 1);   // then one retry
+    SECTION("the third failure in a row stops and names the reason") {
+        CHECK(r.radio.on_track_failed(rg::RadioFail::Format).empty());
+        r.run(cruise(25), gap * 1.5);
+        const std::string hint = r.radio.on_track_failed(rg::RadioFail::Format);
+        CHECK(hint == r.radio.config().hint_format);
+        CHECK(r.radio.no_signal());
+        CHECK(r.run(cruise(25), 20.0).empty());      // backed off, quiet
+    }
+    SECTION("each reason has its own short hint") {
+        for (auto [reason, text] : {std::pair{rg::RadioFail::Fetch, r.radio.config().hint_fetch_failed}, std::pair{rg::RadioFail::Auth, r.radio.config().hint_auth},
+                                    std::pair{rg::RadioFail::NoAudio, r.radio.config().hint_no_audio}}) {
+            Rig q;
+            q.radio.set_power(true);
+            q.run(cruise(25), 1.0);
+            std::string hint;
+            for (int i = 0; i < 3 && hint.empty(); ++i) { hint = q.radio.on_track_failed(reason); q.run(cruise(25), gap * 1.5); }
+            CHECK(hint == text);
+            CHECK(hint.size() <= 32);
+        }
+    }
+}
+
+TEST_CASE("radio: the title comes with the Play command, formats are filtered", "[radio][failure]") {
+    Rig r;
+    r.radio.set_power(true);
+    const auto plays = r.run(cruise(25), 1.0);
+    REQUIRE(plays.size() == 1);
+    CHECK(plays[0].now_playing.find("AUTO") == 0);
+    CHECK(plays[0].now_playing.find(plays[0].title) != std::string::npos);
+    rg::RadioLibrary lib;
+    for (const char* f : {"mp3", "m4a", "ogg", "opus", "flac", "wav", ""}) { rg::RadioTrack t; t.id = std::string("t.") + f; t.ref = "/" + t.id; t.format = f; lib.tracks.push_back(t); }
+    lib.finish();
+    CHECK(lib.retain_formats(r.radio.config().formats) == 4); // m4a, opus, flac and the unknown one
+    REQUIRE(lib.tracks.size() == 3);
+    for (const auto& t : lib.tracks) CHECK((t.format == "mp3" || t.format == "ogg" || t.format == "wav"));
+    std::string err;
+    auto doc = rg::parse_service_library(R"({"fields":["title","root","path"],"songs":[["A","m","x/a.m4a"],["B","m","x/b.MP3"],["C","m","noext"]]})", &err);
+    REQUIRE(doc);
+    CHECK(doc->tracks[0].format == "m4a");
+    CHECK(doc->tracks[1].format == "mp3");
+    CHECK(doc->tracks[2].format.empty());
 }

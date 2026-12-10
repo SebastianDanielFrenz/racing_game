@@ -58,7 +58,13 @@ void RgRadio::set_source_service_pending() { source_.set_pending(rg::RadioSource
 void RgRadio::set_source_service_library(const String& json) {
     std::string err;
     auto lib = rg::parse_service_library(to_std(json), &err);
-    if (!lib || lib->empty()) { source_.set_unavailable(); last_error_ = from_std(err.empty() ? "empty library" : err); return; }
+    all_filtered_ = false;
+    if (lib && radio_) {
+        const size_t dropped = lib->retain_formats(radio_->config().formats); // only what the player can decode
+        all_filtered_ = lib->empty() && dropped > 0;
+        if (dropped > 0) godot::UtilityFunctions::print(String("RG_RADIO library: ") + String::num_int64(static_cast<int64_t>(dropped)) + " tracks in formats the player cannot decode were left out");
+    }
+    if (!lib || lib->empty()) { source_.set_unavailable(); last_error_ = from_std(all_filtered_ ? "no playable format" : err.empty() ? "empty library" : err); return; }
     source_.set_library(std::move(*lib));
     last_error_ = String();
 }
@@ -101,7 +107,7 @@ Array RgRadio::tick(const Dictionary& t, const Dictionary& drive) {
         switch (c.kind) {
         case rg::RadioCmdKind::Play:
             e["kind"] = "play"; e["ref"] = from_std(c.ref); e["title"] = from_std(c.title); e["artist"] = from_std(c.artist);
-            e["gain_db"] = c.gain_db; e["fade_s"] = c.fade_s;
+            e["gain_db"] = c.gain_db; e["fade_s"] = c.fade_s; e["now_playing"] = from_std(c.now_playing);
             break;
         case rg::RadioCmdKind::FadeOut: e["kind"] = "fade_out"; e["fade_s"] = c.fade_s; break;
         case rg::RadioCmdKind::ShowNowPlaying: e["kind"] = "show"; e["text"] = from_std(c.text); e["show_s"] = c.show_s; break;
@@ -128,12 +134,20 @@ void RgRadio::next_station() { if (radio_) radio_->next_station(); }
 void RgRadio::next_or_power_on() { if (radio_) radio_->next_or_power_on(); }
 void RgRadio::prev_station() { if (radio_) radio_->prev_station(); }
 void RgRadio::select_station(int index) { if (radio_) radio_->select_station(index); }
-String RgRadio::availability_hint(const String& source, bool has_key) const { return radio_ ? from_std(radio_->availability_hint(to_std(source), has_key)) : String(); }
+String RgRadio::availability_hint(const String& source, bool has_key) const {
+    if (!radio_) return String();
+    const std::string h = radio_->availability_hint(to_std(source), has_key);
+    return from_std(all_filtered_ && h == radio_->config().hint_no_tracks ? radio_->config().hint_no_playable : h);
+}
 void RgRadio::toggle_auto() { if (radio_) radio_->toggle_auto(); }
 void RgRadio::skip() { if (radio_) radio_->skip(); }
 void RgRadio::set_volume(double v) { if (radio_) radio_->set_volume(v); }
 void RgRadio::on_track_ended() { if (radio_) radio_->on_track_ended(); }
-void RgRadio::on_track_failed() { if (radio_) radio_->on_track_failed(); }
+String RgRadio::on_track_failed(int reason) {
+    if (!radio_) return String();
+    const rg::RadioFail r = reason == 1 ? rg::RadioFail::Auth : reason == 2 ? rg::RadioFail::Format : reason == 3 ? rg::RadioFail::NoAudio : rg::RadioFail::Fetch;
+    return from_std(radio_->on_track_failed(r));
+}
 
 Dictionary RgRadio::get_state(double now_s) const {
     Dictionary d;
@@ -222,7 +236,7 @@ void RgRadio::_bind_methods() {
     ClassDB::bind_method(D_METHOD("skip"), &RgRadio::skip);
     ClassDB::bind_method(D_METHOD("set_volume", "v"), &RgRadio::set_volume);
     ClassDB::bind_method(D_METHOD("on_track_ended"), &RgRadio::on_track_ended);
-    ClassDB::bind_method(D_METHOD("on_track_failed"), &RgRadio::on_track_failed);
+    ClassDB::bind_method(D_METHOD("on_track_failed", "reason"), &RgRadio::on_track_failed);
     ClassDB::bind_method(D_METHOD("get_state", "now_s"), &RgRadio::get_state);
     ClassDB::bind_method(D_METHOD("get_mix", "listener", "paused", "master_volume"), &RgRadio::get_mix);
     ClassDB::bind_static_method("RgRadio", D_METHOD("parse_credentials", "text"), &RgRadio::parse_credentials);

@@ -1,5 +1,5 @@
 """Fake AtriHord music service for the radio's end-to-end test (loopback only, no real data).
-usage: python radio_fake_service.py PORT LOGFILE   - serves GET /api/music/library and /api/media/file, needs X-API-Key FAKEKEY-123."""
+usage: python radio_fake_service.py PORT LOGFILE [MEDIA_DIR [html]]  (MEDIA_DIR: serve its real audio files; "html": answer file requests with a login page, like a gate that rejects the key)   - serves GET /api/music/library and /api/media/file, needs X-API-Key FAKEKEY-123."""
 import http.server, json, math, struct, sys
 
 KEY = "FAKEKEY-123"
@@ -14,6 +14,16 @@ def wav(hz):
     head = b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16) + b"data" + struct.pack("<I", len(pcm))
     return head + pcm
 
+import os, urllib.parse
+MEDIA = sys.argv[3] if len(sys.argv) > 3 else ""
+HTML = len(sys.argv) > 4 and sys.argv[4] == "html"
+if MEDIA:
+    SONGS = []
+    for dp, _, fns in os.walk(MEDIA):
+        for fn in sorted(fns):
+            rel = os.path.relpath(os.path.join(dp, fn), MEDIA).replace("\\", "/")
+            SONGS.append([os.path.splitext(fn)[0], "Fake", "", 25, "music", rel, "", "Electronic", 1, 0, 0, None, None, None, -12, None, 120, "electronic"])
+
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _rec(self):
@@ -27,7 +37,16 @@ class H(http.server.BaseHTTPRequestHandler):
             body = json.dumps({"fields": FIELDS, "songs": SONGS, "playlists": [], "channels": [], "mine": []}).encode()
             ctype = "application/json"
         elif self.path.startswith("/api/media/file"):
-            body = wav(440); ctype = "audio/wav"
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            if HTML:
+                body = b"<!DOCTYPE html><html><body>Login</body></html>"; ctype = "text/html"
+            elif MEDIA:
+                try:
+                    body = open(os.path.join(MEDIA, q["path"][0]), "rb").read(); ctype = "application/octet-stream"
+                except OSError:
+                    self.send_response(404); self.end_headers(); return
+            else:
+                body = wav(440); ctype = "audio/wav"
         else:
             self.send_response(404); self.end_headers(); return
         self.send_response(200); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)

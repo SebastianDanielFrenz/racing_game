@@ -27,6 +27,13 @@ std::string trim(const std::string& s) {
 }
 } // namespace
 
+size_t RadioLibrary::retain_formats(const std::vector<std::string>& formats) {
+    const size_t before = tracks.size();
+    tracks.erase(std::remove_if(tracks.begin(), tracks.end(), [&](const RadioTrack& t) { return std::find(formats.begin(), formats.end(), t.format) == formats.end(); }), tracks.end());
+    finish();
+    return before - tracks.size();
+}
+
 void RadioLibrary::finish() {
     std::set<std::string> g;
     for (auto& t : tracks) {
@@ -94,6 +101,7 @@ std::optional<RadioLibrary> parse_service_library(const std::string& text, std::
         t.gain_db = num(row, "gain", std::numeric_limits<double>::quiet_NaN());
         t.genre = lower(str(row, "genre"));
         t.category = lower(str(row, "cat"));
+        if (const size_t dot = path.rfind('.'); dot != std::string::npos && path.size() - dot <= 6) t.format = lower(path.substr(dot + 1));
         row_to_track[i] = static_cast<int>(lib.tracks.size());
         lib.tracks.push_back(std::move(t));
     }
@@ -135,6 +143,8 @@ std::optional<RadioLibrary> scan_music_folder(const std::string& dir, std::strin
         const fs::path rel = f.lexically_relative(root);
         t.id = to_utf8(rel);
         t.ref = to_utf8(f);
+        t.format = lower(to_utf8(f.extension()));
+        if (!t.format.empty() && t.format[0] == '.') t.format.erase(0, 1);
         std::string stem = to_utf8(f.stem());
         const size_t dash = stem.find(" - ");
         if (dash != std::string::npos) { t.artist = trim(stem.substr(0, dash)); t.title = trim(stem.substr(dash + 3)); }

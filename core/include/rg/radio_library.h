@@ -29,6 +29,7 @@ struct RadioTrack {
     double level_lufs = std::numeric_limits<double>::quiet_NaN();
     double gain_db = std::numeric_limits<double>::quiet_NaN(); // NaN = unknown
     std::string genre, category;
+    std::string format;    // lower-case file extension without the dot ("mp3"); "" = unknown
     std::vector<std::string> tags; // lower-case names of the playlists / folders the track is in
 };
 
@@ -37,6 +38,8 @@ struct RadioLibrary {
     std::vector<std::string> groups; // every lower-case tag that occurs, sorted
     bool empty() const { return tracks.empty(); }
     void finish(); // builds `groups`
+    // Drops the tracks whose format is not in `formats` (what the adapter can decode); returns how many were dropped.
+    size_t retain_formats(const std::vector<std::string>& formats);
 };
 
 enum class RadioSourceKind { None, Folder, Service };
