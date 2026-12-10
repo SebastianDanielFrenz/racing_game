@@ -2850,7 +2850,7 @@ func _apply_setting(key: String) -> void:
 			_director.set_base_fov(float(value))
 		"camera.body_motion":
 			_director.set_body_motion_strength(float(value))
-		"audio.master_volume", "audio.engine_volume", "audio.tyre_volume":
+		"audio.master_volume", "audio.engine_volume", "audio.tyre_volume", "audio.wind_volume":
 			_apply_audio_settings()
 		"radio.volume":
 			if _radio != null and _radio.radio != null:
@@ -2887,6 +2887,7 @@ func _apply_audio_settings() -> void:
 	_vehicle_audio.master_volume = float(_shell.get_setting("audio.master_volume"))
 	_vehicle_audio.engine_volume = float(_shell.get_setting("audio.engine_volume"))
 	_vehicle_audio.tyre_volume = float(_shell.get_setting("audio.tyre_volume"))
+	_vehicle_audio.wind_volume = float(_shell.get_setting("audio.wind_volume"))
 	if _fpv_audio != null:
 		_fpv_audio.master_volume = float(_shell.get_setting("audio.master_volume"))
 
