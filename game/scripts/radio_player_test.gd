@@ -52,6 +52,13 @@ func _initialize() -> void:
 	_check(bool(creds["has_key"]), "credentials parse")
 	var safe: String = RgRadio.log_safe("GET /x?path=a failed abc123secret", "abc123secret")
 	_check(safe.find("abc123") < 0 and safe.find("path=a") < 0, "log line is clean: " + safe)
+	# Static guard (a garage car change renames VEHICLE_NAME; the radio must follow or its telemetry is never valid and Auto stays
+	# "parked"): every place main.gd assigns the telemetry's vehicle_name must also assign the radio's, in the same function.
+	var src := FileAccess.get_file_as_string("res://scripts/main.gd")
+	var fn_start := src.find("func _apply_vehicle(")
+	var fn_end := src.find("\nfunc ", fn_start + 10)
+	var body := src.substr(fn_start, fn_end - fn_start)
+	_check(fn_start >= 0 and body.find("_telemetry.vehicle_name = VEHICLE_NAME") >= 0 and body.find("_radio.vehicle_name = VEHICLE_NAME") >= 0, "_apply_vehicle updates the radio's vehicle name")
 	_player = load("res://scripts/radio_player.gd").new()
 	root.add_child(_player)
 	_player.now_playing.connect(func(text: String, _s: float): _announced = text)
