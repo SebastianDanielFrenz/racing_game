@@ -441,6 +441,8 @@ func _build_settings() -> void:
 		body.add_child(_label(str(section["title"]), 24, HORIZONTAL_ALIGNMENT_LEFT))
 		for def in section["settings"]:
 			body.add_child(_setting_row(def))
+		if str(section["title"]) == "Radio":
+			body.add_child(_label(_radio_key_status(), 13, HORIZONTAL_ALIGNMENT_LEFT, true))
 	body.add_child(_label("Controls", 24, HORIZONTAL_ALIGNMENT_LEFT))
 	var controls_row := HBoxContainer.new()
 	controls_row.add_theme_constant_override("separation", 12)
@@ -454,6 +456,13 @@ func _build_settings() -> void:
 		show_screen("settings"), 240)
 	_button(page["footer"], "back", "Back", func(): back_requested.emit(), 180)
 	_focus_first()
+
+# The music service key is never a setting and never shown: only whether the credentials file holds one.
+func _radio_key_status() -> String:
+	var has_key := false
+	if FileAccess.file_exists("user://radio_credentials.cfg") and ClassDB.class_exists("RgRadio"):
+		has_key = bool(RgRadio.parse_credentials(FileAccess.get_file_as_string("user://radio_credentials.cfg")).get("has_key", false))
+	return "Service key: set" if has_key else "Service key: not set (api_key=... in radio_credentials.cfg, user folder)"
 
 func _setting_row(def: Dictionary) -> Control:
 	var key: String = str(def["key"])

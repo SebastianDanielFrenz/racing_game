@@ -111,6 +111,9 @@ add_library(rg_core STATIC
     src/credits.cpp
     src/settings.cpp
     src/lod_settings.cpp
+    src/radio.cpp
+    src/radio_library.cpp
+    src/radio_mood.cpp
     src/ui_theme.cpp
     src/route_planner.cpp
     src/map_view.cpp

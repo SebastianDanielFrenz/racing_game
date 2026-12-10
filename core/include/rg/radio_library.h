@@ -1,0 +1,128 @@
+// radio_library.h - what the radio can play and how a mood picks from it (docs/radio_plan.md section 3, owner decisions
+// 2026-12-10: sources are a local folder and an AtriHord-compatible music service; no internet radio). Engine-neutral: the
+// adapter does the I/O (fetch the library JSON, play a file), this decides.
+//
+// Service contract (generic; AtriHord's GET /api/music/library already answers it): a JSON object with
+//   "fields": [column names], "songs": [[row]...]  (columns used: title, artist, duration, root, path, genre, gain, level, bpm)
+//   "playlists"/"channels"/"mine": [{"title"|"name": ..., "songs": [row index...]}]
+// and a file URL "/api/media/file?root=<root>&path=<path>" under the service base URL, requested with an X-API-Key header.
+// bpm may be a number or [bpm, confidence, ...]; level = loudness in LUFS; gain = dB that brings it to the library's target.
+#pragma once
+
+#include "rg/radio_mood.h"
+
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace rg {
+
+struct RadioTrack {
+    std::string id;       // unique inside the library
+    std::string ref;      // opaque to the core: a path ("C:/music/a.ogg") or a service-relative URL; the adapter plays it
+    std::string title, artist;
+    double duration_s = 0; // 0 = unknown
+    double bpm = 0;        // 0 = unknown
+    double level_lufs = std::numeric_limits<double>::quiet_NaN();
+    double gain_db = std::numeric_limits<double>::quiet_NaN(); // NaN = unknown
+    std::string genre, category;
+    std::vector<std::string> tags; // lower-case names of the playlists / folders the track is in
+};
+
+struct RadioLibrary {
+    std::vector<RadioTrack> tracks;
+    std::vector<std::string> groups; // every lower-case tag that occurs, sorted
+    bool empty() const { return tracks.empty(); }
+    void finish(); // builds `groups`
+};
+
+enum class RadioSourceKind { None, Folder, Service };
+enum class RadioSourceStatus { Pending, Ready, Unavailable };
+
+// The source interface of docs/radio_plan.md: what the Radio asks of a source. A FakeSource in tests implements it.
+class IRadioSource {
+public:
+    virtual ~IRadioSource() = default;
+    virtual RadioSourceKind kind() const = 0;
+    virtual RadioSourceStatus status() const = 0;
+    virtual const RadioLibrary* library() const = 0; // null unless Ready
+};
+
+// The plain source the adapter feeds: a library loaded off the main thread arrives through set_library().
+class RadioLibrarySource : public IRadioSource {
+public:
+    explicit RadioLibrarySource(RadioSourceKind k = RadioSourceKind::None) : kind_(k) {}
+    RadioSourceKind kind() const override { return kind_; }
+    RadioSourceStatus status() const override { return status_; }
+    const RadioLibrary* library() const override { return status_ == RadioSourceStatus::Ready ? &lib_ : nullptr; }
+    void set_pending(RadioSourceKind k) { kind_ = k; status_ = RadioSourceStatus::Pending; lib_ = {}; }
+    void set_library(RadioLibrary lib) { lib_ = std::move(lib); status_ = RadioSourceStatus::Ready; }
+    void set_unavailable() { status_ = RadioSourceStatus::Unavailable; lib_ = {}; }
+
+private:
+    RadioSourceKind kind_;
+    RadioSourceStatus status_ = RadioSourceStatus::Unavailable;
+    RadioLibrary lib_;
+};
+
+// Parses the service's library document (see above). Rows with a missing path are skipped.
+std::optional<RadioLibrary> parse_service_library(const std::string& json_text, std::string* err);
+// "/api/media/file?root=..&path=.." with the pieces percent-encoded.
+std::string service_file_ref(const std::string& root, const std::string& path);
+std::string percent_encode(const std::string& s);
+// Walks a music folder (mp3 / ogg / wav). Tags = the lower-case names of the subfolders; title/artist from "Artist - Title".
+std::optional<RadioLibrary> scan_music_folder(const std::string& dir, std::string* err);
+
+// ---- mood -> query -----------------------------------------------------------------------------------------------------
+struct RadioMoodQuery {
+    double bpm_lo = 0, bpm_hi = 0;          // the target band; the target inside it is lo + (hi - lo) * intensity
+    std::vector<std::string> styles;        // substrings of the track genre (lower-case)
+    std::vector<std::string> categories;    // exact category ids
+    std::vector<std::string> groups;        // playlist / folder names (lower-case)
+    std::optional<std::pair<double, double>> lufs; // preferred loudness range
+};
+struct RadioQueryTable {
+    RadioMoodQuery moods[kRadioMoodCount];
+    double min_score = 1.0;       // below this a track does not match the mood
+    int top_k = 5;                // pick among the best k
+    double target_lufs = -14;     // a track with a level but no gain is brought to this
+    double max_gain_db = 6, min_gain_db = -12;
+};
+std::optional<RadioQueryTable> parse_radio_query_table(const std::string& json_text, std::string* err);
+std::optional<RadioQueryTable> load_radio_query_table(const std::string& path, std::string* err);
+
+struct TrackRequest {
+    RadioMood mood = RadioMood::OpenRoad;
+    double intensity = 0.5;
+    std::string group;                      // when set: a station bound to a playlist / folder instead of a mood
+    std::vector<std::string> exclude_recent; // track ids
+};
+struct TrackChoice {
+    const RadioTrack* track = nullptr;
+    double gain_db = 0;
+    bool matched = true; // false: nothing fit the mood and a fallback track was taken
+};
+// A tiny deterministic generator (xorshift64*), so a picked sequence is reproducible from the seed.
+struct RadioRng {
+    std::uint64_t s = 0x9E3779B97F4A7C15ull;
+    explicit RadioRng(std::uint64_t seed = 1) : s(seed ? seed : 1) {}
+    std::uint64_t next() { s ^= s >> 12; s ^= s << 25; s ^= s >> 27; return s * 0x2545F4914F6CDD1Dull; }
+    double unit() { return static_cast<double>(next() >> 11) / 9007199254740992.0; }
+};
+double score_track(const RadioTrack& t, const RadioMoodQuery& q, double intensity);
+TrackChoice pick_track(const RadioLibrary& lib, const RadioQueryTable& table, const TrackRequest& req, RadioRng& rng);
+
+// ---- credentials -------------------------------------------------------------------------------------------------------
+// radio_credentials.cfg: "api_key=<value>" lines ('#' comments). Never logged; settings show "set / not set" only.
+struct RadioCredentials {
+    std::string api_key;
+    bool has_key() const { return !api_key.empty(); }
+};
+RadioCredentials parse_radio_credentials(const std::string& text);
+// A log-safe copy of `line`: the key, every URL query string and every header-looking "X-API-Key: ..." is removed.
+std::string radio_log_safe(const std::string& line, const RadioCredentials& creds);
+
+} // namespace rg

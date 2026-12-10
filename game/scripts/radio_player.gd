@@ -1,0 +1,464 @@
+extends Node
+# In-car radio, Godot side (docs/radio_plan.md). Everything that DECIDES lives in rg_core (rg::Radio via RgRadio): mood, stations,
+# track choice, crossfade and duck decisions, the cabin mix. This node only
+#   - fills the telemetry each frame and hands the returned commands to the players,
+#   - fetches (service: HTTPRequest with the X-API-Key header; folder: FileAccess) and decodes mp3 / ogg / wav,
+#   - runs two AudioStreamPlayers for the crossfade and an audio bus "Radio" with the high-/low-pass the core asks for.
+# The music source comes from settings only (radio.source / radio.folder / radio.service_url) and is applied by
+# configure() when a world loads, never while driving. Nothing is ever reported to the music service (owner 2026-12-10).
+# The API key is read from <user dir>/radio_credentials.cfg ("api_key=..."), kept in memory, sent only as a header and
+# never printed: every log line goes through _log() (RgRadio.log_safe).
+
+signal now_playing(text: String, seconds: float)
+
+const BUS_NAME := "Radio"
+const CACHE_FILE := "user://radio_library_cache.json"
+const CREDENTIALS_FILE := "user://radio_credentials.cfg"
+const CONNECT_TIMEOUT_S := 5.0
+const MAX_TRACK_BYTES := 96 * 1024 * 1024
+
+var simulation: Node           # RgSimulation
+var sky_controller: Node       # sky_controller.gd (sky.get_state())
+var camera_director: Node      # camera_director.gd (active_name)
+var vehicle_name := "car_hyper"
+var master_volume := 1.0       # audio.master_volume
+var paused := false
+
+var radio: RefCounted          # RgRadio
+var _data_dir := ""
+var _api_key := ""
+var _base_url := ""
+var _bus := -1
+var _hp: AudioEffectHighPassFilter
+var _lp: AudioEffectLowPassFilter
+var _players: Array[AudioStreamPlayer] = []
+var _fades: Array[float] = [0.0, 0.0]      # per player: current fade 0..1
+var _fade_targets: Array[float] = [0.0, 0.0]
+var _fade_rates: Array[float] = [1.0, 1.0]  # per second
+var _track_gain: Array[float] = [1.0, 1.0]  # linear
+var _active := 0
+var _http_library: HTTPRequest
+var _http_track: HTTPRequest
+var _pending_play := {}
+var _clock := 0.0
+var _last_yaw := 0.0
+var _have_yaw := false
+var _yaw_rate := 0.0
+var _redline_rpm := 7000.0
+var _config_source := "off"
+var _last_end_check := 0.0
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS   # keeps playing in the pause menu (the core lowers it by 10 dB)
+	process_priority = -500
+	radio = ClassDB.instantiate("RgRadio") if ClassDB.class_exists("RgRadio") else null
+	if radio == null:
+		push_warning("radio: RgRadio is not in this build")
+		set_process(false)
+		return
+	_data_dir = ProjectSettings.globalize_path("res://../data").simplify_path()
+	var err: String = radio.initialize(_data_dir)
+	if err != "":
+		push_warning("radio: %s" % err)
+		radio = null
+		set_process(false)
+		return
+	_setup_audio()
+	_http_library = HTTPRequest.new()
+	_http_library.timeout = 30.0
+	_http_library.accept_gzip = true
+	add_child(_http_library)
+	_http_library.request_completed.connect(_on_library_response)
+	_http_track = HTTPRequest.new()
+	_http_track.timeout = 60.0
+	_http_track.body_size_limit = MAX_TRACK_BYTES
+	add_child(_http_track)
+	_http_track.request_completed.connect(_on_track_response)
+
+func _setup_audio() -> void:
+	_bus = AudioServer.get_bus_index(BUS_NAME)
+	if _bus < 0:
+		AudioServer.add_bus()
+		_bus = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(_bus, BUS_NAME)
+		AudioServer.set_bus_send(_bus, "Master")
+		_hp = AudioEffectHighPassFilter.new()
+		_lp = AudioEffectLowPassFilter.new()
+		_hp.cutoff_hz = 20.0
+		_lp.cutoff_hz = 20000.0
+		AudioServer.add_bus_effect(_bus, _hp)
+		AudioServer.add_bus_effect(_bus, _lp)
+	else:
+		_hp = AudioServer.get_bus_effect(_bus, 0)
+		_lp = AudioServer.get_bus_effect(_bus, 1)
+	for i in range(2):
+		var p := AudioStreamPlayer.new()
+		p.bus = BUS_NAME
+		p.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(p)
+		p.finished.connect(_on_player_finished.bind(i))
+		_players.append(p)
+
+# --- world lifecycle -------------------------------------------------------------------------------------------------------
+# Called when a world has loaded: reads the settings (source, folder, service URL, volume, last station, power).
+func configure(settings: Dictionary) -> void:
+	if radio == null:
+		return
+	stop_all()
+	_config_source = str(settings.get("source", "off"))
+	radio.set_volume(float(settings.get("volume", 0.7)))
+	_api_key = _read_key()
+	_base_url = str(settings.get("service_url", "")).strip_edges().rstrip("/")
+	match _config_source:
+		"folder":
+			var folder := str(settings.get("folder", "")).strip_edges()
+			if folder == "":
+				radio.set_source_unavailable()
+			else:
+				radio.set_source_folder(folder)
+		"service":
+			if _base_url == "" or _api_key == "":
+				radio.set_source_unavailable()
+				_log("radio: service needs a URL and a key in radio_credentials.cfg")
+			else:
+				_load_cached_library()
+				_fetch_library()
+		_:
+			radio.set_source_off()
+	radio.select_station(int(settings.get("station", 0)))
+	radio.set_power(bool(settings.get("power", false)) and _config_source != "off")
+
+func shutdown_world() -> void:
+	stop_all()
+	if radio != null:
+		radio.set_power(false)
+		radio.set_source_off()
+
+func stop_all() -> void:
+	if _http_track != null:
+		_http_track.cancel_request()
+	if _http_library != null:
+		_http_library.cancel_request()
+	for p in _players:
+		p.stop()
+		p.stream = null
+	_fades = [0.0, 0.0]
+	_fade_targets = [0.0, 0.0]
+	_pending_play = {}
+
+func source_enabled() -> bool:
+	return radio != null and _config_source != "off"
+
+func _read_key() -> String:
+	if not FileAccess.file_exists(CREDENTIALS_FILE):
+		return ""
+	var creds: Dictionary = RgRadio.parse_credentials(FileAccess.get_file_as_string(CREDENTIALS_FILE))
+	return str(creds.get("api_key", "")) if bool(creds.get("has_key", false)) else ""
+
+func has_credentials() -> bool:
+	return _read_key() != ""
+
+func _log(line: String) -> void:
+	print(RgRadio.log_safe(line, _api_key))
+
+# --- service library -------------------------------------------------------------------------------------------------------
+func _headers() -> PackedStringArray:
+	return PackedStringArray(["X-API-Key: %s" % _api_key, "Accept: application/json"])
+
+func _load_cached_library() -> void:
+	# a cached copy makes the start fast; the fetch below replaces it
+	if FileAccess.file_exists(CACHE_FILE):
+		radio.set_source_service_library(FileAccess.get_file_as_string(CACHE_FILE))
+	else:
+		radio.set_source_service_pending()
+
+func _fetch_library() -> void:
+	_http_library.timeout = CONNECT_TIMEOUT_S * 6.0
+	var rc := _http_library.request(_base_url + "/api/music/library", _headers())
+	if rc != OK:
+		_log("radio: library request failed (%d)" % rc)
+
+func _on_library_response(result: int, code: int, _headers_in: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		_log("radio: library %s (http %d)" % ["failed" if result != HTTPRequest.RESULT_SUCCESS else "refused", code])
+		if str(radio.get_state(_clock).get("source_status", "")) != "ready":
+			radio.set_source_unavailable()
+		return
+	var text := body.get_string_from_utf8()
+	radio.set_source_service_library(text)
+	var st: Dictionary = radio.get_state(_clock)
+	if str(st.get("source_status", "")) == "ready":
+		var f := FileAccess.open(CACHE_FILE, FileAccess.WRITE)
+		if f != null:
+			f.store_string(text)
+		_log("radio: library loaded")
+	else:
+		_log("radio: library unusable (%s)" % str(st.get("source_error", "")))
+
+# --- frame -----------------------------------------------------------------------------------------------------------------
+func _process(delta: float) -> void:
+	if radio == null:
+		return
+	_clock += delta
+	var commands: Array = radio.tick(_telemetry(delta), _drive_input())
+	for c in commands:
+		_run_command(c)
+	_update_fades(delta)
+	_apply_mix()
+	_watch_track_end()
+
+func _telemetry(delta: float) -> Dictionary:
+	var t := {"t": _clock}
+	if simulation == null or not simulation.has_method("get_telemetry"):
+		return t
+	var tel: Dictionary = simulation.get_telemetry(vehicle_name)
+	if not bool(tel.get("valid", false)):
+		return t
+	t["speed_mps"] = float(tel.get("speedo_mps", 0.0))
+	t["lat_g"] = float(tel.get("accel_lat_g", 0.0))
+	t["long_g"] = float(tel.get("accel_long_g", 0.0))
+	var raw: Dictionary = tel.get("raw", {})
+	t["throttle"] = float(raw.get("throttle", 0.0))
+	t["brake"] = float(raw.get("brake", 0.0))
+	var slip := 0.0
+	var count := 0
+	for w in tel.get("wheels", []):
+		var wn := str(w.get("name", "")).to_lower()
+		if wn.begins_with("r") or wn.contains("rear"):
+			slip += absf(float(w.get("slip_angle_deg", 0.0)))
+			count += 1
+	t["rear_slip_deg"] = slip / float(count) if count > 0 else 0.0
+	t["yaw_rate"] = _read_yaw_rate(delta)
+	if simulation.has_method("get_vehicle_speed_limit"):
+		var limit: Dictionary = simulation.get_vehicle_speed_limit(vehicle_name)
+		var kind := 0
+		match str(limit.get("kind", "unknown")):
+			"numeric": kind = 1
+			"unrestricted": kind = 2
+		var info: Dictionary = radio.road_from_speed_limit(kind, float(limit.get("kph", 0.0)))
+		t["road"] = int(info.get("road", 0))
+		t["urban"] = bool(info.get("urban", false))
+	if sky_controller != null and sky_controller.get("sky") != null:
+		t["sun_deg"] = float(sky_controller.sky.get_state().get("sun_elevation_deg", 45.0))
+	if simulation.has_method("get_weather_state"):
+		var w: Dictionary = simulation.get_weather_state()
+		t["rain"] = float(w.get("precip_mm_h", 0.0)) > 0.1
+		t["fog"] = float(w.get("visibility_m", 20000.0)) < 1000.0
+	var g: Dictionary = {}
+	if simulation.has_method("get_vehicle_gauge_info"):
+		g = simulation.get_vehicle_gauge_info(vehicle_name)
+	if float(g.get("limiter_rpm", 0.0)) > 0.0:
+		_redline_rpm = float(g["limiter_rpm"])
+	t["rpm"] = float(tel.get("rpm", 0.0))
+	t["engine_load"] = float(tel.get("engine_load", 0.0))
+	return t
+
+func _read_yaw_rate(delta: float) -> float:
+	# the heading change of the chassis between two frames (the pose is the one the camera rigs use)
+	var pose: Dictionary = simulation.get_chassis_session_pose() if simulation.has_method("get_chassis_session_pose") else {}
+	if not pose.has("yaw_deg"):
+		return _yaw_rate
+	var yaw := deg_to_rad(float(pose["yaw_deg"]))
+	if _have_yaw and delta > 0.0001:
+		_yaw_rate = wrapf(yaw - _last_yaw, -PI, PI) / delta
+	_last_yaw = yaw
+	_have_yaw = true
+	return _yaw_rate
+
+func _drive_input() -> Dictionary:
+	var load_v := 0.0
+	var rpm_frac := 0.0
+	if simulation != null and simulation.has_method("get_telemetry"):
+		var tel: Dictionary = simulation.get_telemetry(vehicle_name)
+		load_v = float(tel.get("engine_load", 0.0))
+		rpm_frac = float(tel.get("rpm", 0.0)) / maxf(_redline_rpm, 1.0)
+	var horn := false
+	if simulation != null and simulation.has_method("get_control"):
+		horn = float(simulation.get_control("cabin.horn")) > 0.5
+	return {"engine_load": load_v, "rpm_frac": rpm_frac, "horn": horn, "paused": paused}
+
+# --- commands --------------------------------------------------------------------------------------------------------------
+func _run_command(c: Dictionary) -> void:
+	match str(c.get("kind", "")):
+		"play":
+			_start_track(c)
+		"fade_out":
+			_fade_out_active(float(c.get("fade_s", 2.5)))
+		"show":
+			now_playing.emit(str(c.get("text", "")), float(c.get("show_s", 4.0)))
+		"stop":
+			stop_all()
+
+func _fade_out_active(seconds: float) -> void:
+	_fade_targets[_active] = 0.0
+	_fade_rates[_active] = 1.0 / maxf(seconds, 0.05)
+
+func _start_track(c: Dictionary) -> void:
+	_pending_play = c
+	var ref := str(c.get("ref", ""))
+	if _config_source == "service":
+		_http_track.cancel_request()
+		var rc := _http_track.request(_base_url + ref, _headers())
+		if rc != OK:
+			_log("radio: track request failed (%d)" % rc)
+			_pending_play = {}
+			radio.on_track_failed()
+	else:
+		var bytes := FileAccess.get_file_as_bytes(ref)
+		if bytes.is_empty():
+			_log("radio: cannot read a track")
+			_pending_play = {}
+			radio.on_track_failed()
+			return
+		_play_bytes(bytes, ref, c)
+
+func _on_track_response(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
+	var c := _pending_play
+	_pending_play = {}
+	if c.is_empty():
+		return
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or body.is_empty():
+		_log("radio: track failed (http %d, result %d)" % [code, result])
+		radio.on_track_failed()
+		return
+	_play_bytes(body, _guess_name(str(c.get("ref", ""))), c)
+
+# "/api/media/file?root=a&path=b%2Fsong.mp3" -> "b/song.mp3"; a plain path stays as it is
+func _guess_name(ref: String) -> String:
+	var q := ref.find("path=")
+	if q >= 0:
+		var rest := ref.substr(q + 5)
+		var amp := rest.find("&")
+		if amp >= 0:
+			rest = rest.substr(0, amp)
+		return rest.uri_decode()
+	return ref
+
+func _play_bytes(bytes: PackedByteArray, name: String, c: Dictionary) -> void:
+	var stream := decode_audio(bytes, name)
+	if stream == null:
+		_log("radio: cannot decode a track (%s)" % name.get_extension().to_lower())
+		radio.on_track_failed()
+		return
+	var next := 1 - _active
+	_active = next
+	var p := _players[next]
+	p.stop()
+	p.stream = stream
+	_track_gain[next] = db_to_linear(float(c.get("gain_db", 0.0)))
+	_fades[next] = 0.0
+	_fade_targets[next] = 1.0
+	_fade_rates[next] = 1.0 / maxf(float(c.get("fade_s", 2.5)), 0.05)
+	p.volume_db = -80.0
+	p.play()
+
+# mp3 / ogg / wav bytes -> AudioStream (null when the format is unknown or broken)
+static func decode_audio(bytes: PackedByteArray, name: String) -> AudioStream:
+	match name.get_extension().to_lower():
+		"mp3":
+			var s := AudioStreamMP3.new()
+			s.data = bytes
+			return s
+		"ogg":
+			return AudioStreamOggVorbis.load_from_buffer(bytes)
+		"wav":
+			return _decode_wav(bytes)
+	return null
+
+# PCM 8/16 bit WAV
+static func _decode_wav(b: PackedByteArray) -> AudioStreamWAV:
+	if b.size() < 44 or b.slice(0, 4).get_string_from_ascii() != "RIFF" or b.slice(8, 12).get_string_from_ascii() != "WAVE":
+		return null
+	var pos := 12
+	var channels := 2
+	var rate := 44100
+	var bits := 16
+	var data := PackedByteArray()
+	var fmt_ok := false
+	while pos + 8 <= b.size():
+		var id := b.slice(pos, pos + 4).get_string_from_ascii()
+		var size := b.decode_u32(pos + 4)
+		var body := pos + 8
+		if id == "fmt " and body + 16 <= b.size():
+			if b.decode_u16(body) != 1:
+				return null
+			channels = b.decode_u16(body + 2)
+			rate = b.decode_u32(body + 4)
+			bits = b.decode_u16(body + 14)
+			fmt_ok = true
+		elif id == "data":
+			data = b.slice(body, mini(body + size, b.size()))
+		pos = body + size + (size & 1)
+	if not fmt_ok or data.is_empty() or (bits != 8 and bits != 16) or channels < 1 or channels > 2:
+		return null
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS if bits == 16 else AudioStreamWAV.FORMAT_8_BITS
+	w.stereo = channels == 2
+	w.mix_rate = rate
+	w.data = data
+	return w
+
+func _on_player_finished(index: int) -> void:
+	if index == _active and radio != null and _pending_play.is_empty():
+		radio.on_track_ended()
+
+# Folder tracks carry no duration: start the next one so that it crossfades over the tail of this one.
+func _watch_track_end() -> void:
+	var p := _players[_active]
+	if not p.playing or p.stream == null:
+		return
+	var length := p.stream.get_length()
+	if length > 0.0 and length - p.get_playback_position() < 2.5 and _clock - _last_end_check > 1.0:
+		_last_end_check = _clock
+		if _config_source == "folder" and bool(radio.get_state(_clock).get("playing", false)):
+			radio.on_track_ended()
+
+func _update_fades(delta: float) -> void:
+	for i in range(2):
+		var target := _fade_targets[i]
+		if _fades[i] < target:
+			_fades[i] = minf(target, _fades[i] + _fade_rates[i] * delta)
+		elif _fades[i] > target:
+			_fades[i] = maxf(target, _fades[i] - _fade_rates[i] * delta)
+		var p := _players[i]
+		if p.playing:
+			# equal power crossfade
+			var amp := sin(_fades[i] * PI * 0.5) * _track_gain[i]
+			p.volume_db = linear_to_db(maxf(amp, 0.0001))
+			if _fades[i] <= 0.0 and target <= 0.0:
+				p.stop()
+
+func _apply_mix() -> void:
+	if _bus < 0:
+		return
+	var listener := {"inside_cabin": _inside_cabin()}
+	var m: Dictionary = radio.get_mix(listener, paused, master_volume)
+	AudioServer.set_bus_volume_db(_bus, linear_to_db(maxf(float(m.get("gain", 0.0)), 0.0001)))
+	AudioServer.set_bus_mute(_bus, float(m.get("gain", 0.0)) <= 0.0)
+	var hp := float(m.get("highpass_hz", 0.0))
+	var lp := float(m.get("lowpass_hz", 0.0))
+	_hp.cutoff_hz = hp if hp > 0.0 else 20.0
+	_lp.cutoff_hz = lp if lp > 0.0 else 20000.0
+
+func _inside_cabin() -> bool:
+	if camera_director == null:
+		return true
+	var name := str(camera_director.get("active_name"))
+	return name == "cockpit" or name == "xr_cockpit"
+
+# --- controls (called by main.gd / cockpit_controls.gd) -------------------------------------------------------------------
+func control(action: String, count: int = 1) -> void:
+	if radio == null:
+		return
+	for _i in range(count):
+		match action:
+			"radio_power": radio.toggle_power()
+			"radio_next_station": radio.next_station()
+			"radio_prev_station": radio.prev_station()
+			"radio_auto": radio.toggle_auto()
+			"radio_skip": radio.skip()
+			"radio_volume_up": radio.set_volume(float(radio.get_state(_clock).get("volume", 0.7)) + 0.1)
+			"radio_volume_down": radio.set_volume(float(radio.get_state(_clock).get("volume", 0.7)) - 0.1)
+
+func get_state() -> Dictionary:
+	return radio.get_state(_clock) if radio != null else {"ready": false}

@@ -1,0 +1,15 @@
+{
+  "format": "rg.radio_queries/1",
+  "min_score": 1.0, "top_k": 5, "target_lufs": -14, "max_gain_db": 6, "min_gain_db": -12,
+  "moods": {
+    "drift":             {"bpm": [140, 180], "styles": ["eurobeat", "drum n bass", "hardcore", "happy hardcore", "phonk", "trap"], "groups": ["drift", "fast"], "lufs": [-12, 0]},
+    "city_insane":       {"bpm": [150, 185], "styles": ["breakbeat", "hard trance", "hardstyle", "drum n bass", "punk", "metal"], "groups": ["city rush", "fast", "insane"], "lufs": [-12, 0]},
+    "autobahn_flat_out": {"bpm": [130, 175], "styles": ["trance", "eurodance", "techno", "hard house", "synth-pop", "rock"], "groups": ["autobahn", "fast"], "lufs": [-13, 0]},
+    "night_cruise":      {"bpm": [70, 115],  "styles": ["synthwave", "ambient", "downtempo", "chillwave", "lo-fi", "trip hop", "deep house"], "groups": ["night", "chill"], "lufs": [-30, -12]},
+    "city_normal":       {"bpm": [90, 125],  "styles": ["pop", "indie", "funk", "soul", "house", "disco"], "groups": ["city", "pop"]},
+    "open_road":         {"bpm": [95, 140],  "styles": ["rock", "pop rock", "country", "soft rock", "synth-pop", "folk"], "groups": ["road", "cruise", "open road"]},
+    "spirited":          {"bpm": [120, 165], "styles": ["hard rock", "alternative rock", "electro", "breakbeat", "indie rock"], "groups": ["spirited", "twisty", "fast"], "lufs": [-13, 0]},
+    "parked":            {"bpm": [55, 100],  "styles": ["ambient", "classical", "jazz", "downtempo", "acoustic"], "groups": ["parked", "chill", "calm"], "lufs": [-30, -12]}
+  },
+  "source": "[AS] BPM bands and style words are starting points to tune against the owner's library (groups match playlist titles / folder names, lower-case)"
+}

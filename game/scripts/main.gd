@@ -116,6 +116,7 @@ var _sky_server_url := ""
 var _server_env_override := OS.get_environment("RG_SERVER_URL")
 var _sky: Node            # sky_controller.gd
 var _weather_widget: CanvasLayer # weather_widget.gd (top right)
+var _radio: Node # radio_player.gd (in-car radio; rg::Radio through RgRadio, docs/radio_plan.md)
 var _telemetry: CanvasLayer # telemetry_overlay.gd (RACE-13; off by default, drawn from RgSimulation.get_telemetry)
 var _tyre_smoke: Node3D        # tyre_smoke.gd (RACE-17)
 var _weather_fx: Node3D          # weather_fx.gd (wet look, rain / snow)
@@ -540,6 +541,14 @@ func _add_sun_and_sky() -> void:
 	_telemetry.simulation = _simulation
 	_telemetry.vehicle_name = VEHICLE_NAME
 	add_child(_telemetry)
+	_radio = load("res://scripts/radio_player.gd").new()
+	_radio.name = "Radio"
+	_radio.simulation = _simulation
+	_radio.sky_controller = _sky
+	_radio.camera_director = _director
+	_radio.vehicle_name = VEHICLE_NAME
+	add_child(_radio)
+	_radio.now_playing.connect(_on_radio_now_playing)
 	# Wet road look + rain / snow particles (weather_fx.gd, rg/wet_look.h).
 	if _simulation != null and _simulation.has_method("get_wet_look"):
 		_weather_fx = load("res://scripts/weather_fx.gd").new()
@@ -957,6 +966,8 @@ const AUDIO_SETTLE_S := 0.1
 var _quitting := false
 
 func _release_world_nodes() -> void:
+	if _radio != null:
+		_radio.shutdown_world()
 	if _rails != null:
 		_rails.shutdown()
 		_rails.queue_free()
@@ -1048,6 +1059,7 @@ func _world_running() -> void:
 		push_warning("Could not remember last driven car: %s" % remembered.get("error", "?"))
 	_simulation.set_road_ahead_wanted(_drive_view == "cinematic")
 	_apply_audio_settings()
+	_configure_radio()
 	call_deferred("_post_load_ready")
 
 func _post_load_ready() -> void:
@@ -1593,6 +1605,8 @@ func _forward_driving(live: bool, delta: float) -> void:
 	var cabin_cockpit: Node3D = _visuals.get_cockpit() if _visuals != null and _visuals.has_method("get_cockpit") else null
 	if cabin_cockpit != null:
 		cabin_cockpit.set("driver_actions", _input_map.driver_actions) # cockpit switches submit through the shared instance
+		cabin_cockpit.set("radio", _radio) # the cockpit radio buttons and knobs drive the in-car radio
+		cabin_cockpit.set("on_radio_changed", radio_state_changed)
 	var up: int = _input_map.consume_shift_up_count()
 	var down: int = _input_map.consume_shift_down_count()
 	# Mounted common cockpit (car_hyper, cockpit_mouse.gd): clicks count only while the car is driven live.
@@ -1926,6 +1940,7 @@ func _process_body(delta: float) -> void:
 	if _input_map.consume_switch_world() > 0 and (in_drive or _screen == "loading"):
 		switch_world()
 	_telemetry_input(in_drive)
+	_radio_input(in_drive)
 	for _i in range(_input_map.consume_log_marker()):
 		if in_drive and world_state == "running": _log_owner_mark()
 	if _input_map.consume_reset_car() > 0 and in_drive and world_state == "running":
@@ -2380,6 +2395,51 @@ func _show_screen(screen_name: String) -> void:
 	if screen_name != "drive" and screen_name != "loading":
 		_input_map.release_mouse()
 
+# In-car radio (docs/radio_plan.md). The music SOURCE is read from the settings when a world loads and is never changed while
+# driving; stations, power, skip and volume are driving controls (keys here, the cockpit radio knob in cockpit_controls.gd).
+func _configure_radio() -> void:
+	if _radio == null or _shell == null:
+		return
+	_radio.configure({
+		"source": str(_shell.get_setting("radio.source")),
+		"folder": str(_shell.get_setting("radio.folder")),
+		"service_url": str(_shell.get_setting("radio.service_url")),
+		"volume": float(_shell.get_setting("radio.volume")),
+		"station": int(_shell.get_setting("radio.station")),
+		"power": bool(_shell.get_setting("radio.power")),
+	})
+
+func _radio_input(in_drive: bool) -> void:
+	if _radio == null or _input_map == null:
+		return
+	var changed := false
+	for action in _input_map.RADIO_ACTIONS:
+		var presses: int = _input_map.consume_radio(action)
+		if presses > 0 and in_drive and world_state == "running" and _radio.source_enabled():
+			_radio.control(action, presses)
+			changed = true
+	if changed:
+		radio_state_changed()
+
+# Persists what the player set on the radio (power, station, volume); the cockpit controls call it too.
+func radio_state_changed() -> void:
+	if _radio == null or _shell == null:
+		return
+	var st: Dictionary = _radio.get_state()
+	if not bool(st.get("ready", false)):
+		return
+	_shell.set_setting("radio.power", bool(st.get("power", false)))
+	_shell.set_setting("radio.station", int(st.get("station", 0)))
+	_shell.set_setting("radio.volume", float(st.get("volume", 0.7)))
+	_shell.save_settings()
+
+func _on_radio_now_playing(text: String, seconds: float) -> void:
+	if _hud != null and _screen == "drive":
+		_hud.show_message(text, seconds)
+
+func get_radio() -> Node:
+	return _radio
+
 # Telemetry overlay (RACE-13): the toggle and tab presses are consumed every frame (a press in a menu never arrives later);
 # the switch and the last tab live in the settings file (graphics.telemetry_overlay / graphics.telemetry_tab).
 func _telemetry_input(in_drive: bool) -> void:
@@ -2476,6 +2536,8 @@ func _unload_world() -> void:
 
 func _set_paused(paused: bool) -> void:
 	_paused = paused
+	if _radio != null:
+		_radio.paused = paused
 	_simulation.set_paused(paused)
 	if _vehicle_audio != null:
 		_vehicle_audio.muted = paused
@@ -2769,6 +2831,9 @@ func _apply_setting(key: String) -> void:
 			_director.set_body_motion_strength(float(value))
 		"audio.master_volume", "audio.engine_volume", "audio.tyre_volume":
 			_apply_audio_settings()
+		"radio.volume":
+			if _radio != null and _radio.radio != null:
+				_radio.radio.set_volume(float(value))
 		"network.server_url":
 			OS.set_environment("RG_SERVER_URL", _server_env_override if _server_env_override != "" else str(value).strip_edges())
 		"map_data.store_dir":
@@ -2790,6 +2855,8 @@ func _apply_tyre_wear_settings() -> void:
 	_simulation.set_tyre_wear(bool(_shell.get_setting("difficulty.tyre_wear")), float(_shell.get_setting("difficulty.tyre_wear_multiplier")), float(_shell.get_setting("difficulty.tyre_wear_visual_scale")), bool(_shell.get_setting("difficulty.tyre_wear_zones")))
 
 func _apply_audio_settings() -> void:
+	if _radio != null and _shell != null:
+		_radio.master_volume = float(_shell.get_setting("audio.master_volume"))
 	if _vehicle_audio == null:
 		return
 	_vehicle_audio.master_volume = float(_shell.get_setting("audio.master_volume"))
