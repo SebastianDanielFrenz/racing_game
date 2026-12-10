@@ -289,3 +289,20 @@ audio/ogg, 22 of 25 sampled Opus and 3 AAC; .m4a 240 = AAC; 1 wav; no mp3/ogg). 
 - Tests: `[opus]` (tests/data/radio fixtures: exact length, waveform alignment to the source sine, bit-identical for any read size,
   speed, refusals, sniffing; recorded sabotage: pre-skip off -> waveform check fails), `radio_audible_test.gd` with real Opus
   (`.opus` folder, fake service serving .opus/.mka/.m4a, `--wait` = moves on to the next track after one ends).
+
+### Loudness levelling (2026-12-11, owner: "adjust for LUFS, standardize with cap at -6 ... unless that loses precision")
+
+- Law (`rg/loudness.h`, numbers in data/radio/mood_queries.json: `target_lufs` -6, `peak_ceiling_dbfs` 0): per-track
+  `gain_db = min(target - LUFS, ceiling - peak_dbfs)`. Attenuation is always allowed (float pipeline); a boost stops where the peak
+  reaches 0 dBFS. Applied as the track's own gain before the crossfade, duck and cabin mix, which stay relative.
+- Source: the service's `level` pair in the library JSON ([LUFS, ceiling LUFS]; the ceiling is where the true peak meets 0 dBTP, rounded
+  safe) - used at pick time. The service's own `gain` (it levels to its own target) is ignored. Without a measurement the game measures
+  the decoded PCM itself (`rg::LoudnessMeter`, BS.1770-4: K-weighting derived for any rate, 400 ms / 75 % blocks, -70 LUFS absolute and -10 LU
+  relative gates, plus the sample peak) on a worker thread (`RgLoudness`; 3 minutes of Opus ~0.1 s) and starts the track when it is done;
+  cached per path + mtime (folder) or ref + size (service) in `user://radio_loudness_cache.json`. Never a guessed gain.
+- Limit: only Opus and 16-bit WAV can be measured in the game (Godot gives no PCM for its mp3 / ogg-vorbis decoders). Such a folder track
+  plays at unity gain until a measurement exists (service tracks always have one). A measurement for them would need a decoder in the core
+  (e.g. dr_mp3 / stb_vorbis) - not built.
+- Tests: `[loudness]` - BS.1770 references (1 kHz -20 dBFS = -23.0 LUFS mono / -20.0 stereo, also at 44.1 and 96 kHz, EBU -23 / -23.0,
+  gating, silence, peak), the gain law (attenuation, boost with room, cap case, custom ceiling, NaN), the shipped table and a service row;
+  recorded sabotages: peak cap removed (cap case fails), K-weighting skipped (reference cases fail).

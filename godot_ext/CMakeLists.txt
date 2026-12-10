@@ -22,6 +22,7 @@ add_library(rg_godot SHARED
   src/rg_camera_motion.cpp
   src/rg_radio.cpp
   src/rg_opus_decoder.cpp
+  src/rg_loudness.cpp
   src/rg_tyre_sound.cpp
   src/rg_wind_noise.cpp
   src/rg_fpv_sound.cpp

@@ -9,6 +9,7 @@
 // bpm may be a number or [bpm, confidence, ...]; level = loudness in LUFS; gain = dB that brings it to the library's target.
 #pragma once
 
+#include "rg/loudness.h"
 #include "rg/radio_mood.h"
 
 #include <cstdint>
@@ -27,7 +28,8 @@ struct RadioTrack {
     double duration_s = 0; // 0 = unknown
     double bpm = 0;        // 0 = unknown
     double level_lufs = std::numeric_limits<double>::quiet_NaN();
-    double gain_db = std::numeric_limits<double>::quiet_NaN(); // NaN = unknown
+    double gain_db = std::numeric_limits<double>::quiet_NaN(); // the service's own gain (its target differs): not used
+    double level_ceiling_lufs = std::numeric_limits<double>::quiet_NaN(); // service: the loudness at which the true peak reaches 0 dBTP
     std::string genre, category;
     std::string format;    // lower-case file extension without the dot ("mp3"); "" = unknown
     std::vector<std::string> tags; // lower-case names of the playlists / folders the track is in
@@ -91,8 +93,10 @@ struct RadioQueryTable {
     RadioMoodQuery moods[kRadioMoodCount];
     double min_score = 1.0;       // below this a track does not match the mood
     int top_k = 5;                // pick among the best k
-    double target_lufs = -14;     // a track with a level but no gain is brought to this
-    double max_gain_db = 6, min_gain_db = -12;
+    double target_lufs = -6;      // every track with a known level and peak is brought to this ...
+    double peak_ceiling_dbfs = 0; // ... unless the boost would take its peak above this
+    double max_gain_db = 40, min_gain_db = -60;
+    LoudnessLaw law() const { return {target_lufs, peak_ceiling_dbfs, min_gain_db, max_gain_db}; }
 };
 std::optional<RadioQueryTable> parse_radio_query_table(const std::string& json_text, std::string* err);
 std::optional<RadioQueryTable> load_radio_query_table(const std::string& path, std::string* err);

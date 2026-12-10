@@ -113,6 +113,7 @@ add_library(rg_core STATIC
     src/lod_settings.cpp
     src/radio.cpp
     src/audio_sniff.cpp
+    src/loudness.cpp
     src/opus_stream.cpp
     src/radio_library.cpp
     src/radio_mood.cpp

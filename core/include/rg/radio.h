@@ -60,7 +60,8 @@ struct RadioCommand {
     std::string ref, title, artist; // Play
     std::string now_playing;        // Play: the HUD text to show once the track really starts
     std::string text;               // ShowNowPlaying
-    double gain_db = 0;             // Play: the track's own gain
+    double gain_db = 0;             // Play: the track's levelling gain (0 and gain_known = false: the player measures it)
+    bool gain_known = false;
     double fade_s = 0;              // Play: fade in; FadeOut: fade out
     double show_s = 0;              // ShowNowPlaying
 };
@@ -126,6 +127,7 @@ public:
     bool logo_visible(double now_s) const { return power_ && !logo_id_.empty() && now_s < logo_until_ + cfg_.logo_fade_s; }
     double logo_alpha(double now_s) const; // 1 during the hold, then a linear fade to 0 over logo_fade_s
     const RadioConfig& config() const { return cfg_; }
+    const LoudnessLaw loudness_law() const { return queries_.law(); }
     double duck_db() const { return duck_db_; }
     const RadioMoodClassifier& classifier() const { return classifier_; }
     int tracks_started() const { return tracks_started_; }

@@ -13,6 +13,7 @@
 #include "rg_camera_motion.h"
 #include "rg_radio.h"
 #include "rg_opus_decoder.h"
+#include "rg_loudness.h"
 #include "rg_fpv_sound.h"
 #include "rg_walker_animation.h"
 #include "rg_electric_motor_sound.h"
@@ -63,6 +64,7 @@ void initialize_rg_godot_module(ModuleInitializationLevel p_level) {
     ClassDB::register_class<rg_godot::RgCameraMotion>();
     ClassDB::register_class<rg_godot::RgRadio>();
     ClassDB::register_class<rg_godot::RgOpusDecoder>();
+    ClassDB::register_class<rg_godot::RgLoudness>();
     ClassDB::register_class<rg_godot::RgTyreSound>();
     ClassDB::register_class<rg_godot::RgWindNoise>();
     ClassDB::register_class<rg_godot::RgFpvSound>();

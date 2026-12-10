@@ -14,6 +14,7 @@
 #include "rg/radio_mood.h"
 #include "rg/settings.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
@@ -360,15 +361,18 @@ TEST_CASE("radio library: track choice follows mood and intensity", "[radio][rad
         CHECK_FALSE(c.matched);
     }
     SECTION("empty library") { rg::RadioLibrary lib; CHECK(rg::pick_track(lib, table, req, rng).track == nullptr); }
-    SECTION("gain: its own, else toward the target level, clamped") {
+    SECTION("gain: levelled to the target from the measurement, unknown without one") {
         rg::RadioLibrary lib;
-        rg::RadioTrack a; a.id = "a"; a.ref = "/a"; a.gain_db = -3; lib.tracks.push_back(a);
-        rg::RadioTrack b; b.id = "b"; b.ref = "/b"; b.level_lufs = -30; lib.tracks.push_back(b);
+        rg::RadioTrack a; a.id = "a"; a.ref = "/a"; a.gain_db = -3; lib.tracks.push_back(a); // the service's own gain (other target) is not used
+        rg::RadioTrack b; b.id = "b"; b.ref = "/b"; b.level_lufs = -30; b.level_ceiling_lufs = -2; lib.tracks.push_back(b); // 28 dB of headroom
+        rg::RadioTrack c; c.id = "c"; c.ref = "/c"; c.level_lufs = -14; c.level_ceiling_lufs = -12; lib.tracks.push_back(c); // 2 dB of headroom
         table.min_score = 0;
-        req.exclude_recent = {"b"};
-        CHECK(rg::pick_track(lib, table, req, rng).gain_db == -3);
-        req.exclude_recent = {"a"};
-        CHECK(rg::pick_track(lib, table, req, rng).gain_db == table.max_gain_db); // -14 - (-30) = 16, clamped
+        req.exclude_recent = {"b", "c"};
+        CHECK(std::isnan(rg::pick_track(lib, table, req, rng).gain_db));
+        req.exclude_recent = {"a", "c"};
+        CHECK(rg::pick_track(lib, table, req, rng).gain_db == Catch::Approx(24.0)); // -6 - (-30)
+        req.exclude_recent = {"a", "b"};
+        CHECK(rg::pick_track(lib, table, req, rng).gain_db == Catch::Approx(2.0));  // wants 8, the peak allows 2
     }
 }
 

@@ -165,6 +165,7 @@ add_executable(rg_unit_tests
   test_electric_mode.cpp
   test_radio.cpp
   test_opus_stream.cpp
+  test_loudness.cpp
 )
 
 target_link_libraries(rg_unit_tests

@@ -53,6 +53,8 @@ public:
 
     // The credentials file text -> {has_key, api_key}. The key is for the request header only; never print it.
     godot::String availability_hint(const godot::String& source, bool has_key) const;
+    // The levelling gain (dB) for a measured track: min(target - lufs, ceiling - peak); NaN if an input is not finite.
+    double loudness_gain_db(double lufs, double headroom_db) const;
     static godot::Dictionary parse_credentials(const godot::String& text);
     // `line` with the key, every query string and any X-API-Key header text removed.
     static godot::String log_safe(const godot::String& line, const godot::String& api_key);

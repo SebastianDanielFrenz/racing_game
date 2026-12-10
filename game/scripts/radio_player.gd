@@ -55,6 +55,7 @@ var _key_check := 0.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # keeps playing in the pause menu (the core lowers it by 10 dB)
 	process_priority = -500
+	_load_loudness_cache()
 	radio = ClassDB.instantiate("RgRadio") if ClassDB.class_exists("RgRadio") else null
 	if radio == null:
 		push_warning("radio: RgRadio is not in this build")
@@ -155,6 +156,7 @@ func stop_all() -> void:
 	_fade_targets = [0.0, 0.0]
 	_pending_play = {}
 	_opus = [null, null]
+	_measuring = {}
 
 func source_enabled() -> bool:
 	return radio != null and _config_source != "off"
@@ -232,6 +234,7 @@ func _process(delta: float) -> void:
 	var commands: Array = radio.tick(_telemetry(delta), _drive_input())
 	for c in commands:
 		_run_command(c)
+	_poll_measure()
 	_pump_opus(0)
 	_pump_opus(1)
 	_update_fades(delta)
@@ -325,6 +328,7 @@ func _fade_out_active(seconds: float) -> void:
 	_fade_rates[_active] = 1.0 / maxf(seconds, 0.05)
 
 func _start_track(c: Dictionary) -> void:
+	_measuring = {}
 	_pending_play = c
 	var ref := str(c.get("ref", ""))
 	if _config_source == "service":
@@ -394,8 +398,75 @@ func _play_bytes(bytes: PackedByteArray, name: String, c: Dictionary) -> void:
 		_track_failed(FAIL_FORMAT, "cannot decode", 200, bytes.size(), sniffed)
 		return
 	fmt = sniffed
-	_started_at = _clock
 	_log("RG_RADIO track ok bytes=%d format=%s length_s=%.1f" % [bytes.size(), fmt, opus.get_length() if opus != null else stream.get_length()])
+	# Levelling to the target loudness (data/radio/mood_queries.json): the service's measurement came with the pick; otherwise the
+	# gain comes from the measurement cache, else the track is measured here (Opus and 16-bit WAV; the decoder of mp3 / ogg gives no
+	# PCM, so those play at unity until measured - never a guessed gain).
+	var key := _loudness_key(str(c.get("ref", "")), bytes.size())
+	_measuring = {}
+	if bool(c.get("gain_known", false)):
+		_begin_playback(stream, opus, c, float(c.get("gain_db", 0.0)), fmt)
+		return
+	if _loud_cache.has(key):
+		var e: Array = _loud_cache[key]
+		_begin_playback(stream, opus, c, radio.loudness_gain_db(float(e[0]), float(e[1])), fmt)
+		return
+	var meter: RgLoudness = null
+	if opus != null:
+		meter = RgLoudness.new()
+		meter.begin_opus(bytes)
+	elif stream is AudioStreamWAV and stream.format == AudioStreamWAV.FORMAT_16_BITS:
+		meter = RgLoudness.new()
+		meter.begin_pcm16(stream.data, stream.mix_rate, stream.stereo)
+	if meter == null:
+		_log("RG_RADIO loudness not measurable for %s: unity gain" % fmt)
+		_begin_playback(stream, opus, c, 0.0, fmt)
+		return
+	_measuring = {"meter": meter, "stream": stream, "opus": opus, "c": c, "key": key, "fmt": fmt, "t": _clock}
+
+func _loudness_key(ref: String, size: int) -> String:
+	var path := _guess_name(ref)
+	var stamp := size
+	if _config_source == "folder" and FileAccess.file_exists(path):
+		stamp = FileAccess.get_modified_time(path)
+	return "%s|%d" % [path, stamp]
+
+var _measuring: Dictionary = {}
+var _loud_cache: Dictionary = {}
+const LOUD_CACHE_FILE := "user://radio_loudness_cache.json"
+
+func _load_loudness_cache() -> void:
+	if not FileAccess.file_exists(LOUD_CACHE_FILE):
+		return
+	var d = JSON.parse_string(FileAccess.get_file_as_string(LOUD_CACHE_FILE))
+	if d is Dictionary:
+		_loud_cache = d
+
+func _save_loudness_cache() -> void:
+	var f := FileAccess.open(LOUD_CACHE_FILE, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(_loud_cache))
+
+func _poll_measure() -> void:
+	if _measuring.is_empty():
+		return
+	var m: RgLoudness = _measuring["meter"]
+	if not m.is_done():
+		return
+	var info := _measuring
+	_measuring = {}
+	var gain := 0.0
+	if m.is_valid():
+		gain = radio.loudness_gain_db(m.get_lufs(), m.get_headroom_db())
+		_loud_cache[info["key"]] = [m.get_lufs(), m.get_headroom_db()]
+		_save_loudness_cache()
+		_log("RG_RADIO loudness %.1f LUFS, peak %.1f dBFS -> gain %.1f dB (%.2f s)" % [m.get_lufs(), -m.get_headroom_db(), gain, _clock - float(info["t"])])
+	else:
+		_log("RG_RADIO loudness not measurable (silence?): unity gain")
+	_begin_playback(info["stream"], info["opus"], info["c"], gain, str(info["fmt"]))
+
+func _begin_playback(stream: AudioStream, opus: RgOpusDecoder, c: Dictionary, gain_db: float, fmt: String) -> void:
+	_started_at = _clock
 	var text := str(c.get("now_playing", ""))
 	if text != "":
 		now_playing.emit(text, 4.0)
@@ -404,7 +475,7 @@ func _play_bytes(bytes: PackedByteArray, name: String, c: Dictionary) -> void:
 	var p := _players[next]
 	p.stop()
 	p.stream = stream
-	_track_gain[next] = db_to_linear(float(c.get("gain_db", 0.0)))
+	_track_gain[next] = db_to_linear(gain_db)
 	_fades[next] = 0.0
 	_fade_targets[next] = 1.0
 	_fade_rates[next] = 1.0 / maxf(float(c.get("fade_s", 2.5)), 0.05)

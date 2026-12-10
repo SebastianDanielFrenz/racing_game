@@ -60,7 +60,7 @@ func _process(_delta: float) -> bool:
 	_frames += 1
 	if _frames == 2:
 		_player.configure({"source": "folder", "folder": _dir, "volume": 0.5, "station": 0, "power": true})
-	if _frames >= 90 and not _stage1 and (bool(_player.get_state().get("playing", false)) or _frames > 1500):
+	if _frames >= 90 and not _stage1 and ((bool(_player.get_state().get("playing", false)) and (_player._players[0].playing or _player._players[1].playing)) or _frames > 1500): # the track starts once its loudness is measured
 		_stage1 = true
 		_stage1_frame = _frames
 		var st: Dictionary = _player.get_state()

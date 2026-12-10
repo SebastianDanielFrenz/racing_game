@@ -107,7 +107,7 @@ Array RgRadio::tick(const Dictionary& t, const Dictionary& drive) {
         switch (c.kind) {
         case rg::RadioCmdKind::Play:
             e["kind"] = "play"; e["ref"] = from_std(c.ref); e["title"] = from_std(c.title); e["artist"] = from_std(c.artist);
-            e["gain_db"] = c.gain_db; e["fade_s"] = c.fade_s; e["now_playing"] = from_std(c.now_playing);
+            e["gain_db"] = c.gain_db; e["gain_known"] = c.gain_known; e["fade_s"] = c.fade_s; e["now_playing"] = from_std(c.now_playing);
             break;
         case rg::RadioCmdKind::FadeOut: e["kind"] = "fade_out"; e["fade_s"] = c.fade_s; break;
         case rg::RadioCmdKind::ShowNowPlaying: e["kind"] = "show"; e["text"] = from_std(c.text); e["show_s"] = c.show_s; break;
@@ -134,6 +134,10 @@ void RgRadio::next_station() { if (radio_) radio_->next_station(); }
 void RgRadio::next_or_power_on() { if (radio_) radio_->next_or_power_on(); }
 void RgRadio::prev_station() { if (radio_) radio_->prev_station(); }
 void RgRadio::select_station(int index) { if (radio_) radio_->select_station(index); }
+double RgRadio::loudness_gain_db(double lufs, double headroom_db) const {
+    return radio_ ? rg::loudness_gain_db(radio_->loudness_law(), lufs, headroom_db) : 0.0;
+}
+
 String RgRadio::availability_hint(const String& source, bool has_key) const {
     if (!radio_) return String();
     const std::string h = radio_->availability_hint(to_std(source), has_key);
@@ -233,6 +237,7 @@ void RgRadio::_bind_methods() {
     ClassDB::bind_method(D_METHOD("toggle_auto"), &RgRadio::toggle_auto);
     ClassDB::bind_method(D_METHOD("next_or_power_on"), &RgRadio::next_or_power_on);
     ClassDB::bind_method(D_METHOD("availability_hint", "source", "has_key"), &RgRadio::availability_hint);
+    ClassDB::bind_method(D_METHOD("loudness_gain_db", "lufs", "headroom_db"), &RgRadio::loudness_gain_db);
     ClassDB::bind_method(D_METHOD("skip"), &RgRadio::skip);
     ClassDB::bind_method(D_METHOD("set_volume", "v"), &RgRadio::set_volume);
     ClassDB::bind_method(D_METHOD("on_track_ended"), &RgRadio::on_track_ended);

@@ -1,6 +1,6 @@
 {
   "format": "rg.radio_queries/1",
-  "min_score": 1.0, "top_k": 5, "target_lufs": -14, "max_gain_db": 6, "min_gain_db": -12,
+  "min_score": 1.0, "top_k": 5, "target_lufs": -6, "peak_ceiling_dbfs": 0, "max_gain_db": 40, "min_gain_db": -60,
   "moods": {
     "drift":             {"bpm": [140, 180], "styles": ["eurobeat", "drum n bass", "hardcore", "happy hardcore", "phonk", "trap"], "groups": ["drift", "fast"], "lufs": [-12, 0]},
     "city_insane":       {"bpm": [150, 185], "styles": ["breakbeat", "hard trance", "hardstyle", "drum n bass", "punk", "metal"], "groups": ["city rush", "fast", "insane"], "lufs": [-12, 0]},

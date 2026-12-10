@@ -246,7 +246,8 @@ void Radio::start_next(Why why, std::vector<RadioCommand>& out) {
     RadioCommand p;
     p.kind = RadioCmdKind::Play;
     p.ref = pick.track->ref; p.title = pick.track->title; p.artist = pick.track->artist;
-    p.gain_db = pick.gain_db; p.fade_s = fade;
+    p.gain_known = std::isfinite(pick.gain_db);
+    p.gain_db = p.gain_known ? pick.gain_db : 0.0; p.fade_s = fade;
     p.now_playing = track_text(*pick.track);
     out.push_back(p);
     playing_ = true;

@@ -99,6 +99,7 @@ std::optional<RadioLibrary> parse_service_library(const std::string& text, std::
         t.bpm = std::max(0.0, num(row, "bpm", 0));
         t.level_lufs = num(row, "level", std::numeric_limits<double>::quiet_NaN());
         t.gain_db = num(row, "gain", std::numeric_limits<double>::quiet_NaN());
+        if (const json* lv = cell(row, "level"); lv && lv->is_array() && lv->size() >= 2 && (*lv)[1].is_number()) t.level_ceiling_lufs = (*lv)[1].get<double>();
         t.genre = lower(str(row, "genre"));
         t.category = lower(str(row, "cat"));
         if (const size_t dot = path.rfind('.'); dot != std::string::npos && path.size() - dot <= 6) t.format = lower(path.substr(dot + 1));
@@ -173,12 +174,13 @@ std::optional<RadioQueryTable> parse_radio_query_table(const std::string& text, 
     if (!detail::get_number(*doc, "top_k", v) || v < 1 || v > 100) return fail("bad top_k");
     t.top_k = static_cast<int>(v);
     if (!detail::get_number(*doc, "target_lufs", t.target_lufs) || t.target_lufs > 0 || t.target_lufs < -40) return fail("bad target_lufs");
+    if (doc->contains("peak_ceiling_dbfs") && (!detail::get_number(*doc, "peak_ceiling_dbfs", t.peak_ceiling_dbfs) || t.peak_ceiling_dbfs > 3 || t.peak_ceiling_dbfs < -20)) return fail("bad peak_ceiling_dbfs");
     if (!detail::get_number(*doc, "max_gain_db", t.max_gain_db) || !detail::get_number(*doc, "min_gain_db", t.min_gain_db) || t.min_gain_db > t.max_gain_db)
         return fail("bad gain limits");
     auto moods = doc->find("moods");
     if (moods == doc->end() || !moods->is_object()) return fail("missing moods");
     for (auto it = doc->begin(); it != doc->end(); ++it)
-        if (it.key() != "format" && it.key() != "min_score" && it.key() != "top_k" && it.key() != "target_lufs" && it.key() != "max_gain_db" &&
+        if (it.key() != "format" && it.key() != "min_score" && it.key() != "top_k" && it.key() != "target_lufs" && it.key() != "peak_ceiling_dbfs" && it.key() != "max_gain_db" &&
             it.key() != "min_gain_db" && it.key() != "moods" && it.key() != "source")
             return fail("unknown key '" + it.key() + "'");
     int seen = 0;
@@ -233,10 +235,8 @@ double score_track(const RadioTrack& t, const RadioMoodQuery& q, double intensit
 
 namespace {
 double gain_for(const RadioTrack& t, const RadioQueryTable& tab) {
-    double g = 0;
-    if (std::isfinite(t.gain_db)) g = t.gain_db;
-    else if (std::isfinite(t.level_lufs)) g = tab.target_lufs - t.level_lufs;
-    return std::clamp(g, tab.min_gain_db, tab.max_gain_db);
+    // Levelling law of rg/loudness.h from the service's measurement; NaN (not measured, or no peak) = the player measures it.
+    return loudness_gain_db(tab.law(), t.level_lufs, t.level_ceiling_lufs - t.level_lufs);
 }
 const RadioTrack* weighted_pick(std::vector<std::pair<double, const RadioTrack*>>& pool, int k, RadioRng& rng) {
     std::stable_sort(pool.begin(), pool.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
