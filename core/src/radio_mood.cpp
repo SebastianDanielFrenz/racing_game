@@ -42,7 +42,9 @@ std::optional<RadioMoodConfig> parse_radio_mood_config(const std::string& text, 
         {"long_w", &c.long_w, 0, 1}, {"lat_ref_g", &c.lat_ref_g, 0.01, 10}, {"long_ref_g", &c.long_ref_g, 0.01, 10},
         {"drift_slip_deg", &c.drift_slip_deg, 0, 90}, {"drift_yaw_rad_s", &c.drift_yaw_rad_s, 0, 10},
         {"drift_window_s", &c.drift_window_s, 1, 600}, {"drift_link_gap_s", &c.drift_link_gap_s, 0, 60},
-        {"urban_hold_s", &c.urban_hold_s, 0, 600}, {"night_sun_deg", &c.night_sun_deg, -90, 90}, {"urban_limit_kph_max", &c.urban_limit_kph_max, 1, 300}, {"motorway_limit_kph_min", &c.motorway_limit_kph_min, 1, 300},
+        {"urban_hold_s", &c.urban_hold_s, 0, 600}, {"road_hold_s", &c.road_hold_s, 0, 600}, {"road_debounce_s", &c.road_debounce_s, 0, 60},
+        {"road_fast_kph", &c.road_fast_kph, 0, 1000}, {"road_fast_debounce_s", &c.road_fast_debounce_s, 0, 120}, {"evidence_leak", &c.evidence_leak, 0, 10},
+        {"rural_insane_speed_rel", &c.rural_insane_speed_rel, 0, 20}, {"night_sun_deg", &c.night_sun_deg, -90, 90}, {"urban_limit_kph_max", &c.urban_limit_kph_max, 1, 300}, {"motorway_limit_kph_min", &c.motorway_limit_kph_min, 1, 300},
         {"motorway_rank_min", &c.motorway_rank_min, 0, 20}, {"local_rank_max", &c.local_rank_max, -1, 20},
         {"idle_speed_kph", &c.idle_speed_kph, 0, 100}, {"idle_time_s", &c.idle_time_s, 0, 3600},
         {"drift_share_min", &c.drift_share_min, 0, 1}, {"insane_speed_rel", &c.insane_speed_rel, 0, 20},
@@ -108,22 +110,33 @@ std::optional<RadioMoodConfig> load_radio_mood_config(const std::string& path, s
 // ---------------------------------------------------------------------------------------------------------------------
 // classifier
 // ---------------------------------------------------------------------------------------------------------------------
-RadioMood RadioMoodClassifier::evaluate_rules() const {
+std::array<bool, kRadioMoodCount> RadioMoodClassifier::rule_hits() const {
     const RadioFeatures& f = features_;
+    std::array<bool, kRadioMoodCount> out{};
+    bool any = false;
     for (RadioMood m : cfg_.priority) {
         bool hit = false;
         switch (m) {
-        case RadioMood::Drift: hit = f.drift_share > cfg_.drift_share_min && f.drift_linked >= cfg_.drift_linked_min; break;
+        case RadioMood::Drift: hit = f.drift_share > cfg_.drift_share_min || f.drift_linked >= cfg_.drift_linked_min; break;
         case RadioMood::CityInsane: hit = f.urban && f.speed_rel > cfg_.insane_speed_rel; break;
         case RadioMood::AutobahnFlatOut: hit = last_road_motorway_ && f.speed_kph > cfg_.autobahn_kph; break;
         case RadioMood::NightCruise: hit = f.night && f.speed_rel < cfg_.night_speed_rel_max && f.aggression < cfg_.night_aggression_max; break;
         case RadioMood::CityNormal: hit = f.urban && f.speed_rel <= cfg_.city_speed_rel_max; break;
-        case RadioMood::Spirited: hit = !f.urban && f.aggression > cfg_.spirited_aggression_min && f.drift_share <= cfg_.drift_share_min; break;
+        case RadioMood::Spirited: hit = !f.urban && ((f.aggression > cfg_.spirited_aggression_min && f.drift_share <= cfg_.drift_share_min) || f.speed_rel > cfg_.rural_insane_speed_rel); break;
         case RadioMood::Parked: hit = f.idle; break;
         case RadioMood::OpenRoad: break;
         }
-        if (hit) return m;
+        out[static_cast<int>(m)] = hit;
+        any = any || hit;
     }
+    out[static_cast<int>(RadioMood::OpenRoad)] = !any;
+    return out;
+}
+
+RadioMood RadioMoodClassifier::evaluate_rules() const {
+    const auto hits = rule_hits();
+    for (RadioMood m : cfg_.priority)
+        if (hits[static_cast<int>(m)]) return m;
     return RadioMood::OpenRoad;
 }
 
@@ -136,15 +149,34 @@ RadioMood RadioMoodClassifier::update(const RadioTelemetry& t) {
     const double kph = t.speed_mps * 3.6;
     ema(speed_ema_kph_, kph, cfg_.speed_tau_s);
 
-    // urban flag: a new value is taken only when the last change is urban_hold_s old
-    if (!started_) { urban_held_ = t.urban; urban_changed_t_ = t.t_s - cfg_.urban_hold_s; }
-    else if (t.urban != urban_held_ && t.t_s - urban_changed_t_ >= cfg_.urban_hold_s) { urban_held_ = t.urban; urban_changed_t_ = t.t_s; }
+    // road class and urban flag, filtered: unknown holds the last known class for road_hold_s, a change must persist (debounce)
+    if (!started_) {
+        road_ = t.road; urban_held_ = t.urban; road_known_t_ = t.road == RadioRoadClass::Unknown ? -1e9 : t.t_s;
+        road_pending_ = road_; urban_pending_ = t.urban;
+    } else if (t.road == RadioRoadClass::Unknown) {
+        if (t.t_s - road_known_t_ > cfg_.road_hold_s) { road_ = RadioRoadClass::Unknown; }
+    } else {
+        road_known_t_ = t.t_s;
+        if (t.road == road_) road_pending_ = road_;
+        else {
+            if (road_pending_ != t.road) { road_pending_ = t.road; road_pending_since_ = t.t_s; }
+            const bool leaving_fast = road_ == RadioRoadClass::Motorway && speed_ema_kph_ > cfg_.road_fast_kph;
+            const double need = road_ == RadioRoadClass::Unknown ? 0.0 : (leaving_fast ? cfg_.road_fast_debounce_s : cfg_.road_debounce_s);
+            if (t.t_s - road_pending_since_ >= need) { road_ = t.road; road_pending_ = road_; }
+        }
+        if (t.urban == urban_held_) urban_pending_ = urban_held_;
+        else {
+            if (urban_pending_ != t.urban) { urban_pending_ = t.urban; urban_pending_since_ = t.t_s; }
+            const bool leaving_fast = urban_held_ == false && road_ == RadioRoadClass::Motorway && speed_ema_kph_ > cfg_.road_fast_kph;
+            if (t.t_s - urban_pending_since_ >= (leaving_fast ? cfg_.road_fast_debounce_s : cfg_.urban_hold_s)) { urban_held_ = t.urban; urban_pending_ = urban_held_; }
+        }
+    }
 
     double typical = urban_held_ ? cfg_.typical_urban_kph : cfg_.typical_rural_kph;
-    if (t.road == RadioRoadClass::Motorway) typical = cfg_.typical_motorway_kph;
-    else if (t.road == RadioRoadClass::Urban) typical = cfg_.typical_urban_kph;
-    else if (t.road == RadioRoadClass::Rural) typical = cfg_.typical_rural_kph;
-    last_road_motorway_ = t.road == RadioRoadClass::Motorway;
+    if (road_ == RadioRoadClass::Motorway) typical = cfg_.typical_motorway_kph;
+    else if (road_ == RadioRoadClass::Urban) typical = cfg_.typical_urban_kph;
+    else if (road_ == RadioRoadClass::Rural) typical = cfg_.typical_rural_kph;
+    last_road_motorway_ = road_ == RadioRoadClass::Motorway;
 
     const double inst_aggr = clamp01(cfg_.throttle_w * clamp01(t.throttle) + cfg_.lat_w * std::min(std::fabs(t.lat_g) / cfg_.lat_ref_g, 1.0) +
                                      cfg_.long_w * std::min(std::fabs(t.long_g) / cfg_.long_ref_g, 1.0));
@@ -199,19 +231,31 @@ RadioMood RadioMoodClassifier::update(const RadioTelemetry& t) {
     if (!started_) intensity_ = target;
     else ema(intensity_, target, target > intensity_ ? cfg_.intensity_rise_s : cfg_.intensity_fall_s);
 
-    // hysteresis
+    // hysteresis by accumulated evidence: a mood whose rule holds gains dt, otherwise it leaks; it commits once its evidence reaches
+    // entry_s and the hold of the current mood is over (several short hits count, one flicker frame cannot reset them all)
     candidate_ = evaluate_rules();
     if (!started_) { hold_until_ = t.t_s; last_switch_t_ = t.t_s; }
-    if (candidate_ == mood_) {
-        has_pending_ = false;
-    } else {
-        if (!has_pending_ || pending_ != candidate_) { pending_ = candidate_; has_pending_ = true; pending_since_ = t.t_s; }
-        if (t.t_s - pending_since_ >= cfg_.entry_s[static_cast<int>(candidate_)] && t.t_s >= hold_until_) {
-            mood_ = candidate_;
-            has_pending_ = false;
-            hold_until_ = t.t_s + cfg_.min_hold_s;
-            last_switch_t_ = t.t_s;
-            ++switches_;
+    const auto hits = rule_hits();
+    for (int i = 0; i < kRadioMoodCount; ++i) {
+        const double cap = cfg_.entry_s[static_cast<std::size_t>(i)];
+        evidence_[static_cast<std::size_t>(i)] = hits[static_cast<std::size_t>(i)] ? std::min(cap, evidence_[static_cast<std::size_t>(i)] + dt)
+                                                                                   : std::max(0.0, evidence_[static_cast<std::size_t>(i)] - dt * cfg_.evidence_leak);
+    }
+    has_pending_ = candidate_ != mood_;
+    if (has_pending_ && (pending_ != candidate_)) { pending_ = candidate_; pending_since_ = t.t_s; }
+    if (t.t_s >= hold_until_) {
+        const bool own_rule_holds = hits[static_cast<int>(mood_)];
+        for (int k = 0; k <= static_cast<int>(cfg_.priority.size()); ++k) {
+            const RadioMood m = k < static_cast<int>(cfg_.priority.size()) ? cfg_.priority[static_cast<std::size_t>(k)] : RadioMood::OpenRoad;
+            if (m == mood_) { if (own_rule_holds) break; continue; } // the held mood keeps the slot against lower-priority ones while its rule holds
+            if (evidence_[static_cast<int>(m)] >= cfg_.entry_s[static_cast<int>(m)] && hits[static_cast<int>(m)]) {
+                mood_ = m;
+                has_pending_ = false;
+                hold_until_ = t.t_s + cfg_.min_hold_s;
+                last_switch_t_ = t.t_s;
+                ++switches_;
+                break;
+            }
         }
     }
     started_ = true;

@@ -897,3 +897,98 @@ TEST_CASE("radio: speaker profiles", "[radio][car_speakers]") {
     REQUIRE(def);
     CHECK(std::get<bool>(def->default_value));
 }
+
+// ---- kinks read from the owner's drive log (radio_mood_log.csv, 2026-12-10 21:29-21:35) -------------------------------------------
+// Sabotages (each makes its case fail): K1 road filter off (road_hold_s = road_debounce_s = urban_hold_s = 0, fast debounce 0) -> city_normal
+// on the trunk; K2 the evidence leak so high that only a continuous run counts -> autobahn never commits through flickering road frames;
+// K3 drift needs share AND linked slides again (drift_share_min 0.35, linked 3 via share > 1) -> no drift at share 0.3; K4 no rural
+// insane rule (rural_insane_speed_rel 99) -> no spirited at 277 km/h.
+namespace {
+// a trunk drive whose road match flickers: every 3 s one unknown frame run, every 5 s one frame of "?/track" (urban, unknown limit)
+Gen flickering_trunk(double mps) {
+    return [mps](double t, rg::RadioTelemetry& s) {
+        s.speed_mps = mps; s.road = rg::RadioRoadClass::Motorway; s.urban = false; s.throttle = 0.5;
+        const double a = std::fmod(t, 3.0), b = std::fmod(t, 5.0);
+        if (a < 0.4) s.road = rg::RadioRoadClass::Unknown;
+        if (b > 2.0 && b < 2.1) { s.road = rg::RadioRoadClass::Urban; s.urban = true; }
+    };
+}
+rg::RadioMoodConfig without_road_filter(rg::RadioMoodConfig c) {
+    c.road_hold_s = 0; c.road_debounce_s = 0; c.urban_hold_s = 0; c.road_fast_debounce_s = 0;
+    return c;
+}
+} // namespace
+
+TEST_CASE("radio mood: a flickering road match does not make a trunk drive a city drive", "[radio][radio_mood][mood_log]") {
+    auto run = [](rg::RadioMoodConfig cfg) {
+        Replay r(std::move(cfg));
+        int urban_frames = 0;
+        for (double t = 0; t < 120; t += 0.1) { // 101 km/h on a trunk, as in the log
+            rg::RadioTelemetry s; s.t_s = t; flickering_trunk(28)(t, s);
+            r.cls.update(s);
+            if (r.cls.features().urban) ++urban_frames;
+        }
+        return urban_frames + r.reached.count(rg::RadioMood::CityNormal) + r.reached.count(rg::RadioMood::CityInsane);
+    };
+    CHECK(run(mood_cfg()) == 0);
+    SECTION("K1 sabotage: filter off") { CHECK(run(without_road_filter(mood_cfg())) > 0); }
+}
+
+TEST_CASE("radio mood: sustained 220+ on a flickering trunk reaches the autobahn mood", "[radio][radio_mood][mood_log]") {
+    auto reached_at = [](rg::RadioMoodConfig cfg) {
+        Replay r(std::move(cfg));
+        for (double t = 0; t < 60; t += 0.1) {
+            rg::RadioTelemetry s; s.t_s = t; flickering_trunk(72)(t, s); // 259 km/h
+            r.cls.update(s);
+            if (r.cls.mood() == rg::RadioMood::AutobahnFlatOut) return t;
+        }
+        return 1e9;
+    };
+    CHECK(reached_at(mood_cfg()) <= 15.0);
+    SECTION("K2 sabotage: only a continuous candidate counts, no road hold") {
+        auto c = without_road_filter(mood_cfg());
+        c.evidence_leak = 1e6;
+        CHECK(reached_at(c) > 15.0);
+    }
+}
+
+TEST_CASE("radio mood: city rush on an unknown road does not hold the slot against a 500 km/h trunk drive", "[radio][radio_mood][mood_log]") {
+    Replay r(mood_cfg());
+    r.run(0, 40, cruise(35, rg::RadioRoadClass::Urban, true)); // 126 km/h in town: city_insane
+    CHECK(r.cls.mood() == rg::RadioMood::CityInsane);
+    r.run(40, 140, flickering_trunk(145)); // 520 km/h on the trunk
+    CHECK(r.cls.mood() == rg::RadioMood::AutobahnFlatOut);
+}
+
+TEST_CASE("radio mood: linked slides at a low drift share are a drift (OR rule)", "[radio][radio_mood][mood_log]") {
+    auto slides = [](double t, rg::RadioTelemetry& s) { // 0.6 s slides every 2 s, yaw flipping: share 0.3, linked 8-10 (the owner's 0.18-0.28 / 8-11)
+        s.speed_mps = 20; s.road = rg::RadioRoadClass::Rural; s.throttle = 0.6;
+        const int k = static_cast<int>(t / 2.0);
+        if (std::fmod(t, 2.0) < 0.6) { s.rear_slip_deg = 25; s.yaw_rate_rad_s = (k % 2 == 0) ? 0.8 : -0.8; }
+    };
+    auto drift_seen = [&](rg::RadioMoodConfig cfg) {
+        Replay r(std::move(cfg));
+        r.run(0, 80, slides);
+        return r.reached.count(rg::RadioMood::Drift) != 0;
+    };
+    CHECK(drift_seen(mood_cfg()));
+    SECTION("K3 sabotage: both thresholds required") {
+        auto c = mood_cfg();
+        c.drift_share_min = 0.35;
+        Replay r(c);
+        r.run(0, 20, slides);
+        CHECK(r.cls.features().drift_share < c.drift_share_min); // the share alone would not do
+        c.drift_linked_min = 50;
+        CHECK_FALSE(drift_seen(c));
+    }
+}
+
+TEST_CASE("radio mood: far above the road's speed outside town is spirited", "[radio][radio_mood][mood_log]") {
+    auto run = [](rg::RadioMoodConfig cfg) {
+        Replay r(std::move(cfg));
+        r.run(0, 60, cruise(77, rg::RadioRoadClass::Rural)); // 277 km/h on a 70 km/h primary (typical 100)
+        return r.cls.mood();
+    };
+    CHECK(run(mood_cfg()) == rg::RadioMood::Spirited);
+    SECTION("K4 sabotage: no such rule") { auto c = mood_cfg(); c.rural_insane_speed_rel = 99; CHECK(run(c) != rg::RadioMood::Spirited); }
+}

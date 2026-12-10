@@ -43,7 +43,14 @@ struct RadioMoodConfig {
     double throttle_w = 0.4, lat_w = 0.4, long_w = 0.2, lat_ref_g = 0.8, long_ref_g = 0.5;
     // drift sample: rear slip and yaw rate above these
     double drift_slip_deg = 10, drift_yaw_rad_s = 0.3, drift_window_s = 20, drift_link_gap_s = 4;
-    double urban_hold_s = 30;
+    // Road-class filtering (owner 2026-12-10, drive log): an unknown match keeps the last known class for road_hold_s; a changed class
+    // (and the urban flag) must persist road_debounce_s before it counts; leaving a motorway above road_fast_kph needs road_fast_debounce_s
+    // (a track beside a trunk road must not win for a frame). urban_hold_s = the debounce of the urban flag alone.
+    double urban_hold_s = 3, road_hold_s = 5, road_debounce_s = 2, road_fast_kph = 120, road_fast_debounce_s = 8;
+    // evidence per mood: a mood whose rule hits gains dt, otherwise it loses dt * evidence_leak; it commits at entry_s (no continuous run needed)
+    double evidence_leak = 0.5;
+    // a car this many times faster than the road's typical speed outside town is spirited even without hard driving
+    double rural_insane_speed_rel = 2.0;
     double night_sun_deg = -4;
     // road class from the OSM speed limit while no road-class feed exists (G3/G5): limit <= urban_limit -> urban, >= motorway_limit or unrestricted -> motorway
     double urban_limit_kph_max = 60, motorway_limit_kph_min = 110;
@@ -95,10 +102,19 @@ public:
     const RadioMoodConfig& config() const { return cfg_; }
 
 private:
+    std::array<bool, kRadioMoodCount> rule_hits() const; // every mood whose rule holds now (OpenRoad = none of the others)
     RadioMood evaluate_rules() const;
     RadioMoodConfig cfg_;
     bool started_ = false;
     bool last_road_motorway_ = false;
+    // road filter state
+    RadioRoadClass road_ = RadioRoadClass::Unknown;
+    double road_known_t_ = -1e9;          // last time a known class was seen
+    RadioRoadClass road_pending_ = RadioRoadClass::Unknown;
+    double road_pending_since_ = 0;
+    double urban_pending_since_ = 0;
+    bool urban_pending_ = false;
+    std::array<double, kRadioMoodCount> evidence_{};
     double last_t_ = 0;
     RadioMood mood_;
     RadioMood candidate_ = RadioMood::OpenRoad;
@@ -109,7 +125,6 @@ private:
     // smoothed state
     double speed_ema_kph_ = 0, aggression_ema_ = 0, intensity_ = 0;
     bool urban_held_ = false;
-    double urban_changed_t_ = -1e9;
     double idle_since_ = -1;
     // drift window: (t, drifting flag, yaw sign)
     struct DriftSample { double t; bool drifting; int sign; };

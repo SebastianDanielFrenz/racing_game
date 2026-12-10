@@ -329,3 +329,7 @@ known to the game, so a residential-class street with a >60 limit counts as Rura
   -> `radio_player.speakers`. The old global `inside_highpass_hz` of stations.json is gone. Setting `audio.radio_car_speakers` (Audio, default
   on, "Car speaker sound") switches the inside filter off; the outside muffling stays. Tests `[car_speakers]`, `G4` (preset resolution,
   sabotage: preset looked up by its own id), `[radio]` mix section.
+
+## Mood classifier fixes from the drive log (2026-12-10)
+
+Owner's `radio_mood_log.csv` showed: the road match flickering (unknown / a track beside a trunk), a 30 s urban latch, candidates that never reached their entry time, a drift rule that needed share AND linked slides, and no fast mood outside town. Now (all data in `data/radio/mood.json`): an unknown road keeps the last class for `road_hold_s` (5 s); a changed class / urban flag must persist `road_debounce_s` (2 s) / `urban_hold_s` (3 s), leaving a motorway above `road_fast_kph` (120) needs `road_fast_debounce_s` (8 s); a mood commits on accumulated evidence (gains dt while its rule holds, loses `evidence_leak` x dt otherwise, commits at `entry_s`), the held mood keeps the slot only while its own rule holds; drift = share > `drift_share_min` OR linked >= `drift_linked_min`; spirited also at speed_rel > `rural_insane_speed_rel` (2.0) outside town. Tests `[mood_log]` (each with a sabotage K1-K4).
