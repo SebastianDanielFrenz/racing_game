@@ -164,6 +164,7 @@ add_executable(rg_unit_tests
   test_hybrid_shift.cpp
   test_electric_mode.cpp
   test_radio.cpp
+  test_opus_stream.cpp
 )
 
 target_link_libraries(rg_unit_tests

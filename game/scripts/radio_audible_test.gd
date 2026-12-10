@@ -11,6 +11,7 @@ var _mode := "folder"
 var _dir := ""
 var _url := ""
 var _expect := ""
+var _wait := 0.0 # --wait=S: keep running S seconds and require that the radio moved on to a second track (end-of-track path)
 var _peak := -200.0
 var _hints: Array = []
 var _t0 := 0.0
@@ -26,6 +27,7 @@ func _initialize() -> void:
 		elif a.begins_with("--dir="): _dir = a.substr(6)
 		elif a.begins_with("--url="): _url = a.substr(6)
 		elif a.begins_with("--expect="): _expect = a.substr(9)
+		elif a.begins_with("--wait="): _wait = float(a.substr(7))
 	var f := FileAccess.open("user://radio_credentials.cfg", FileAccess.WRITE)
 	f.store_string("api_key = FAKEKEY-123\n")
 	f.close()
@@ -48,6 +50,13 @@ func _process(delta: float) -> bool:
 			_check(_hints.has("Radio: key rejected"), "the radio gives up with the 'key rejected' hint (hints: %s)" % str(_hints))
 			_check(started <= 3, "no skip storm: %d tracks picked" % started)
 			_check(_peak < -60.0, "silent (peak %.1f dB)" % _peak)
+			print("RADIO_AUDIBLE failures=%d" % _failures)
+			quit(1 if _failures > 0 else 0)
+			return true
+	elif _wait > 0.0:
+		if _t0 > _wait:
+			_check(_peak > -50.0, "audible (peak %.1f dB)" % _peak)
+			_check(started >= 2, "moved on to a second track after the first ended (%d picked)" % started)
 			print("RADIO_AUDIBLE failures=%d" % _failures)
 			quit(1 if _failures > 0 else 0)
 			return true

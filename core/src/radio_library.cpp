@@ -135,7 +135,7 @@ std::optional<RadioLibrary> scan_music_folder(const std::string& dir, std::strin
     for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
         if (!it->is_regular_file(ec)) continue;
         const std::string ext = lower(it->path().extension().string());
-        if (ext == ".mp3" || ext == ".ogg" || ext == ".wav") files.push_back(it->path());
+        if (ext == ".mp3" || ext == ".ogg" || ext == ".wav" || ext == ".opus") files.push_back(it->path());
     }
     std::sort(files.begin(), files.end());
     for (const auto& f : files) {

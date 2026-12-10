@@ -35,7 +35,7 @@ struct RadioConfig {
     // short HUD hints for a press the radio cannot serve yet (first use): source off / no key / no tracks / still loading
     std::string hint_no_source = "Radio: set source in Settings", hint_no_key = "Radio: no key", hint_no_tracks = "Radio: no tracks", hint_loading = "Radio: loading";
     // why a track could not start (shown when the radio gives up after max_consecutive_failures)
-    std::string hint_fetch_failed = "Radio: fetch failed", hint_auth = "Radio: key rejected", hint_format = "Radio: format", hint_no_audio = "Radio: no audio", hint_no_playable = "Radio: mp3/ogg/wav only";
+    std::string hint_fetch_failed = "Radio: fetch failed", hint_auth = "Radio: key rejected", hint_format = "Radio: format", hint_no_audio = "Radio: no audio", hint_no_playable = "Radio: no playable files";
     double retry_gap_s = 1.5; // between two failed attempts (no skip storm)
     std::vector<std::string> formats = {"mp3", "ogg", "wav"}; // what the adapter can decode
     std::vector<RadioStationDef> stations; // selectable stations after Auto

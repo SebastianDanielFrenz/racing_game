@@ -790,9 +790,9 @@ TEST_CASE("radio: the title comes with the Play command, formats are filtered", 
     rg::RadioLibrary lib;
     for (const char* f : {"mp3", "m4a", "ogg", "opus", "flac", "wav", ""}) { rg::RadioTrack t; t.id = std::string("t.") + f; t.ref = "/" + t.id; t.format = f; lib.tracks.push_back(t); }
     lib.finish();
-    CHECK(lib.retain_formats(r.radio.config().formats) == 4); // m4a, opus, flac and the unknown one
-    REQUIRE(lib.tracks.size() == 3);
-    for (const auto& t : lib.tracks) CHECK((t.format == "mp3" || t.format == "ogg" || t.format == "wav"));
+    CHECK(lib.retain_formats(r.radio.config().formats) == 3); // m4a, flac and the unknown one (opus is played since the Opus decoder)
+    REQUIRE(lib.tracks.size() == 4);
+    for (const auto& t : lib.tracks) CHECK((t.format == "mp3" || t.format == "ogg" || t.format == "wav" || t.format == "opus"));
     std::string err;
     auto doc = rg::parse_service_library(R"({"fields":["title","root","path"],"songs":[["A","m","x/a.m4a"],["B","m","x/b.MP3"],["C","m","noext"]]})", &err);
     REQUIRE(doc);

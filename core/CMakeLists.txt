@@ -112,6 +112,8 @@ add_library(rg_core STATIC
     src/settings.cpp
     src/lod_settings.cpp
     src/radio.cpp
+    src/audio_sniff.cpp
+    src/opus_stream.cpp
     src/radio_library.cpp
     src/radio_mood.cpp
     src/ui_theme.cpp
@@ -209,6 +211,9 @@ target_include_directories(rg_core
 # reopening this decision, add a second OBJECT library or per-source
 # COMPILE_OPTIONS for that one file.
 target_link_libraries(rg_core
+    PRIVATE
+        ogg
+        opus
     PUBLIC
         rg_crop_looks
         ps_core

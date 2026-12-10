@@ -271,3 +271,21 @@ What exists, where it differs from the plan above, and how it is checked. The de
 - Tests: `[radio][failure]` (gap, give-up hint, formats), `radio_audible_test.gd` (ffmpeg-made mp3 / ogg / m4a / flac / opus / junk mp3
   through a folder and through `tools/radio_fake_service.py` serving real files, Radio bus peak meter above silence; `--expect=gate`:
   login page instead of audio -> "key rejected" after 3 tries, silent).
+
+### Opus (2026-12-11, after the format probe)
+
+The owner's AtriHord library (media-dl.ksfhost.de, probed read-only) is ~95 % Ogg Opus (.opus 3208, .mka 1085 = remuxed Ogg served as
+audio/ogg, 22 of 25 sampled Opus and 3 AAC; .m4a 240 = AAC; 1 wav; no mp3/ogg). Godot 4.7.2 cannot decode Opus, so the game now does:
+- `rg::OpusStream` (core/include/rg/opus_stream.h; libopus 1.5.2 + libogg 1.3.5, static, pinned FetchContent, SIMD intrinsics off for
+  clang-cl; BSD-3-Clause, data/credits.json `libopus_libogg`): the compressed file (a few MB) is kept and decoded on demand in small reads
+  - 48 kHz stereo float, pre-skip and end trim exact, output gain applied. Streaming was chosen over a full decode into an
+  AudioStreamWAV: a 3-minute stereo track would be ~35 MB (float PCM 70 MB) of resident memory per player, two players overlap while
+  crossfading, and decoding is ~1 ms per 0.5 s so the main thread can feed it.
+- `RgOpusDecoder` (godot_ext) + `radio_player.gd`: the Opus track plays through an `AudioStreamGenerator` (0.5 s buffer) fed each frame
+  from the decoder; the track ends when the decoder is done and the generator buffer drained.
+- `rg::sniff_audio_format` picks the decoder from the leading bytes (a service `.mka` is Ogg Opus), also detects login pages (HTML / JSON).
+  AAC (.m4a and the few AAC `.mka`) is not played: .m4a is dropped at pick time (`formats` in stations.json: mp3 ogg wav opus mka), an AAC
+  `.mka` fails once with "format" and the back-off applies. Server-side transcoding (option B) is not built.
+- Tests: `[opus]` (tests/data/radio fixtures: exact length, waveform alignment to the source sine, bit-identical for any read size,
+  speed, refusals, sniffing; recorded sabotage: pre-skip off -> waveform check fails), `radio_audible_test.gd` with real Opus
+  (`.opus` folder, fake service serving .opus/.mka/.m4a, `--wait` = moves on to the next track after one ends).

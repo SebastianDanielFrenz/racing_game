@@ -154,6 +154,7 @@ func stop_all() -> void:
 	_fades = [0.0, 0.0]
 	_fade_targets = [0.0, 0.0]
 	_pending_play = {}
+	_opus = [null, null]
 
 func source_enabled() -> bool:
 	return radio != null and _config_source != "off"
@@ -231,6 +232,8 @@ func _process(delta: float) -> void:
 	var commands: Array = radio.tick(_telemetry(delta), _drive_input())
 	for c in commands:
 		_run_command(c)
+	_pump_opus(0)
+	_pump_opus(1)
 	_update_fades(delta)
 	_apply_mix()
 	_watch_track_end()
@@ -367,12 +370,32 @@ func _play_bytes(bytes: PackedByteArray, name: String, c: Dictionary) -> void:
 	if looks_like_html(bytes):
 		_track_failed(FAIL_AUTH, "got a web page, not audio", 200, bytes.size(), fmt)
 		return
-	var stream := decode_audio(bytes, name)
-	if stream == null:
-		_track_failed(FAIL_FORMAT, "cannot decode", 200, bytes.size(), fmt)
+	# the container is read from the bytes, never from the extension (a service .mka is an Ogg Opus remux)
+	var sniffed := RgOpusDecoder.sniff(bytes)
+	var opus: RgOpusDecoder = null
+	var stream: AudioStream = null
+	if sniffed == "opus":
+		opus = RgOpusDecoder.new()
+		var oerr := opus.open(bytes)
+		if oerr != "":
+			_track_failed(FAIL_FORMAT, oerr, 200, bytes.size(), sniffed)
+			return
+		var gen := AudioStreamGenerator.new()
+		gen.mix_rate = float(opus.get_sample_rate())
+		gen.buffer_length = 0.5
+		stream = gen
+	elif sniffed == "html":
+		_track_failed(FAIL_AUTH, "got a web page, not audio", 200, bytes.size(), sniffed)
 		return
+	elif RgOpusDecoder.is_playable_format(sniffed) or sniffed == "unknown":
+		# unknown leading bytes (e.g. an MP3 without a tag): fall back to the extension
+		stream = decode_audio(bytes, "x." + {"ogg_vorbis": "ogg", "mp3": "mp3", "wav": "wav"}.get(sniffed, fmt))
+	if stream == null:
+		_track_failed(FAIL_FORMAT, "cannot decode", 200, bytes.size(), sniffed)
+		return
+	fmt = sniffed
 	_started_at = _clock
-	_log("RG_RADIO track ok bytes=%d format=%s length_s=%.1f" % [bytes.size(), fmt, stream.get_length()])
+	_log("RG_RADIO track ok bytes=%d format=%s length_s=%.1f" % [bytes.size(), fmt, opus.get_length() if opus != null else stream.get_length()])
 	var text := str(c.get("now_playing", ""))
 	if text != "":
 		now_playing.emit(text, 4.0)
@@ -386,7 +409,10 @@ func _play_bytes(bytes: PackedByteArray, name: String, c: Dictionary) -> void:
 	_fade_targets[next] = 1.0
 	_fade_rates[next] = 1.0 / maxf(float(c.get("fade_s", 2.5)), 0.05)
 	p.volume_db = -80.0
+	_opus[next] = opus
 	p.play()
+	if opus != null:
+		_pump_opus(next)
 
 const FAIL_FETCH := 0
 const FAIL_AUTH := 1
@@ -454,6 +480,30 @@ static func _decode_wav(b: PackedByteArray) -> AudioStreamWAV:
 	w.data = data
 	return w
 
+# Opus tracks are decoded a few frames at a time into the player's AudioStreamGenerator (a 3-minute track never exists as PCM).
+var _opus: Array = [null, null]
+
+func _pump_opus(i: int) -> void:
+	var dec: RgOpusDecoder = _opus[i]
+	var p := _players[i]
+	if dec == null or not p.playing:
+		return
+	var pb := p.get_stream_playback() as AudioStreamGeneratorPlayback
+	if pb == null:
+		return
+	var n := pb.get_frames_available()
+	if n > 0 and not dec.is_finished():
+		pb.push_buffer(dec.read(n))
+	elif dec.is_finished() and n >= int(p.stream.mix_rate * p.stream.buffer_length) - 64:
+		# decoder done and the generator buffer drained: the track has ended
+		_opus[i] = null
+		p.stop()
+		_on_player_finished(i)
+
+func _opus_remaining(i: int) -> float:
+	var dec: RgOpusDecoder = _opus[i]
+	return dec.get_length() - dec.get_position() if dec != null else -1.0
+
 func _on_player_finished(index: int) -> void:
 	if index == _active and radio != null and _pending_play.is_empty():
 		if _clock - _started_at < 1.5:
@@ -467,8 +517,10 @@ func _watch_track_end() -> void:
 	var p := _players[_active]
 	if not p.playing or p.stream == null:
 		return
-	var length := p.stream.get_length()
-	if length > 0.0 and length - p.get_playback_position() < 2.5 and _clock - _last_end_check > 1.0:
+	var left := _opus_remaining(_active)
+	var length := p.stream.get_length() if left < 0.0 else 1.0
+	var remaining := length - p.get_playback_position() if left < 0.0 else left
+	if length > 0.0 and remaining < 2.5 and _clock - _last_end_check > 1.0:
 		_last_end_check = _clock
 		if _config_source == "folder" and bool(radio.get_state(_clock).get("playing", false)):
 			radio.on_track_ended()
