@@ -2084,6 +2084,8 @@ func _apply_vehicle(sel: Dictionary) -> void:
 	_hud.vehicle_name = VEHICLE_NAME
 	if _telemetry != null:
 		_telemetry.vehicle_name = VEHICLE_NAME
+	if _radio != null:
+		_radio.vehicle_name = VEHICLE_NAME  # Auto read a stale name -> never valid telemetry -> always "parked"
 	_gauge.set_vehicle_name(VEHICLE_NAME)
 	_seat_ui.vehicle_name = VEHICLE_NAME
 	if str(sel.get("warning", "")) != "":
