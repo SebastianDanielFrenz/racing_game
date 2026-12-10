@@ -2425,7 +2425,7 @@ func _configure_radio() -> void:
 		"source": str(_shell.get_setting("radio.source")),
 		"folder": str(_shell.get_setting("radio.folder")),
 		"service_url": str(_shell.get_setting("radio.service_url")),
-		"volume": float(_shell.get_setting("radio.volume")),
+		"volume": float(_shell.get_setting("audio.radio_volume")),
 		"station": int(_shell.get_setting("radio.station")),
 		"power": bool(_shell.get_setting("radio.power")),
 	})
@@ -2451,7 +2451,7 @@ func radio_state_changed() -> void:
 		return
 	_shell.set_setting("radio.power", bool(st.get("power", false)))
 	_shell.set_setting("radio.station", int(st.get("station", 0)))
-	_shell.set_setting("radio.volume", float(st.get("volume", 0.7)))
+	_shell.set_setting("audio.radio_volume", float(st.get("volume", 0.7)))
 	_shell.save_settings()
 
 func _on_radio_now_playing(text: String, seconds: float) -> void:
@@ -2852,7 +2852,7 @@ func _apply_setting(key: String) -> void:
 			_director.set_body_motion_strength(float(value))
 		"audio.master_volume", "audio.engine_volume", "audio.tyre_volume", "audio.wind_volume":
 			_apply_audio_settings()
-		"radio.volume":
+		"audio.radio_volume":
 			if _radio != null and _radio.radio != null:
 				_radio.radio.set_volume(float(value))
 		"radio.source", "radio.folder", "radio.service_url":

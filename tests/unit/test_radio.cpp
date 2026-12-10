@@ -395,7 +395,7 @@ TEST_CASE("radio settings: the source is chosen in settings, default off", "[rad
     CHECK(src->applies_live); // live since 2026-12-11: no world reload for the music settings
     CHECK(rg::find_setting("radio.folder")->applies_live);
     CHECK(rg::find_setting("radio.service_url")->applies_live);
-    CHECK(rg::find_setting("radio.volume"));
+    CHECK(rg::find_setting("audio.radio_volume"));
     CHECK(rg::find_setting("radio.api_key") == nullptr); // the key never lives in settings.json
 }
 
