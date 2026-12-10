@@ -8,6 +8,6 @@
     "audio_premium":   {"highpass_hz": 40, "lowpass_hz": 17000, "gain_db": 0,  "eq_db": [3, 2, 0, 0, 0, -0.5],     "source": "[AS] factory premium: full range with a gentle bass lift (the preference-driven shelf)"},
     "audio_component": {"highpass_hz": 28, "lowpass_hz": 18000, "gain_db": 0,  "eq_db": [4, 2.5, 0, 0, -0.5, 0],    "source": "[AS] component speakers + small sub: deep, tight bass, clear treble"},
     "audio_hifi":      {"source": "[AS] flat by definition: no filter, no EQ, no gain - the radio is the file"},
-    "audio_boomy":     {"highpass_hz": 24, "lowpass_hz": 12000, "gain_db": -3, "eq_db": [9, 7, 2, -1.5, -1, -2],  "source": "[AS] a large boxed sub: strong bass boom, recessed mids; the gain trim keeps the total level near the others"}
+    "audio_boomy":     {"highpass_hz": 24, "lowpass_hz": 12000, "gain_db": 0,  "eq_db": [9, 7, 2, -1.5, -1, -2],  "source": "[AS] a large boxed sub: strong bass boom, recessed mids; no gain trim, the bass boost sits ON TOP of the level (owner 2026-12-11)"}
   }
 }

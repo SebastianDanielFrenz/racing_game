@@ -858,6 +858,7 @@ TEST_CASE("radio: speaker profiles", "[radio][car_speakers]") {
     CHECK(t->find("audio_basic")->highpass_hz > t->find("audio_premium")->highpass_hz);
     CHECK(t->find("audio_boomy")->eq_db[0] > t->find("audio_premium")->eq_db[0]);
     CHECK(t->find("audio_basic")->lowpass_hz < t->find("audio_premium")->lowpass_hz);
+    CHECK(t->find("audio_boomy")->gain_db >= 0); // the bass boost is on top of the level, never a trim (S1 sabotage: -3)
     // fitting: no slot = flat; empty slot = muted; a part without a profile = flat
     CHECK_FALSE(rg::speaker_profile_for(*t, false, "audio_basic"));
     const auto none = rg::speaker_profile_for(*t, true, "");
