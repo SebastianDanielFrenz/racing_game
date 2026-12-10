@@ -1,0 +1,218 @@
+# In-car radio: plan (E9)
+
+Status: design only, 2026-12-10. Source: PLAN.md "Later: in-car radio" (owner request
+2026-09-26) and docs/next_steps_brief.md E9. The milestone order puts the radio after
+traffic ("do not start before traffic"). This plan is ready now, but when it starts is the
+owner's call.
+
+## 1. Goal and scope
+
+A car radio with several stations whose music follows how and where the player drives.
+Each station is a live internet stream or a music-service API. The owner's station is his
+own AtriHord music page (music.ksfhost.de). Players bring their own compatible service:
+endpoint and credentials go in settings. The game bundles and hosts no music.
+
+| In | Out |
+|---|---|
+| Mood classifier in `rg_core` (engine-neutral, unit-tested) | Music bundled with or hosted for the game |
+| Source interface with three kinds: live stream, AtriHord API, local folder | Spotify / Apple Music and similar DRM services (their SDKs forbid it) |
+| Station list, power, volume, next station, skip, and an Auto (mood) toggle | DJ voice, adverts, news, traffic reports |
+| Playback in the cabin: crossfade, ducking, outside-camera muffling | Beat-synced gameplay or visuals |
+| Short now-playing HUD line, cockpit radio controls through DriverActions | Server-side changes to AtriHord (only needed if open question Q2 says so) |
+| | Multiplayer-synced radio |
+
+Rules that apply throughout. Logic lives in `rg_core` and the Godot adapter only plays
+audio; a UE5 port must be able to reuse everything except playback. Game UI text stays a
+few words. Credentials never appear in logs.
+
+## 2. Mood model (`rg/radio_mood.h`, engine-neutral)
+
+**Inputs.** All are already available per frame: speed; mean rear slip angle and the
+peak tyre slip angle; yaw rate; lateral g (from the `chassis` telemetry); road class (G3);
+urban/rural (G5); time of day and sun elevation (TimeWeather); weather (rain, fog);
+throttle and brake; gear; drive mode. The classifier reads one plain
+`RadioTelemetry` struct. The adapter fills it, and tests fill it from recorded CSVs.
+
+**Features.** Each is a smoothed value with a time constant of several seconds:
+
+| Feature | Definition | Smoothing |
+|---|---|---|
+| `speed_rel` | speed / the road class's typical speed (urban 50, rural 100, motorway 130 km/h) | 5 s EMA |
+| `speed_abs` | km/h | 5 s EMA |
+| `drift` | share of the last 20 s with rear slip > 10 deg and \|yaw\| > 0.3 rad/s, plus a count of corners linked within 4 s of each other | windowed |
+| `aggression` | throttle-on fraction combined with peak lateral and longitudinal g | 10 s EMA |
+| `urban` | the G5 flag, held for 30 s on change | dwell |
+| `night` | sun elevation < -4 deg | none |
+| `weather` | rain or fog on | none |
+| `idle` | speed < 5 km/h for more than 20 s | none |
+
+**Moods.** The first five are the owner's examples. The last three are additions.
+
+| Mood | Rule (in priority order; the first match wins) |
+|---|---|
+| `drift` | drift share > 0.35 and at least 3 linked corners |
+| `city_insane` | urban and `speed_rel` > 1.8 |
+| `autobahn_flat_out` | motorway class and `speed_abs` > 220 |
+| `night_cruise` | night, `speed_rel` < 1.1, `aggression` low |
+| `city_normal` | urban, `speed_rel` <= 1.3 |
+| `open_road` (added) | rural or motorway, moderate speed: the default cruising mood |
+| `spirited` (added) | rural, high `aggression`, not drifting (a hard twisty road) |
+| `parked` (added) | `idle` (garage, traffic jam, sightseeing) |
+
+Rain and fog do not form a mood of their own. They shift `intensity` down and bias the
+query toward calmer music (see section 3).
+
+**Intensity** is a continuous value from 0 to 1, separate from the discrete mood. It is a
+weighted mix of `speed_rel`, `aggression` and `drift`, smoothed with a 3 s rise and an 8 s
+fall. Intensity steers choices inside a mood: energy or BPM band, loudness, and when to
+skip early. It never switches the mood itself.
+
+**Hysteresis and dwell.**
+- A new mood candidate must hold for its entry time before it replaces the current mood:
+  drift 6 s, city_insane 8 s, autobahn 10 s, the others 15 s.
+- The current mood then lasts at least 45 s.
+- Within a station, a mood change takes effect at the next track boundary. It only acts
+  sooner when the old and new mood are far apart (parked to drift, say). In that case the
+  track crossfades after at most 20 s.
+- Short events such as one slide, a 3 s overtake or a tunnel never flip the music.
+
+All thresholds live in `data/radio/mood.json` (`rg.radio_mood/1`, strict parse). Nothing
+is hard-coded (owner rule: limits are config).
+
+**Determinism and tests.** The radio is presentation only, so it needs no bit
+determinism and no hashing. It must still be reproducible: it is a pure function of the
+telemetry sequence and the config, and its clock comes from the input timestamps, never
+the wall clock. The tests replay recorded telemetry CSVs (night drive, Autobahn run, drift
+session, city at normal and at insane speed) and assert the mood timeline and the number
+of switches.
+
+## 3. Sources (`rg/radio_source.h`)
+
+The plan uses this interface. `rg_core` owns the selection logic; the adapter owns I/O.
+
+```
+struct RadioStation { id, name, kind (Stream | AtriHord | Folder), mood_tags[], ... };
+struct TrackRequest { station, mood, intensity, exclude_recent[] };
+struct TrackChoice  { url_or_path, title, artist, duration_s?, start_offset_s, gain_db };
+interface IRadioSource { pick(TrackRequest) -> TrackChoice | Pending | Unavailable; report_played(...); }
+```
+
+How a mood becomes music for each source kind:
+
+| Kind | Can it follow the mood? | Mapping |
+|---|---|---|
+| Live stream (Icecast/Shoutcast MP3/OGG URL) | Not within a station: the broadcaster decides what plays. | Each station carries `mood_tags` (e.g. a lo-fi station tagged `night_cruise, parked`). In Auto mode the radio changes station when the mood changes, at the same dwell, with a crossfade. With Auto off, the player's station stays. Now-playing comes from ICY metadata. |
+| AtriHord API (the owner's service) | Yes. | A `mood -> query` table in `data/radio/mood_queries.json`. Each entry holds a BPM band scaled by intensity, a style/genre list (Discogs styles from the genre pass) or a region of the genre map, an optional playlist id, and a loudness range. The client loads `/api/music/library` once, filters and picks locally, and streams `/api/media/file?root=..&path=..`. Per-song BPM (music_tempo.py) and LUFS (music_loudness.py) are measured server-side. Whether the library listing exposes them is unverified (Q2). Without them the table falls back to playlist ids per mood. |
+| Local folder (optional, R-radio 5) | Yes, roughly. | The player maps subfolders to moods (`night/`, `fast/`, ...). The adapter can decode mp3, ogg and wav. Tags are not read. |
+
+- **Settings.** A `radio.*` schema extension holds the station list (name, kind, URL,
+  mood tags), volume, Auto on/off and the last station. Credentials (the AtriHord
+  `X-API-Key`) are stored separately in `user://radio_credentials.cfg`, so they never sit
+  in settings.json and never land in a log or crash report. The settings screen shows
+  them as "set / not set" only. OS keychain storage is left for later.
+- **Failure and offline.** Connect timeout 5 s. On failure the station is marked "offline"
+  in the HUD and Auto moves to the next station that has matching tags. When no source
+  works the radio goes silent with the label "No signal". Nothing blocks the frame or
+  the physics thread. Retries back off (30 s, then 2 min, then 10 min). The AtriHord
+  library response is cached on disk to speed up starts, but no audio is cached.
+- **Played reports.** Calling `/api/music/played` is optional and off by default (Q5).
+
+## 4. Playback architecture
+
+| Piece | Where | Notes |
+|---|---|---|
+| Mood classifier, station logic, track selection, crossfade and duck *decisions* | `rg_core` `rg::Radio` | Ticked once per frame with telemetry. Emits commands: `Play(url, gain, fade_in)`, `FadeOut`, `SetGain`, `ShowNowPlaying`. |
+| HTTP fetch, decoding, mixing | Godot adapter `radio_player.gd` | Two `AudioStreamPlayer`s for A/B crossfade. Streams: HTTP body in chunks into `AudioStreamMP3`/`AudioStreamOggVorbis` (Godot 4 has no native HTTP streaming player; the adapter buffers ~3 s ahead through `HTTPClient` and feeds a generator; see Q3). API tracks: download the whole file to memory (typically 3-10 MB), then play. |
+| Binding | `godot_ext/src/rg_radio.*` | Converts Variants only. |
+
+- **Crossfade.** 2.5 s equal-power for track and station changes. A live stream fades in
+  once its buffer holds 1.5 s.
+- **Ducking.** The radio drops 4-6 dB while the engine is above 80 % load at high rpm (the
+  driver hears the engine) and while the horn sounds, with 200 ms attack and 1.5 s
+  release. It also drops for any future voice or navigation prompt. These are config
+  values. The radio never ducks the engine.
+- **Cabin acoustics.** The radio is an interior source.
+  - Inside the cabin (cockpit or driver-eye camera): direct, with a mild speaker EQ
+    (high-pass 80 Hz, gentle top shelf). Gain is master × radio volume × the player's
+    radio knob.
+  - Outside cameras (chase, drone, on foot): the existing `rg::CabinAcoustics` gains for
+    the fitted interior (shell open or closed) attenuate it, plus a 600-900 Hz low-pass,
+    so it sounds like music heard from outside a car. With roof or windows open, more of
+    it gets out.
+  - On foot, it attenuates with distance from the car.
+  - Spatial Sound (Atmos): the radio uses the normal stereo bed, not objects. That is
+    enough for v1.
+- **Cockpit controls.** New DriverActions ids: `radio_power`, `radio_next_station`,
+  `radio_prev_station`, `radio_skip` (API and folder sources only), `radio_volume`
+  (a Set level), and `radio_auto` (toggles mood following). They come from the keyboard
+  defaults (a free key cluster), the pad (none by default) and `CockpitMouse` on the
+  existing `radio` channel knob, which stops being purely cosmetic.
+- **HUD.** One line that appears for 4 s after a change, then hides: `FM 2 · Artist – Title`
+  or `AUTO · NIGHT`. Cockpit screens can show the same text later.
+- **Pause and menus.** The radio keeps playing in the pause menu at −10 dB. It stops on
+  quitting to the main menu.
+
+## 5. Licensing, attribution, privacy
+
+- The game ships no streams and no station list beyond empty defaults. Players add the
+  URLs. Rights to the streams stay with the player and the broadcaster, and the credits
+  screen says so in one line.
+- Now-playing shows the station name and the stream's ICY title as published. Nothing
+  is recorded, re-broadcast or cached to disk.
+- The owner's AtriHord station needs his own credentials. A shipped build contains no
+  key.
+- Privacy:
+  - Logs record "radio: station 3 connected / failed (timeout)". They never record URLs
+    with query strings, keys or `Remote-User` headers.
+  - API keys are redacted in the settings export.
+  - Played reports are off by default.
+
+## 6. Increments
+
+| Inc | What | Done when | Test | Model |
+|---|---|---|---|---|
+| R-radio 0 | Architecture review of this plan plus the `rg::Radio` / `IRadioSource` headers (no logic) | Owner answers Q1-Q6; headers compile | build only | Opus |
+| R-radio 1 | Mood classifier, `mood.json`, telemetry recorder CSV | All 8 moods are reached on recorded drives; short events do not switch | `rg_unit_tests [radio_mood]`: replays 5 recorded CSVs and checks the mood timeline and switch count; sabotage with dwell 0 must fail | Sonnet |
+| R-radio 2 | Station model, settings schema, credentials file, `FakeSource` (in-memory tracks with tags and BPM) | Selection honours mood, intensity, recent-track exclusion and fallback | `[radio]` unit tests with `FakeSource`: crossfade/duck command sequence, offline fallback, no key in any log line | Sonnet |
+| R-radio 3 | Godot playback: live stream (buffered HTTP), crossfade, ducking, cabin and outside-camera filter, HUD line, DriverActions radio ids | A real Icecast test stream plays in the cockpit, changes station in Auto, and muffles in chase cam | headless `radio_player_test.gd` against a local fake HTTP server (WAV/OGG served from the test dir; no internet in CI); manual drive check | Sonnet |
+| R-radio 4 | AtriHord source: library fetch and cache, mood query table, file streaming, optional played report | The owner's library follows night/Autobahn/drift drives | unit: query selection on a recorded library JSON fixture (redacted); live check by the owner | Sonnet (Opus review of the auth path) |
+| R-radio 5 | Local-folder source | Subfolders map to moods | unit with a temp folder of short OGGs | Haiku |
+| R-radio 6 | Settings UI for stations (add/edit/test connection), credits line | A player adds a stream without editing files | `settings` GUI test | Haiku |
+
+Each increment adds its CLAUDE.md map line. Its rationale goes to the vault (one RACE
+ticket for the mood model and one for sources and credentials).
+
+## 7. Open questions for the owner (asked once)
+
+1. **Start time.** Keep "not before traffic", or allow R-radio 1-2 (pure `rg_core`, no
+   audio) earlier as filler work? *Recommended: allow R-radio 1-2 earlier; playback waits
+   for traffic.*
+2. **AtriHord API for the game.** The library listing may not carry per-song BPM, LUFS or
+   styles, even though the server measures them. Expose them in `/api/music/library`, or
+   add a small `/api/music/radio/pick?mood=..`? *Recommended: expose the measured fields
+   in the library (read-only, cheap); do the picking client-side so any compatible
+   service works the same way.*
+3. **Auth path.** Does an `X-API-Key` request pass Authelia forward auth on
+   music.ksfhost.de, or does the game need a dedicated bypass route? *Recommended: allow
+   `X-API-Key` for `/api/music/*` and `/api/media/file` only.*
+4. **Stream decoding.** Accept Godot-side buffered decoding (MP3/OGG only; AAC/HLS streams
+   unsupported), or add a native decoder (e.g. miniaudio, which physics_sim already uses
+   in its tools) for AAC/HLS? *Recommended: Godot-side for v1; native decoder only if
+   wanted stations need AAC.*
+5. **Played reports.** Should the game report plays to AtriHord (listening history,
+   radios)? *Recommended: off by default, a single setting.*
+6. **Auto default and override.** Is Auto (mood following) on by default, and does a
+   manual station pick turn it off until re-enabled? *Recommended: Auto on by default; a
+   manual pick pauses Auto for that drive.*
+
+## Owner decisions (2026-12-10)
+
+| Question | Decision |
+|---|---|
+| Start before traffic | Yes: build the whole feature now. |
+| Track information | Our choice; custom AtriHord endpoints are allowed. |
+| Login (X-API-Key past Authelia) | Yes. |
+| Internet radio | Out for now (no live-stream source). |
+| Play reports | Never tell the server what was played. |
+| Stations | "Auto" plus selectable invented station names, each bound to a mood or a playlist. Switchable while driving. |
+| Source | Chosen in the settings screen only (local folder or music service), never while driving. |
