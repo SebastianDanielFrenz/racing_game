@@ -240,6 +240,33 @@ func _on_library_response(result: int, code: int, _headers_in: PackedStringArray
 
 # --- frame -----------------------------------------------------------------------------------------------------------------
 var _logged_mood := ""
+# Owner 2026-12-10 ("make sure you can extract them easily"): every mood event also goes to user://radio_mood_log.csv, one
+# row per event, flushed at once, appended across runs (session = the start time of this run). Read it with
+# tools/radio_mood_log.ps1 or any spreadsheet. Rows: a "switch" changed the mood; a "candidate" row is the rules pointing
+# somewhere new while the entry/hold times still hold the old mood.
+const MOOD_CSV := "user://radio_mood_log.csv"
+const MOOD_CSV_HEADER := "time,event,t_s,mood,candidate,speed_kph,speed_rel,aggression,drift_share,drift_linked,road,limit_kph,urban,night,weather,idle,station,track,session"
+var _mood_csv: FileAccess
+var _logged_session := Time.get_datetime_string_from_system()
+var _now_playing_text := ""
+
+func _mood_csv_row(fields: Array) -> void:
+	if _mood_csv == null:
+		var fresh := not FileAccess.file_exists(MOOD_CSV)
+		_mood_csv = FileAccess.open(MOOD_CSV, FileAccess.READ_WRITE if not fresh else FileAccess.WRITE)
+		if _mood_csv == null:
+			return
+		_mood_csv.seek_end()
+		if fresh:
+			_mood_csv.store_line(MOOD_CSV_HEADER)
+	var cells := PackedStringArray()
+	for f in fields:
+		var v := str(f)
+		if v.contains(",") or v.contains("\"") or v.contains("\n"):
+			v = "\"" + v.replace("\"", "\"\"").replace("\n", " ") + "\""
+		cells.append(v)
+	_mood_csv.store_line(",".join(cells))
+	_mood_csv.flush()
 var _logged_candidate := ""
 
 # Owner 2026-12-10: Auto's mood switches go to the log, with the inputs behind them. A changed candidate (the rules' choice
@@ -253,6 +280,11 @@ func _log_mood(t: Dictionary) -> void:
 	var what := "switch" if mood != _logged_mood else "candidate"
 	_logged_mood = mood
 	_logged_candidate = cand
+	_mood_csv_row([Time.get_datetime_string_from_system(), what, "%.1f" % _clock, mood, cand, "%.1f" % float(s.get("speed_kph", 0.0)),
+		"%.3f" % float(s.get("speed_rel", 0.0)), "%.3f" % float(s.get("aggression", 0.0)), "%.3f" % float(s.get("drift_share", 0.0)),
+		str(int(s.get("drift_linked", 0))), ["unknown", "urban", "rural", "motorway"][clampi(int(t.get("road", 0)), 0, 3)],
+		str(t.get("limit_kph", "")) + ("/" + str(t.get("highway", "")) if str(t.get("highway", "")) != "" else ""), str(s.get("urban", false)), str(s.get("night", false)), str(s.get("weather", false)),
+		str(s.get("idle", false)), str(s.get("station_name", "")), _now_playing_text, str(_logged_session)])
 	print("RG_RADIO_MOOD %s t=%.1f mood=%s candidate=%s speed=%.0f km/h rel=%.2f aggr=%.2f drift=%.2f/%d road=%s urban=%s night=%s weather=%s idle=%s" % [
 		what, _clock, mood, cand, float(s.get("speed_kph", 0.0)), float(s.get("speed_rel", 0.0)), float(s.get("aggression", 0.0)),
 		float(s.get("drift_share", 0.0)), int(s.get("drift_linked", 0)), ["unknown", "urban", "rural", "motorway"][clampi(int(t.get("road", 0)), 0, 3)], str(s.get("urban", false)),
@@ -306,6 +338,8 @@ func _telemetry(delta: float) -> Dictionary:
 		var info: Dictionary = radio.road_from_osm(int(limit.get("highway_rank", -1)), kind, float(limit.get("kph", 0.0)))
 		t["road"] = int(info.get("road", 0))
 		t["urban"] = bool(info.get("urban", false))
+		t["limit_kph"] = ("none" if kind == 2 else ("%.0f" % float(limit.get("kph", 0.0)) if kind == 1 else "?"))
+		t["highway"] = str(limit.get("highway", ""))
 	if sky_controller != null and sky_controller.get("sky") != null:
 		t["sun_deg"] = float(sky_controller.sky.get_state().get("sun_elevation_deg", 45.0))
 	if simulation.has_method("get_weather_state"):
@@ -502,6 +536,7 @@ func _poll_measure() -> void:
 func _begin_playback(stream: AudioStream, opus: RgOpusDecoder, c: Dictionary, gain_db: float, fmt: String) -> void:
 	_started_at = _clock
 	var text := str(c.get("now_playing", ""))
+	_now_playing_text = text
 	if text != "":
 		now_playing.emit(text, 4.0)
 	var next := 1 - _active
