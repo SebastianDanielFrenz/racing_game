@@ -133,6 +133,7 @@ func reset_tick_window() -> void:
 # One Label per read-out line (perf, 2026-10-15): setting a Label's text re-shapes all of its text, so one ~30-line
 # label re-shaped every line 20 times a second although most lines did not change. Each line now has its own child
 # Label of "Readout", placed at the line pitch the single label used, and its text is only set when it changed.
+var debug_text := false # owner 2026-12-11: the top-left read-out is off by default, Numpad 5 toggles it (main.gd)
 var _line_labels: Array[Label] = []
 var _line_pitch := 0.0
 var _line_colour: Variant = null # the drive-mode tint, or null = the theme's colour
@@ -223,6 +224,9 @@ func _process_body(_delta: float) -> void:
 
 	_update_prompt(mode)
 
+	_label.visible = debug_text
+	if not debug_text:
+		return
 	var lines := PackedStringArray()
 	lines.append("racing_game R9 - mode: %s   world: %s (%s)   car: %s" % [
 		mode.get("mode", "?"), mode.get("world_kind", "?"), mode.get("world_phase", "?"), mode.get("vehicle_control", "?")])

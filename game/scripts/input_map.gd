@@ -98,6 +98,7 @@ var _cockpit_mode := false
 var _world_input_active := true
 var _log_marker_count := 0
 var _telemetry_toggle_count := 0
+var _debug_text_toggle_count := 0
 # In-car radio edge presses since the last consume_radio(): action id -> count.
 const RADIO_ACTIONS := ["radio_power", "radio_next_station", "radio_prev_station", "radio_auto", "radio_skip", "radio_volume_up", "radio_volume_down"]
 var _radio_counts := {}
@@ -349,6 +350,7 @@ func _clear_edges() -> void:
 	driver_actions.discard_pending()
 	_log_marker_count = 0
 	_telemetry_toggle_count = 0
+	_debug_text_toggle_count = 0
 	_radio_counts.clear()
 	_telemetry_tab_steps = 0
 	_shift_up_count = 0
@@ -431,6 +433,8 @@ func poll() -> void:
 		_log_marker_count += 1
 	if _edge("telemetry_toggle", held.call("telemetry_toggle")):
 		_telemetry_toggle_count += 1
+	if _edge("debug_text_toggle", held.call("debug_text_toggle")):
+		_debug_text_toggle_count += 1
 	for radio_action in RADIO_ACTIONS:
 		if _edge(radio_action, held.call(radio_action)):
 			_radio_counts[radio_action] = int(_radio_counts.get(radio_action, 0)) + 1
@@ -639,6 +643,12 @@ func advance_cabin(sim: Node, snapshot: Dictionary, delta: float, enabled: bool,
 
 func sync_ignition(value: float) -> void:
 	_ignition_on = value != 0
+
+# Top-left debug read-out toggle (owner 2026-12-11: off by default, Numpad 5).
+func consume_debug_text_toggle() -> int:
+	var count := _debug_text_toggle_count
+	_debug_text_toggle_count = 0
+	return count
 
 # Telemetry overlay (RACE-13): toggle presses and the net tab steps since the last call.
 func consume_telemetry_toggle() -> int:

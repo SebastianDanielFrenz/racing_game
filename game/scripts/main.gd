@@ -2469,6 +2469,8 @@ func get_radio() -> Node:
 # Telemetry overlay (RACE-13): the toggle and tab presses are consumed every frame (a press in a menu never arrives later);
 # the switch and the last tab live in the settings file (graphics.telemetry_overlay / graphics.telemetry_tab).
 func _telemetry_input(in_drive: bool) -> void:
+	if _input_map.consume_debug_text_toggle() % 2 == 1 and _hud != null:
+		_hud.debug_text = not _hud.debug_text
 	var toggles: int = _input_map.consume_telemetry_toggle()
 	var steps: int = _input_map.consume_telemetry_tab_steps()
 	if _telemetry == null or not in_drive:

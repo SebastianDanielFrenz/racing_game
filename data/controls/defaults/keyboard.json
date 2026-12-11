@@ -53,6 +53,7 @@
     "switch_world": [{"type": "key", "key": "F8"}],
     "log_marker": [{"type": "key", "key": "Delete"}],
     "telemetry_toggle": [{"type": "key", "key": "F1"}],
+    "debug_text_toggle": [{"type": "key", "key": "Kp 5"}],
     "radio_power": [{"type": "key", "key": "Period"}],
     "radio_next_station": [{"type": "key", "key": "Slash"}],
     "radio_prev_station": [{"type": "key", "key": "Semicolon"}],
