@@ -7,15 +7,6 @@
   },
   "presets": [
     {
-      "id": "a5_south",
-      "name": "A5 south of the Frankfurter Kreuz",
-      "description": "A5 southbound towards Darmstadt, about 9 km south of the Frankfurter Kreuz (needs the Frankfurt drive home).",
-      "x": 7235.0,
-      "y": -21000.0,
-      "yaw_deg": -81.0,
-      "source": "Roads coordinator 2026-12-11: UTM 32 E 471235 N 5538000 (49.993633 N 8.598683 E) minus the session origin; heading 171 deg compass = -81 deg here"
-    },
-    {
       "id": "world_spawn",
       "name": "World spawn",
       "description": "The start point named in the world configuration.",
@@ -74,6 +65,16 @@
       "yaw_deg": -88.2,
       "measured_max_grade_pct": 4.17,
       "source": "150 m along OSM way 23446704 (A 5 southbound carriageway, centreline) from its northern end; yaw = direction to the point 60 m further; grade from route_check over the next 1.6 km against rhein-main-corridor-r2 (0 NoData samples, 0 tile misses)"
+    },
+    {
+      "id": "a5_south",
+      "name": "A5 south of the Frankfurter Kreuz",
+      "description": "A5 southbound towards Darmstadt, about 9 km south of the Frankfurter Kreuz (needs the Frankfurt drive home).",
+      "x": 7235.0,
+      "y": -21000.0,
+      "yaw_deg": -81.0,
+      "measured_max_grade_pct": 0.37,
+      "source": "Roads coordinator 2026-12-11: UTM 32 E 471235 N 5538000 (49.993633 N 8.598683 E) minus the session origin; heading 171 deg compass = -81 deg here; grade = rg_unit_tests 'spawn presets: every preset is drivable on the real store' on the Frankfurt store (60 m ahead, max 0.365 %, 0 NoData), 2026-12-12"
     }
   ]
 }
