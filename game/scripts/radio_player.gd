@@ -71,6 +71,7 @@ func _ready() -> void:
 		radio = null
 		set_process(false)
 		return
+	_load_history()
 	_setup_audio()
 	_http_library = HTTPRequest.new()
 	_http_library.timeout = 30.0
@@ -249,6 +250,25 @@ const MOOD_CSV_HEADER := "time,event,t_s,mood,candidate,speed_kph,speed_rel,aggr
 var _mood_csv: FileAccess
 var _logged_session := Time.get_datetime_string_from_system()
 var _now_playing_text := ""
+var _pick_meta := ""   # genre and bpm of the track picked last, for the mood CSV
+
+# Played-recently memory across restarts (owner 2026-12-11: the same song every start). Local file only, never sent anywhere.
+const HISTORY_PATH := "user://radio_history.json"
+func _load_history() -> void:
+	var entries: Array = []
+	if FileAccess.file_exists(HISTORY_PATH):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(HISTORY_PATH))
+		if parsed is Array:
+			for e in parsed:
+				if e is Dictionary and e.has("ref") and e.has("t"):
+					entries.append({"ref": str(e["ref"]), "t": float(e["t"])})
+	radio.set_history(entries, Time.get_unix_time_from_system())
+
+func _save_history() -> void:
+	var f := FileAccess.open(HISTORY_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(radio.get_history()))
+		f.close()
 
 func _mood_csv_row(fields: Array) -> void:
 	if _mood_csv == null:
@@ -284,7 +304,7 @@ func _log_mood(t: Dictionary) -> void:
 		"%.3f" % float(s.get("speed_rel", 0.0)), "%.3f" % float(s.get("aggression", 0.0)), "%.3f" % float(s.get("drift_share", 0.0)),
 		str(int(s.get("drift_linked", 0))), ["unknown", "urban", "rural", "motorway"][clampi(int(t.get("road", 0)), 0, 3)],
 		str(t.get("limit_kph", "")) + ("/" + str(t.get("highway", "")) if str(t.get("highway", "")) != "" else ""), str(s.get("urban", false)), str(s.get("night", false)), str(s.get("weather", false)),
-		str(s.get("idle", false)), str(s.get("station_name", "")), _now_playing_text, str(_logged_session)])
+		str(s.get("idle", false)), str(s.get("station_name", "")), _now_playing_text + (" [" + _pick_meta + "]" if _pick_meta != "" else ""), str(_logged_session)])
 	print("RG_RADIO_MOOD %s t=%.1f mood=%s candidate=%s speed=%.0f km/h rel=%.2f aggr=%.2f drift=%.2f/%d road=%s urban=%s night=%s weather=%s idle=%s" % [
 		what, _clock, mood, cand, float(s.get("speed_kph", 0.0)), float(s.get("speed_rel", 0.0)), float(s.get("aggression", 0.0)),
 		float(s.get("drift_share", 0.0)), int(s.get("drift_linked", 0)), ["unknown", "urban", "rural", "motorway"][clampi(int(t.get("road", 0)), 0, 3)], str(s.get("urban", false)),
@@ -383,6 +403,9 @@ func _drive_input() -> Dictionary:
 func _run_command(c: Dictionary) -> void:
 	match str(c.get("kind", "")):
 		"play":
+			_log("RG_RADIO_PICK " + str(c.get("pick_log", "")))
+			_pick_meta = "%s %d bpm" % [str(c.get("genre", "?")), int(c.get("bpm", 0.0))]
+			_save_history()
 			_start_track(c)
 		"fade_out":
 			_fade_out_active(float(c.get("fade_s", 2.5)))

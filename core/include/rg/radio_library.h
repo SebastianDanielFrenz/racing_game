@@ -31,6 +31,7 @@ struct RadioTrack {
     double gain_db = std::numeric_limits<double>::quiet_NaN(); // the service's own gain (its target differs): not used
     double level_ceiling_lufs = std::numeric_limits<double>::quiet_NaN(); // service: the loudness at which the true peak reaches 0 dBTP
     std::string genre, category;
+    bool genre_inferred = false; // no genre of its own: taken from the artist's other tracks (RadioLibrary::finish)
     std::string format;    // lower-case file extension without the dot ("mp3"); "" = unknown
     std::vector<std::string> tags; // lower-case names of the playlists / folders the track is in
 };
@@ -39,7 +40,7 @@ struct RadioLibrary {
     std::vector<RadioTrack> tracks;
     std::vector<std::string> groups; // every lower-case tag that occurs, sorted
     bool empty() const { return tracks.empty(); }
-    void finish(); // builds `groups`
+    void finish(); // builds `groups`; fills a missing genre from the artist's most common genre in the library
     // Drops the tracks whose format is not in `formats` (what the adapter can decode); returns how many were dropped.
     size_t retain_formats(const std::vector<std::string>& formats);
 };
@@ -84,7 +85,8 @@ std::optional<RadioLibrary> scan_music_folder(const std::string& dir, std::strin
 // ---- mood -> query -----------------------------------------------------------------------------------------------------
 struct RadioMoodQuery {
     double bpm_lo = 0, bpm_hi = 0;          // the target band; the target inside it is lo + (hi - lo) * intensity
-    std::vector<std::string> styles;        // substrings of the track genre (lower-case)
+    std::vector<std::string> styles;        // substrings of the track genre (lower-case): a match adds genre_weight
+    std::vector<std::string> avoid_styles;  // a track with such a genre is never picked while any other candidate exists
     std::vector<std::string> categories;    // exact category ids
     std::vector<std::string> groups;        // playlist / folder names (lower-case)
     std::optional<std::pair<double, double>> lufs; // preferred loudness range
@@ -96,6 +98,12 @@ struct RadioQueryTable {
     double target_lufs = -6;      // every track with a known level and peak is brought to this ...
     double peak_ceiling_dbfs = 0; // ... unless the boost would take its peak above this
     double max_gain_db = 40, min_gain_db = -60;
+    // scoring weights (owner 2026-12-11: genre decides inside the BPM band): bpm_weight is the best BPM fit, genre_weight a matching style
+    double bpm_weight = 1.5, genre_weight = 4.0, group_weight = 2.5, category_weight = 1.5, lufs_weight = 0.3;
+    // softmax temperature of the pick among the best top_k (higher = more variety)
+    double temperature = 1.0;
+    // played-recently memory (the adapter keeps it across restarts): penalty = history_penalty * 0.5^(age_h / history_half_life_h)
+    double history_penalty = 12.0, history_half_life_h = 4.0;
     LoudnessLaw law() const { return {target_lufs, peak_ceiling_dbfs, min_gain_db, max_gain_db}; }
 };
 std::optional<RadioQueryTable> parse_radio_query_table(const std::string& json_text, std::string* err);
@@ -106,11 +114,13 @@ struct TrackRequest {
     double intensity = 0.5;
     std::string group;                      // when set: a station bound to a playlist / folder instead of a mood
     std::vector<std::string> exclude_recent; // track ids
+    std::vector<std::pair<std::string, double>> history; // (track ref, hours since it was played), from the persisted history
 };
 struct TrackChoice {
     const RadioTrack* track = nullptr;
     double gain_db = 0;
     bool matched = true; // false: nothing fit the mood and a fallback track was taken
+    struct Parts { double bpm = 0, genre = 0, group = 0, category = 0, lufs = 0, history = 0, penalty = 0; bool avoided = false; double total() const { return bpm + genre + group + category + lufs + history + penalty; } } parts;
 };
 // A tiny deterministic generator (xorshift64*), so a picked sequence is reproducible from the seed.
 struct RadioRng {
@@ -119,7 +129,8 @@ struct RadioRng {
     std::uint64_t next() { s ^= s >> 12; s ^= s << 25; s ^= s >> 27; return s * 0x2545F4914F6CDD1Dull; }
     double unit() { return static_cast<double>(next() >> 11) / 9007199254740992.0; }
 };
-double score_track(const RadioTrack& t, const RadioMoodQuery& q, double intensity);
+double score_track(const RadioTrack& t, const RadioMoodQuery& q, double intensity); // without history; default weights
+TrackChoice::Parts score_parts(const RadioTrack& t, const RadioMoodQuery& q, double intensity, const RadioQueryTable& tab);
 TrackChoice pick_track(const RadioLibrary& lib, const RadioQueryTable& table, const TrackRequest& req, RadioRng& rng);
 
 // ---- credentials -------------------------------------------------------------------------------------------------------

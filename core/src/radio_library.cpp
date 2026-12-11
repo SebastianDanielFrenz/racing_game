@@ -6,6 +6,8 @@
 #include <cctype>
 #include <cmath>
 #include <filesystem>
+#include <map>
+#include <random>
 #include <set>
 
 namespace rg {
@@ -35,6 +37,16 @@ size_t RadioLibrary::retain_formats(const std::vector<std::string>& formats) {
 }
 
 void RadioLibrary::finish() {
+    // a track with no genre takes its artist's most common genre from the other tracks (flagged genre_inferred)
+    std::map<std::string, std::map<std::string, int>> by_artist;
+    for (const auto& t : tracks) if (!t.genre.empty() && !t.artist.empty()) ++by_artist[lower(t.artist)][t.genre];
+    for (auto& t : tracks) {
+        if (!t.genre.empty() || t.artist.empty()) continue;
+        const auto it = by_artist.find(lower(t.artist));
+        if (it == by_artist.end()) continue;
+        int best = 0;
+        for (const auto& [g, n] : it->second) if (n > best) { best = n; t.genre = g; t.genre_inferred = true; }
+    }
     std::set<std::string> g;
     for (auto& t : tracks) {
         std::sort(t.tags.begin(), t.tags.end());
@@ -177,11 +189,32 @@ std::optional<RadioQueryTable> parse_radio_query_table(const std::string& text, 
     if (doc->contains("peak_ceiling_dbfs") && (!detail::get_number(*doc, "peak_ceiling_dbfs", t.peak_ceiling_dbfs) || t.peak_ceiling_dbfs > 3 || t.peak_ceiling_dbfs < -20)) return fail("bad peak_ceiling_dbfs");
     if (!detail::get_number(*doc, "max_gain_db", t.max_gain_db) || !detail::get_number(*doc, "min_gain_db", t.min_gain_db) || t.min_gain_db > t.max_gain_db)
         return fail("bad gain limits");
+    if (auto w = doc->find("weights"); w != doc->end()) {
+        if (!w->is_object()) return fail("bad weights");
+        struct W { const char* k; double* d; double lo, hi; };
+        const W ws[] = {{"bpm", &t.bpm_weight, 0, 20}, {"genre", &t.genre_weight, 0, 50}, {"group", &t.group_weight, 0, 50}, {"category", &t.category_weight, 0, 50},
+                        {"lufs", &t.lufs_weight, 0, 20}, {"temperature", &t.temperature, 0.05, 20}};
+        for (auto k = w->begin(); k != w->end(); ++k) {
+            bool known = false;
+            for (const auto& x : ws) if (k.key() == x.k) { known = true; if (!k.value().is_number() || k.value().get<double>() < x.lo || k.value().get<double>() > x.hi) return fail(std::string("bad weight ") + x.k); *x.d = k.value().get<double>(); }
+            if (!known) return fail("unknown weight '" + k.key() + "'");
+        }
+    }
+    if (auto h = doc->find("history"); h != doc->end()) {
+        if (!h->is_object()) return fail("bad history");
+        for (auto k = h->begin(); k != h->end(); ++k) {
+            if (!k.value().is_number()) return fail("bad history value");
+            const double x = k.value().get<double>();
+            if (k.key() == "penalty" && x >= 0 && x <= 200) t.history_penalty = x;
+            else if (k.key() == "half_life_h" && x > 0 && x <= 1000) t.history_half_life_h = x;
+            else return fail("bad history key '" + k.key() + "'");
+        }
+    }
     auto moods = doc->find("moods");
     if (moods == doc->end() || !moods->is_object()) return fail("missing moods");
     for (auto it = doc->begin(); it != doc->end(); ++it)
         if (it.key() != "format" && it.key() != "min_score" && it.key() != "top_k" && it.key() != "target_lufs" && it.key() != "peak_ceiling_dbfs" && it.key() != "max_gain_db" &&
-            it.key() != "min_gain_db" && it.key() != "moods" && it.key() != "source")
+            it.key() != "min_gain_db" && it.key() != "moods" && it.key() != "source" && it.key() != "weights" && it.key() != "history")
             return fail("unknown key '" + it.key() + "'");
     int seen = 0;
     for (auto it = moods->begin(); it != moods->end(); ++it) {
@@ -190,13 +223,13 @@ std::optional<RadioQueryTable> parse_radio_query_table(const std::string& text, 
         RadioMoodQuery& q = t.moods[static_cast<int>(*mood)];
         const auto& o = it.value();
         for (auto k = o.begin(); k != o.end(); ++k)
-            if (k.key() != "bpm" && k.key() != "styles" && k.key() != "categories" && k.key() != "groups" && k.key() != "lufs")
+            if (k.key() != "bpm" && k.key() != "styles" && k.key() != "categories" && k.key() != "groups" && k.key() != "lufs" && k.key() != "avoid_styles")
                 return fail("unknown key '" + k.key() + "' in " + it.key());
         auto bpm = o.find("bpm");
         if (bpm == o.end() || !bpm->is_array() || bpm->size() != 2 || !(*bpm)[0].is_number() || !(*bpm)[1].is_number()) return fail("bad bpm in " + it.key());
         q.bpm_lo = (*bpm)[0].get<double>(); q.bpm_hi = (*bpm)[1].get<double>();
         if (q.bpm_lo < 0 || q.bpm_hi < q.bpm_lo || q.bpm_hi > 400) return fail("bad bpm band in " + it.key());
-        for (auto [key, dst] : {std::pair<const char*, std::vector<std::string>*>{"styles", &q.styles}, {"categories", &q.categories}, {"groups", &q.groups}}) {
+        for (auto [key, dst] : {std::pair<const char*, std::vector<std::string>*>{"styles", &q.styles}, {"avoid_styles", &q.avoid_styles}, {"categories", &q.categories}, {"groups", &q.groups}}) {
             auto a = o.find(key);
             if (a == o.end()) continue;
             if (!a->is_array()) return fail(std::string("bad ") + key + " in " + it.key());
@@ -219,18 +252,23 @@ std::optional<RadioQueryTable> load_radio_query_table(const std::string& path, s
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-double score_track(const RadioTrack& t, const RadioMoodQuery& q, double intensity) {
-    double s = 0;
+TrackChoice::Parts score_parts(const RadioTrack& t, const RadioMoodQuery& q, double intensity, const RadioQueryTable& tab) {
+    TrackChoice::Parts p;
     if (t.bpm > 0 && q.bpm_hi > 0) {
         const double target = q.bpm_lo + (q.bpm_hi - q.bpm_lo) * std::clamp(intensity, 0.0, 1.0);
         const double width = (q.bpm_hi - q.bpm_lo) * 0.5 + 12.0;
-        s += 1.5 * std::max(0.0, 1.0 - std::fabs(t.bpm - target) / width);
+        p.bpm = tab.bpm_weight * std::max(0.0, 1.0 - std::fabs(t.bpm - target) / width);
     }
-    for (const auto& st : q.styles) if (!st.empty() && t.genre.find(st) != std::string::npos) { s += 2.0; break; }
-    for (const auto& c : q.categories) if (!t.category.empty() && t.category == c) { s += 1.5; break; }
-    for (const auto& g : q.groups) if (std::find(t.tags.begin(), t.tags.end(), g) != t.tags.end()) { s += 2.5; break; }
-    if (q.lufs && std::isfinite(t.level_lufs) && t.level_lufs >= q.lufs->first && t.level_lufs <= q.lufs->second) s += 0.3;
-    return s;
+    for (const auto& st : q.styles) if (!st.empty() && t.genre.find(st) != std::string::npos) { p.genre = tab.genre_weight; break; }
+    for (const auto& st : q.avoid_styles) if (!st.empty() && t.genre.find(st) != std::string::npos) { p.avoided = true; p.penalty = -100.0; break; }
+    for (const auto& c : q.categories) if (!t.category.empty() && t.category == c) { p.category = tab.category_weight; break; }
+    for (const auto& g : q.groups) if (std::find(t.tags.begin(), t.tags.end(), g) != t.tags.end()) { p.group = tab.group_weight; break; }
+    if (q.lufs && std::isfinite(t.level_lufs) && t.level_lufs >= q.lufs->first && t.level_lufs <= q.lufs->second) p.lufs = tab.lufs_weight;
+    return p;
+}
+double score_track(const RadioTrack& t, const RadioMoodQuery& q, double intensity) {
+    static const RadioQueryTable defaults;
+    return score_parts(t, q, intensity, defaults).total();
 }
 
 namespace {
@@ -238,14 +276,17 @@ double gain_for(const RadioTrack& t, const RadioQueryTable& tab) {
     // Levelling law of rg/loudness.h from the service's measurement; NaN (not measured, or no peak) = the player measures it.
     return loudness_gain_db(tab.law(), t.level_lufs, t.level_ceiling_lufs - t.level_lufs);
 }
-const RadioTrack* weighted_pick(std::vector<std::pair<double, const RadioTrack*>>& pool, int k, RadioRng& rng) {
-    std::stable_sort(pool.begin(), pool.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+struct Cand { double score; const RadioTrack* t; TrackChoice::Parts parts; };
+const Cand& weighted_pick(std::vector<Cand>& pool, int k, double temperature, RadioRng& rng) {
+    std::stable_sort(pool.begin(), pool.end(), [](const auto& a, const auto& b) { return a.score > b.score; });
     if (static_cast<int>(pool.size()) > k) pool.resize(static_cast<size_t>(k));
+    // softmax over the best k: a good candidate usually wins, a slightly worse one sometimes does (variety), a far worse one never
+    const double top = pool.front().score, T = std::max(temperature, 0.05);
     double total = 0;
-    for (const auto& p : pool) total += p.first + 0.5; // +0.5 keeps zero-score fallbacks pickable
+    for (const auto& c : pool) total += std::exp((c.score - top) / T);
     double r = rng.unit() * total;
-    for (const auto& p : pool) { r -= p.first + 0.5; if (r <= 0) return p.second; }
-    return pool.back().second;
+    for (const auto& c : pool) { r -= std::exp((c.score - top) / T); if (r <= 0) return c; }
+    return pool.back();
 }
 } // namespace
 
@@ -253,13 +294,28 @@ TrackChoice pick_track(const RadioLibrary& lib, const RadioQueryTable& tab, cons
     TrackChoice out;
     if (lib.tracks.empty()) return out;
     const std::set<std::string> recent(req.exclude_recent.begin(), req.exclude_recent.end());
-    auto build = [&](bool respect_recent, auto&& include) {
-        std::vector<std::pair<double, const RadioTrack*>> pool;
+    std::map<std::string, double> age_h;
+    for (const auto& [ref, h] : req.history) { auto it = age_h.find(ref); if (it == age_h.end() || h < it->second) age_h[ref] = h; }
+    auto history_penalty = [&](const RadioTrack& t) {
+        const auto it = age_h.find(t.ref);
+        return it == age_h.end() ? 0.0 : -tab.history_penalty * std::pow(0.5, std::max(0.0, it->second) / tab.history_half_life_h);
+    };
+    auto take = [&](std::vector<Cand>& pool, bool matched) {
+        const Cand& c = weighted_pick(pool, tab.top_k, tab.temperature, rng);
+        return TrackChoice{c.t, gain_for(*c.t, tab), matched, c.parts};
+    };
+    // include(t, base score, parts) decides whether the track is a candidate; the ranking score adds the history penalty (a track
+    // played recently stays a candidate, but only wins when nothing else fits)
+    auto build = [&](bool respect_recent, bool allow_avoided, auto&& include) {
+        std::vector<Cand> pool;
         for (const auto& t : lib.tracks) {
             if (respect_recent && recent.count(t.id)) continue;
-            double s;
-            if (!include(t, s)) continue;
-            pool.emplace_back(s, &t);
+            TrackChoice::Parts parts;
+            double s = 0;
+            if (!include(t, s, parts)) continue;
+            if (parts.avoided && !allow_avoided) continue;
+            parts.history = history_penalty(t);
+            pool.push_back({s + parts.history + parts.penalty, &t, parts});
         }
         return pool;
     };
@@ -267,21 +323,34 @@ TrackChoice pick_track(const RadioLibrary& lib, const RadioQueryTable& tab, cons
     if (!req.group.empty()) {
         const std::string g = lower(req.group);
         for (bool rr : {true, false}) {
-            auto pool = build(rr, [&](const RadioTrack& t, double& s) { s = 0; return std::find(t.tags.begin(), t.tags.end(), g) != t.tags.end(); });
-            if (!pool.empty()) { const RadioTrack* t = weighted_pick(pool, tab.top_k, rng); return {t, gain_for(*t, tab), true}; }
+            auto pool = build(rr, true, [&](const RadioTrack& t, double& s, TrackChoice::Parts&) { s = 0; return std::find(t.tags.begin(), t.tags.end(), g) != t.tags.end(); });
+            if (!pool.empty()) return take(pool, true);
         }
     } else {
-        // 2. a mood query
+        // 2. a mood query: never an avoided style while any other candidate exists, then the same without that rule
         const RadioMoodQuery& q = tab.moods[static_cast<int>(req.mood)];
-        for (bool rr : {true, false}) {
-            auto pool = build(rr, [&](const RadioTrack& t, double& s) { s = score_track(t, q, req.intensity); return s >= tab.min_score; });
-            if (!pool.empty()) { const RadioTrack* t = weighted_pick(pool, tab.top_k, rng); return {t, gain_for(*t, tab), true}; }
+        for (bool avoided : {false, true}) {
+            for (bool rr : {true, false}) {
+                auto pool = build(rr, avoided, [&](const RadioTrack& t, double& s, TrackChoice::Parts& parts) {
+                    parts = score_parts(t, q, req.intensity, tab);
+                    s = parts.bpm + parts.genre + parts.group + parts.category + parts.lufs;
+                    return s >= tab.min_score;
+                });
+                if (!pool.empty()) return take(pool, true);
+            }
         }
     }
-    // 3. fallback: anything not played recently, then anything
-    for (bool rr : {true, false}) {
-        auto pool = build(rr, [&](const RadioTrack&, double& s) { s = 0; return true; });
-        if (!pool.empty()) { const RadioTrack* t = weighted_pick(pool, tab.top_k, rng); return {t, gain_for(*t, tab), false}; }
+    // 3. fallback: anything not played recently and not avoided, then anything
+    {
+        const RadioMoodQuery& q = tab.moods[static_cast<int>(req.mood)];
+        for (bool avoided : {false, true}) for (bool rr : {true, false}) {
+            auto pool = build(rr, avoided, [&](const RadioTrack& t, double& s, TrackChoice::Parts& parts) {
+                if (req.group.empty()) parts = score_parts(t, q, req.intensity, tab);
+                s = 0; parts.bpm = parts.genre = parts.group = parts.category = parts.lufs = 0;
+                return true;
+            });
+            if (!pool.empty()) return take(pool, false);
+        }
     }
     return out;
 }

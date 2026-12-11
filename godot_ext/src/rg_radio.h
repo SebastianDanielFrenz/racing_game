@@ -34,6 +34,9 @@ public:
     void set_source_unavailable();
 
     godot::Array tick(const godot::Dictionary& telemetry, const godot::Dictionary& drive);
+    // played-recently memory (user://radio_history.json): [{ref, t}] with t = unix seconds; set before the first pick
+    void set_history(const godot::Array& entries, double unix_now);
+    godot::Array get_history() const;
     godot::Dictionary road_from_speed_limit(int kind, double kph) const; // {road:int, urban:bool}
     godot::Dictionary road_from_osm(int highway_rank, int kind, double kph) const; // the same, the way's highway tier first
 

@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <random>
 #include <set>
 
 namespace rg {
@@ -25,7 +27,7 @@ std::optional<RadioConfig> parse_radio_config(const std::string& text, std::stri
                         {"pause_db", &c.pause_db, -60, 0}, {"outside_lowpass_hz", &c.outside_lowpass_hz, 100, 20000},
                         {"outside_loss_db", &c.outside_loss_db, 0, 60}, {"foot_ref_m", &c.foot_ref_m, 0.1, 100}, {"foot_db_per_doubling", &c.foot_db_per_doubling, 0, 24},
                         {"default_volume", &c.default_volume, 0, 1}};
-    std::set<std::string> known = {"format", "recent_window", "max_consecutive_failures", "backoff_s", "seed", "auto_name", "no_signal_text", "stations", "source", "logo", "mood_logos", "hints", "formats", "retry_gap_s"};
+    std::set<std::string> known = {"format", "recent_window", "history_max", "max_consecutive_failures", "backoff_s", "seed", "auto_name", "no_signal_text", "stations", "source", "logo", "mood_logos", "hints", "formats", "retry_gap_s"};
     for (const auto& f : fields) known.insert(f.key);
     for (auto it = doc->begin(); it != doc->end(); ++it)
         if (!known.count(it.key())) return fail("unknown key '" + it.key() + "'");
@@ -37,6 +39,7 @@ std::optional<RadioConfig> parse_radio_config(const std::string& text, std::stri
     double v;
     if (!detail::get_number(*doc, "recent_window", v) || v < 0 || v > 1000) return fail("bad recent_window");
     c.recent_window = static_cast<int>(v);
+    if (doc->contains("history_max")) { if (!detail::get_number(*doc, "history_max", v) || v < 0 || v > 5000) return fail("bad history_max"); c.history_max = static_cast<int>(v); }
     if (!detail::get_number(*doc, "max_consecutive_failures", v) || v < 1 || v > 20) return fail("bad max_consecutive_failures");
     c.max_consecutive_failures = static_cast<int>(v);
     if (!detail::get_number(*doc, "seed", v) || v < 0) return fail("bad seed");
@@ -117,7 +120,7 @@ std::optional<RadioConfig> load_radio_config(const std::string& path, std::strin
 
 // ---------------------------------------------------------------------------------------------------------------------
 Radio::Radio(RadioConfig cfg, RadioMoodClassifier classifier, RadioQueryTable queries)
-    : cfg_(std::move(cfg)), classifier_(std::move(classifier)), queries_(std::move(queries)), rng_(cfg_.seed), volume_(cfg_.default_volume) {}
+    : cfg_(std::move(cfg)), classifier_(std::move(classifier)), queries_(std::move(queries)), rng_(cfg_.seed != 0 ? cfg_.seed : (static_cast<std::uint64_t>(std::random_device{}()) << 32) ^ std::random_device{}()), volume_(cfg_.default_volume) {}
 
 void Radio::set_source(const IRadioSource* source) { source_ = source; }
 void Radio::source_replaced() {
@@ -238,6 +241,7 @@ void Radio::start_next(Why why, std::vector<RadioCommand>& out) {
         else { req.group = d.group; req.intensity = d.intensity; }
     }
     req.exclude_recent = recent_;
+    for (const auto& e : history_) req.history.emplace_back(e.ref, std::max(0.0, (unix_base_ + now_ - e.unix_s) / 3600.0));
     const TrackChoice pick = pick_track(*lib, queries_, req, rng_);
     if (!pick.track) { no_signal_ = true; go_silent(out, true); show(cfg_.no_signal_text); retry_at_ = now_ + 5; return; }
     no_signal_ = false;
@@ -249,7 +253,19 @@ void Radio::start_next(Why why, std::vector<RadioCommand>& out) {
     p.gain_known = std::isfinite(pick.gain_db);
     p.gain_db = p.gain_known ? pick.gain_db : 0.0; p.fade_s = fade;
     p.now_playing = track_text(*pick.track);
+    p.genre = pick.track->genre; p.bpm = pick.track->bpm;
+    {
+        const auto& pt = pick.parts;
+        char buf[320];
+        std::snprintf(buf, sizeof buf, "mood=%s%s intensity=%.2f genre=%s%s bpm=%.0f score=%.2f bpm=%.2f genre=%.2f group=%.2f lufs=%.2f history=%.2f penalty=%.0f%s",
+                      station_ == 0 || cfg_.stations[static_cast<size_t>(station_ - 1)].mood ? radio_mood_name(req.mood) : "station", pick.matched ? "" : "(fallback)", req.intensity,
+                      pick.track->genre.empty() ? "-" : pick.track->genre.c_str(), pick.track->genre_inferred ? "(artist)" : "", pick.track->bpm, pt.total(), pt.bpm, pt.genre, pt.group + pt.category, pt.lufs,
+                      pt.history, pt.penalty, pt.avoided ? " AVOIDED" : "");
+        p.pick_log = std::string(buf) + " | " + pick.track->artist + " - " + pick.track->title;
+    }
     out.push_back(p);
+    history_.push_back({pick.track->ref, unix_base_ + now_});
+    while (static_cast<int>(history_.size()) > cfg_.history_max) history_.erase(history_.begin());
     playing_ = true;
     track_id_ = pick.track->id;
     play_started_ = now_;
@@ -301,6 +317,12 @@ std::vector<RadioCommand> Radio::tick(const RadioTelemetry& t, const RadioDriveI
         }
     }
     return out;
+}
+
+void Radio::set_history(std::vector<HistoryEntry> h, double unix_now) {
+    history_ = std::move(h);
+    while (static_cast<int>(history_.size()) > cfg_.history_max) history_.erase(history_.begin());
+    unix_base_ = unix_now - now_;
 }
 
 RadioMix Radio::mix(const RadioListener& l, bool paused, double master_volume) const {

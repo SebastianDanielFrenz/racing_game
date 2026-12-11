@@ -46,6 +46,23 @@ void RgRadio::set_source_off() {
     source_ = rg::RadioLibrarySource();
     if (radio_) radio_->set_source(&source_);
 }
+void RgRadio::set_history(const Array& entries, double unix_now) {
+    if (!radio_) return;
+    std::vector<rg::Radio::HistoryEntry> h;
+    for (int i = 0; i < entries.size(); ++i) {
+        const Dictionary d = entries[i];
+        if (!d.has("ref") || !d.has("t")) continue;
+        h.push_back({to_std(String(d["ref"])), static_cast<double>(d["t"])});
+    }
+    radio_->set_history(std::move(h), unix_now);
+}
+Array RgRadio::get_history() const {
+    Array out;
+    if (!radio_) return out;
+    for (const auto& e : radio_->history()) { Dictionary d; d["ref"] = from_std(e.ref); d["t"] = e.unix_s; out.push_back(d); }
+    return out;
+}
+
 void RgRadio::set_source_folder(const String& folder) {
     if (scanning_ && scan_.valid()) scan_.wait();
     source_.set_pending(rg::RadioSourceKind::Folder);
@@ -108,6 +125,7 @@ Array RgRadio::tick(const Dictionary& t, const Dictionary& drive) {
         case rg::RadioCmdKind::Play:
             e["kind"] = "play"; e["ref"] = from_std(c.ref); e["title"] = from_std(c.title); e["artist"] = from_std(c.artist);
             e["gain_db"] = c.gain_db; e["gain_known"] = c.gain_known; e["fade_s"] = c.fade_s; e["now_playing"] = from_std(c.now_playing);
+            e["pick_log"] = from_std(c.pick_log); e["genre"] = from_std(c.genre); e["bpm"] = c.bpm;
             break;
         case rg::RadioCmdKind::FadeOut: e["kind"] = "fade_out"; e["fade_s"] = c.fade_s; break;
         case rg::RadioCmdKind::ShowNowPlaying: e["kind"] = "show"; e["text"] = from_std(c.text); e["show_s"] = c.show_s; break;
@@ -251,6 +269,8 @@ void RgRadio::_bind_methods() {
     using godot::ClassDB;
     ClassDB::bind_method(D_METHOD("initialize", "data_dir"), &RgRadio::initialize);
     ClassDB::bind_method(D_METHOD("is_initialized"), &RgRadio::is_initialized);
+    ClassDB::bind_method(D_METHOD("set_history", "entries", "unix_now"), &RgRadio::set_history);
+    ClassDB::bind_method(D_METHOD("get_history"), &RgRadio::get_history);
     ClassDB::bind_method(D_METHOD("set_source_off"), &RgRadio::set_source_off);
     ClassDB::bind_method(D_METHOD("set_source_folder", "folder"), &RgRadio::set_source_folder);
     ClassDB::bind_method(D_METHOD("set_source_service_pending"), &RgRadio::set_source_service_pending);

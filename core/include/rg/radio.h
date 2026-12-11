@@ -30,7 +30,8 @@ struct RadioConfig {
     // mix (compute_radio_mix)
     double outside_lowpass_hz = 800, outside_loss_db = 14, foot_ref_m = 3, foot_db_per_doubling = 6;
     double default_volume = 0.7;
-    std::uint64_t seed = 7;
+    std::uint64_t seed = 7;   // 0 = a fresh seed from the OS every run (the shipped value; owner 2026-12-11: the same pick every start); tests give a fixed one
+    int history_max = 200;    // played tracks remembered across restarts (the adapter stores them)
     std::string auto_name = "Auto", no_signal_text = "No signal";
     // short HUD hints for a press the radio cannot serve yet (first use): source off / no key / no tracks / still loading
     std::string hint_no_source = "Radio: set source in Settings", hint_no_key = "Radio: no key", hint_no_tracks = "Radio: no tracks", hint_loading = "Radio: loading";
@@ -59,6 +60,8 @@ struct RadioCommand {
     RadioCmdKind kind = RadioCmdKind::Stop;
     std::string ref, title, artist; // Play
     std::string now_playing;        // Play: the HUD text to show once the track really starts
+    std::string pick_log;           // Play: why this track (mood, genre, bpm, score parts, history) for the RG_RADIO_PICK log line
+    std::string genre; double bpm = 0; // Play: for the mood CSV
     std::string text;               // ShowNowPlaying
     double gain_db = 0;             // Play: the track's levelling gain (0 and gain_known = false: the player measures it)
     bool gain_known = false;
@@ -139,6 +142,12 @@ public:
 
     RadioMix mix(const RadioListener& listener, bool paused, double master_volume) const;
 
+    // ---- played-recently memory across restarts (local only; the adapter stores it as user://radio_history.json) ----
+    struct HistoryEntry { std::string ref; double unix_s = 0; };
+    // `unix_now`: the wall clock at this call; entries keep wall-clock times so their age survives a restart
+    void set_history(std::vector<HistoryEntry> h, double unix_now);
+    const std::vector<HistoryEntry>& history() const { return history_; }
+
 private:
     enum class Why { Boundary, StationChange, Mood, Retry };
     void step_station(int dir);
@@ -166,6 +175,8 @@ private:
     int failures_ = 0, backoff_step_ = 0;
     double retry_at_ = 0;
     std::vector<std::string> recent_;
+    std::vector<HistoryEntry> history_;
+    double unix_base_ = 0; // wall-clock seconds at radio time 0
     std::string hud_text_;
     double hud_until_ = 0;
     std::string logo_id_;

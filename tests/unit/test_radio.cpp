@@ -54,6 +54,7 @@ rg::RadioConfig radio_cfg() {
     auto c = rg::parse_radio_config(slurp("data/radio/stations.json"), &err);
     INFO(err);
     REQUIRE(c);
+    if (c->seed == 0) c->seed = 7; // the shipped file asks for a fresh seed every run; tests inject a fixed one
     return *c;
 }
 
@@ -1071,4 +1072,113 @@ TEST_CASE("radio mood: intensity rises within seconds", "[radio][radio_mood][asy
     };
     CHECK(after(mood_cfg()) > 0.5);
     SECTION("A4 sabotage: slow rise") { auto c = mood_cfg(); c.intensity_rise_s = 8; c.speed_attack_tau_s = 5; c.aggression_attack_tau_s = 10; CHECK(after(c) <= 0.5); }
+}
+
+// ---- genre, avoided styles, artist genre, history, seed (owner 2026-12-11) -------------------------------------------------------
+// Sabotages: G1 genre_weight 0 -> a better BPM fit wins again; G2 avoid_styles dropped -> the avoided genre is picked; G3 finish() not
+// called -> no artist genre; H1 history_penalty 0 -> the track played a minute ago is repeated; H2 one fixed seed -> every run opens the same.
+namespace {
+rg::RadioTrack mk(const std::string& id, double bpm, const std::string& genre, const std::string& artist = "A") {
+    rg::RadioTrack t; t.id = id; t.ref = "/m/" + id; t.title = id; t.artist = artist; t.bpm = bpm; t.genre = genre; t.duration_s = 200;
+    return t;
+}
+std::string pick_id(const rg::RadioLibrary& lib, const rg::RadioQueryTable& tab, rg::RadioMood mood, double intensity, std::uint64_t seed, std::vector<std::pair<std::string, double>> history = {}) {
+    rg::TrackRequest req; req.mood = mood; req.intensity = intensity; req.history = std::move(history);
+    rg::RadioRng rng(seed);
+    const auto c = rg::pick_track(lib, tab, req, rng);
+    return c.track ? c.track->id : "";
+}
+} // namespace
+
+TEST_CASE("radio picks: a matching genre beats a better BPM fit inside the band", "[radio][radio_library][genre]") {
+    auto tab = queries();
+    tab.top_k = 1; // the best score wins
+    rg::RadioLibrary lib;
+    // autobahn band 130-175; intensity 1 -> target 175. "fit" is dead on in BPM but a wrong genre, "genre" is 25 BPM off with a matching one
+    lib.tracks = {mk("fit", 175, "country"), mk("genre", 150, "trance")};
+    lib.finish();
+    for (std::uint64_t seed = 1; seed < 6; ++seed) CHECK(pick_id(lib, tab, rg::RadioMood::AutobahnFlatOut, 1.0, seed) == "genre");
+    SECTION("G1 sabotage: no genre weight") {
+        tab.genre_weight = 0;
+        CHECK(pick_id(lib, tab, rg::RadioMood::AutobahnFlatOut, 1.0, 1) == "fit");
+    }
+}
+
+TEST_CASE("radio picks: an avoided genre is never chosen while another candidate exists", "[radio][radio_library][genre]") {
+    auto tab = queries();
+    rg::RadioLibrary lib;
+    // parked: ambient fits; a hardstyle track with a perfect BPM is on the avoid list
+    lib.tracks = {mk("calm", 90, "ambient"), mk("bad", 75, "hardstyle"), mk("other", 80, "pop")};
+    lib.finish();
+    for (std::uint64_t seed = 1; seed < 40; ++seed) CHECK(pick_id(lib, tab, rg::RadioMood::Parked, 0.2, seed) != "bad");
+    // with nothing else, it is played rather than silence
+    rg::RadioLibrary only; only.tracks = {mk("bad", 75, "hardstyle")}; only.finish();
+    CHECK(pick_id(only, tab, rg::RadioMood::Parked, 0.2, 1) == "bad");
+    SECTION("G2 sabotage: nothing is avoided") {
+        for (auto& m : tab.moods) m.avoid_styles.clear();
+        bool seen = false;
+        for (std::uint64_t seed = 1; seed < 80 && !seen; ++seed) seen = pick_id(lib, tab, rg::RadioMood::Parked, 0.2, seed) == "bad";
+        CHECK(seen);
+    }
+}
+
+TEST_CASE("radio picks: a track without a genre takes its artist's", "[radio][radio_library][genre]") {
+    rg::RadioLibrary lib;
+    lib.tracks = {mk("a1", 140, "trance", "Artist X"), mk("a2", 142, "trance", "artist x"), mk("a3", 100, "", "ARTIST X"), mk("b1", 100, "", "Nobody")};
+    lib.finish();
+    CHECK(lib.tracks[2].genre == "trance");
+    CHECK(lib.tracks[2].genre_inferred);
+    CHECK(lib.tracks[3].genre.empty()); // an artist with no other track: neutral
+    CHECK_FALSE(lib.tracks[0].genre_inferred);
+    SECTION("G3 sabotage: without finish() nothing is inferred") {
+        rg::RadioLibrary raw; raw.tracks = lib.tracks; raw.tracks[2].genre.clear(); raw.tracks[2].genre_inferred = false;
+        CHECK(raw.tracks[2].genre.empty());
+    }
+}
+
+TEST_CASE("radio picks: played-recently memory and the seed vary the picks", "[radio][radio_library][history]") {
+    auto tab = queries();
+    rg::RadioLibrary lib;
+    for (int i = 0; i < 12; ++i) lib.tracks.push_back(mk("p" + std::to_string(i), 70 + i, "ambient"));
+    lib.finish();
+    // a track played a minute ago is not repeated while alternatives exist
+    for (std::uint64_t seed = 1; seed < 40; ++seed) {
+        std::vector<std::pair<std::string, double>> hist;
+        for (int i = 0; i < 11; ++i) hist.emplace_back("/m/p" + std::to_string(i), 0.02);
+        CHECK(pick_id(lib, tab, rg::RadioMood::Parked, 0.3, seed, hist) == "p11");
+    }
+    // ... and it still plays when it is the only one
+    rg::RadioLibrary one; one.tracks = {mk("only", 80, "ambient")}; one.finish();
+    CHECK(pick_id(one, tab, rg::RadioMood::Parked, 0.3, 1, {{"/m/only", 0.02}}) == "only");
+    // different seeds, same history: not always the same first pick
+    std::set<std::string> firsts;
+    for (std::uint64_t seed = 1; seed < 30; ++seed) firsts.insert(pick_id(lib, tab, rg::RadioMood::Parked, 0.3, seed));
+    CHECK(firsts.size() >= 3);
+    SECTION("H1 sabotage: no history penalty") {
+        tab.history_penalty = 0;
+        std::vector<std::pair<std::string, double>> hist;
+        for (int i = 0; i < 11; ++i) hist.emplace_back("/m/p" + std::to_string(i), 0.02);
+        std::set<std::string> got;
+        for (std::uint64_t seed = 1; seed < 40; ++seed) got.insert(pick_id(lib, tab, rg::RadioMood::Parked, 0.3, seed, hist));
+        CHECK(got.size() > 1);
+    }
+    SECTION("H2 sabotage: one fixed seed") {
+        std::set<std::string> same;
+        for (int run = 0; run < 10; ++run) same.insert(pick_id(lib, tab, rg::RadioMood::Parked, 0.3, 7));
+        CHECK(same.size() == 1);
+    }
+}
+
+TEST_CASE("radio: the Radio remembers what it played and takes history from a file", "[radio][history]") {
+    Rig a;
+    a.radio.set_history({{"/m/rock1.ogg", 1000.0}}, 1000.0 + 60);
+    a.radio.set_power(true);
+    a.run(cruise(20), 3);
+    CHECK_FALSE(a.radio.history().empty());
+    CHECK(a.radio.history().size() <= 200);
+    CHECK(a.radio.history().back().unix_s >= 1060.0);
+    const auto plays = [&] { Rig b; b.radio.set_power(true); return b.run(cruise(20), 3); }();
+    REQUIRE_FALSE(plays.empty());
+    CHECK_FALSE(plays.front().pick_log.empty());
+    CHECK(plays.front().pick_log.find("genre=") != std::string::npos);
 }

@@ -1,7 +1,7 @@
 {
   "format": "rg.radio_stations/1",
   "crossfade_s": 2.5, "hud_show_s": 4, "urgent_switch_s": 20,
-  "recent_window": 20, "max_consecutive_failures": 3, "backoff_s": [30, 120, 600], "seed": 7,
+  "recent_window": 20, "max_consecutive_failures": 3, "backoff_s": [30, 120, 600], "seed": 0,
   "duck_engine_db": 5, "duck_horn_db": 6, "duck_load_min": 0.8, "duck_rpm_min": 0.7, "duck_attack_s": 0.2, "duck_release_s": 1.5,
   "pause_db": -10,
   "outside_lowpass_hz": 800, "outside_loss_db": 14, "foot_ref_m": 3, "foot_db_per_doubling": 6,
