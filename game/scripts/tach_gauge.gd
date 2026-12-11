@@ -47,6 +47,9 @@ const HybridDial := preload("res://scripts/hybrid_dial.gd")
 var _display_motor_rpm: float = 0.0
 var _speed_limit: Dictionary = {}
 var _thermal: Dictionary = {}
+# Nitrous kit (RgSimulation.get_vehicle_nitrous; present false / empty = no kit, nothing drawn).
+const NitrousBadge := preload("res://scripts/nitrous_badge.gd")
+var _nitrous: Dictionary = {}
 # Pedal inputs as sent to the sim this frame (RgSimulation.get_control, like hud.gd's debug lines); empty while the
 # driving inputs are not live (free cam, on foot, unattended car), which hides the pedal bars.
 var _pedals: Dictionary = {}
@@ -90,6 +93,7 @@ func _process_body(delta: float) -> void:
 
 		_speed_limit = _simulation.get_vehicle_speed_limit(vehicle_name)
 		_thermal = _simulation.get_vehicle_thermal(vehicle_name)
+		_nitrous = _simulation.get_vehicle_nitrous(vehicle_name) if _simulation.has_method("get_vehicle_nitrous") else {}
 		if _feed.misses == misses_before:
 			_gps_kmh = _simulation.get_vehicle_ground_speed_mps(vehicle_name) * 3.6
 		_pedals = {}
@@ -103,6 +107,7 @@ func _process_body(delta: float) -> void:
 		_last_pt = {}
 		_speed_limit = {}
 		_thermal = {}
+		_nitrous = {}
 		_pedals = {}
 	# Redraw only what changed on screen (perf, 2026-10-15): the dial (face, ticks, numbers, rings) is its own canvas
 	# item, recorded once per car / window size / drive-mode colour; the needle, gear, lamps, speed and bars are
@@ -186,7 +191,8 @@ func _dynamic_signature() -> Array:
 		int(_last_pt.get("battery_percent", 0)), int(_last_pt.get("battery_level", 0)), int(round(float(_last_pt.get("electric_power_kw",0)))), str(_last_pt.get("regen_label", "")),
 		int(round(GaugeLogic.clock_deg_for_rpm(_display_motor_rpm, float(_gauge_info.get("motor_dial_max_rpm", 0.0))) * 20.0)),
 		str(_last_pt.get("combustion_state", "Off")), bool(_last_pt.get("hybrid_charging",false)), int(round(10*float(_last_pt.get("fuel_cell_hydrogen_kg",0)))), int(round(float(_last_pt.get("fuel_cell_power_kw",0)))),
-		thermal, pedals, int(round(clampf(1.0 - float(_last_pt.get("clutch_engagement", 1.0)), 0.0, 1.0) * 400.0))]
+		thermal, pedals, int(round(clampf(1.0 - float(_last_pt.get("clutch_engagement", 1.0)), 0.0, 1.0) * 400.0)),
+		NitrousBadge.signature(_nitrous, t)]
 
 func _clock_rad(clock_deg: float) -> float:
 	return deg_to_rad(clock_deg - 90.0)
@@ -426,6 +432,8 @@ func _draw_body() -> void:
 	if _speed_limit.get("conditional", false):
 		_draw_centered_text(font, limit_pos + Vector2(limit_radius * 1.5, 0), "?", font_size_speed_unit, UiTheme.role(&"text"))
 
+	# N2O (cars with a kit only): a short word + bottle bar, left of the dial above the speed limit sign.
+	NitrousBadge.draw(self, font, center.x - radius * 1.55, center.y - radius * 0.42, _nitrous, int(round(14.0 * scale)), Vector2(110.0 * scale, 6.0 * scale), Time.get_ticks_msec() / 1000.0, &"gauge_lamp_off", &"cluster_track", true)
 	# Left of the lamp row, under the speed readout; nothing for a car without a thermal model.
 	ThermalReadout.draw_bar(self, font, Vector2(center.x - radius * 1.55, center.y + radius * 1.28), scale, _thermal, blink_on)
 

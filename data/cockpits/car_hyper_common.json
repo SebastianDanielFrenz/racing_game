@@ -2,7 +2,7 @@
   "format": "rg.cockpit_common_layout/1",
   "model": "../models/cockpit_parts/cockpit_parts.glb",
   "rig": "../models/cockpit_parts/cockpit_parts.rig.json",
-  "description": "Common visual controls only. Fallback mounts for the pre-M1 car; actual sockets take precedence. No shifter or nitrous.",
+  "description": "Common visual controls only. Fallback mounts for the pre-M1 car; actual sockets take precedence. No shifter. The guarded N2O arm switch (mount n2o, only_when nitrous_fitted) is mounted only in a car driven by the simulation and shown only while the car has a nitrous kit.",
   "mouse": {"max_eye_distance_m": 1.6, "pick_margin_m": 0.004, "travel_per_s": 12.0, "note": "clicks count only while the camera is within max_eye_distance_m of the driver eye; hit boxes are grown by pick_margin_m for picking; a push control travels at travel_per_s (fraction of full travel per second) and fires at the parts rig press threshold"},
   "mounts": [
     {"id":"tc", "part":"tc", "socket":"socket_btn_L1", "parent":"car_hyper", "position":[0.210,0.075,0.477], "normal":[0,0,1], "up":[1,0,0], "control":{"mode":"push","state":"traction_control","primary":{"action":"traction_control","event":"press"},"secondary":{"action":"traction_control","event":"set","value":0}}},
@@ -15,6 +15,7 @@
     {"id":"sport", "part":"drive_mode_sport", "socket":"socket_btn_R3", "parent":"car_hyper", "position":[0.146,-0.075,0.477], "normal":[0,0,1], "up":[1,0,0], "control":{"mode":"push","state":"drive_mode","primary":{"action":"drive_mode","event":"set","value":2},"mode_bit":2,"blank_when_unavailable":true}},
     {"id":"racing", "part":"drive_mode_racing", "socket":"socket_btn_R4", "parent":"car_hyper", "position":[0.114,-0.075,0.477], "normal":[0,0,1], "up":[1,0,0], "control":{"mode":"push","state":"drive_mode","primary":{"action":"drive_mode","event":"set","value":3},"mode_bit":3,"blank_when_unavailable":true}},
     {"id":"spare", "part":"blank_cap", "socket":"socket_btn_R5", "parent":"car_hyper", "position":[0.082,-0.075,0.477], "normal":[0,0,1], "up":[1,0,0]},
+    {"id":"n2o", "part":"n2o", "socket":"socket_ctl_n2o", "parent":"car_hyper", "position":[0.040,0,0.477], "normal":[0,0,1], "up":[1,0,0], "only_when":"nitrous_fitted", "control":{"mode":"click","state":"toggle_nitrous","hit":"hit_n2o_cover","primary":{"action":"toggle_nitrous","event":"press"}}},
     {"id":"start", "part":"start", "socket":"socket_ctl_start", "parent":"car_hyper", "position":[0.285,0,0.477], "normal":[0,0,1], "up":[1,0,0], "control":{"mode":"push","state":"start_stop","primary":{"action":"start_stop","event":"press"}}},
     {"id":"hazard", "part":"hazard", "socket":"socket_ctl_hazard", "parent":"car_hyper", "position":[0.417,0,0.545], "normal":[-1,0,0], "up":[0,0,1], "control":{"mode":"push","state":"hazard","primary":{"action":"hazard","event":"press"}}},
     {"id":"lights", "part":"lights", "socket":"socket_ctl_lights", "parent":"car_hyper", "position":[0.418,0.560,0.585], "normal":[-1,0,0], "up":[0,0,1], "control":{"mode":"click","state":"lights","primary":{"action":"lights","event":"press"},"secondary":{"action":"main_beam","event":"press"}}},
@@ -25,6 +26,8 @@
     {"id":"horn", "part":"horn", "socket":"socket_ctl_horn", "parent":"steering_wheel", "position":[-0.004,0,0.002], "normal":[-0.954,0,0.301], "up":[0.301,0,0.954], "control":{"mode":"push","state":"horn","primary":{"action":"horn","event":"hold"}}}
   ],
   "poses": [
+    {"node":"ctl_n2o", "channel":"nitrous_arm", "axis":[0,1,0], "angles_rad":[-0.35, 0.35], "note":"N2O arm toggle, pose only: nitrous_arm 0 off / 1 armed -> the part's two detents (rig joint ctl_n2o)"},
+    {"node":"ctl_n2o_cover", "channel":"nitrous_arm", "axis":[0,1,0], "angles_rad":[0.0, 1.75], "note":"N2O guard cover follows the switch: closed while off, open (rig max) while armed; one click on the cover toggles nitrous_arm"},
     {"node":"ctl_lights", "channel":"cabin.lights", "axis":[0,0,1], "angles_rad":[0.0, 1.04, 1.56], "note":"rotary light switch, pose only (no clicking yet): cabin.lights 0 off / 1 dipped / 2 main beam -> the part's detents 0 / 1.04 / 1.56 rad (detent 0.52 = side lights, not a game state); axis = the part rig's ISO joint axis"}
   ],
   "lamps": [
@@ -42,6 +45,7 @@
     {"material":"lamp_drive_mode_racing_led0","action":"drive_mode","segment":3},
     {"material":"lamp_hazard_triangle","action":"hazard","segment":0},
     {"material":"lamp_epb_state","action":"epb","segment":0},
+    {"material":"lamp_n2o_armed","action":"toggle_nitrous","segment":0},
     {"material":"lamp_start_ring","action":"start_stop","segment":0}
   ]
 }

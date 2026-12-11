@@ -240,7 +240,7 @@ func _hover_box(index: int) -> MeshInstance3D:
 	var part: Node3D = _parts.get(info["id"])
 	var holder: Node3D = null
 	if part != null:
-		holder = part.find_child("hit_" + str(info["part"]), true, false) as Node3D
+		holder = part.find_child(str(info.get("hit_node", "hit_" + str(info["part"]))), true, false) as Node3D
 	var box := MeshInstance3D.new()
 	box.name = "HoverHighlight"
 	var mesh := BoxMesh.new()
