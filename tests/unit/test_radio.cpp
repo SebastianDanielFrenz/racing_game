@@ -1182,3 +1182,93 @@ TEST_CASE("radio: the Radio remembers what it played and takes history from a fi
     CHECK_FALSE(plays.front().pick_log.empty());
     CHECK(plays.front().pick_log.find("genre=") != std::string::npos);
 }
+
+// ---- vector space: moods are regions of the service's 3D map (owner 2026-12-11) ----------------------------------------------------
+// Sabotages: V1 vector_weight 0 -> an unlabelled track near the anchor no longer beats one far away; V2 continuity_weight 0 -> the track
+// next to the playing one is no longer preferred; V3 mood_step 1 -> the target jumps straight to the anchor (no smooth transition).
+namespace {
+rg::RadioTrack mkp(const std::string& id, double bpm, const std::string& genre, double x, double y, double z) {
+    rg::RadioTrack t = mk(id, bpm, genre);
+    t.has_p3 = true; t.p3[0] = x; t.p3[1] = y; t.p3[2] = z;
+    return t;
+}
+rg::RadioLibrary vector_library() {
+    rg::RadioLibrary lib;
+    // six clear parked seeds (ambient, BPM in the band) around (1, 1, 1); six clear autobahn seeds (trance, 150 BPM) around (-1, -1, -1)
+    for (int i = 0; i < 6; ++i) lib.tracks.push_back(mkp("calm" + std::to_string(i), 80, "ambient", 1 + 0.02 * i, 1, 1));
+    for (int i = 0; i < 6; ++i) lib.tracks.push_back(mkp("fast" + std::to_string(i), 150, "trance", -1 - 0.02 * i, -1, -1));
+    // unlabelled candidates for parked (same BPM, no genre): one in the calm region, one in the fast region
+    lib.tracks.push_back(mkp("near", 80, "", 1.05, 1.0, 1.0));
+    lib.tracks.push_back(mkp("far", 80, "", -1.0, -1.0, -1.0));
+    lib.finish();
+    return lib;
+}
+std::string pick_vec(const rg::RadioLibrary& lib, const rg::RadioQueryTable& tab, rg::RadioMood mood, std::uint64_t seed, const double* prev = nullptr, bool mood_changed = false, std::string* parts = nullptr) {
+    rg::TrackRequest req; req.mood = mood; req.intensity = 0.2;
+    if (prev) { req.has_prev = true; for (int k = 0; k < 3; ++k) req.prev_p3[k] = prev[k]; req.mood_changed = mood_changed; }
+    rg::RadioRng rng(seed);
+    const auto c = rg::pick_track(lib, tab, req, rng);
+    if (parts && c.track) *parts = std::to_string(c.parts.vec) + "/" + std::to_string(c.parts.cont);
+    return c.track ? c.track->id : "";
+}
+} // namespace
+
+TEST_CASE("radio picks: a track near the mood's anchor beats one far away, with no genre label", "[radio][radio_library][vector]") {
+    auto tab = queries();
+    tab.top_k = 1;
+    tab.history_penalty = 0;
+    // restrict the pool to the two unlabelled tracks by making the labelled calm ones recent
+    auto lib = vector_library();
+    rg::TrackRequest req; req.mood = rg::RadioMood::Parked; req.intensity = 0.2;
+    for (int i = 0; i < 6; ++i) req.exclude_recent.push_back("/m/calm" + std::to_string(i));
+    auto pick = [&](const rg::RadioQueryTable& t) { rg::RadioRng rng(1); return rg::pick_track(lib, t, req, rng); };
+    for (auto& id : std::vector<std::string>{}) (void)id;
+    const auto c = pick(tab);
+    REQUIRE(c.track);
+    CHECK(c.track->id != "far");
+    CHECK(c.parts.vec > 0);
+    SECTION("V1 sabotage: no vector weight") {
+        tab.vector_weight = 0;
+        const auto d = pick(tab);
+        CHECK(d.parts.vec == 0);
+    }
+}
+
+TEST_CASE("radio picks: the track next to the playing one is preferred, and a mood change steps towards the new anchor", "[radio][radio_library][vector]") {
+    auto tab = queries();
+    tab.top_k = 1;
+    tab.history_penalty = 0;
+    auto lib = vector_library();
+    const double calm_pos[3] = {1, 1, 1};
+    std::string parts;
+    // continuity: after a calm track, a calm pick has a continuity bonus
+    pick_vec(lib, tab, rg::RadioMood::Parked, 1, calm_pos, false, &parts);
+    CHECK(parts.substr(parts.find('/') + 1) != "0.000000");
+    SECTION("V2 sabotage: no continuity weight") {
+        tab.continuity_weight = 0;
+        pick_vec(lib, tab, rg::RadioMood::Parked, 1, calm_pos, false, &parts);
+        CHECK(parts.substr(parts.find('/') + 1) == "0.000000");
+    }
+    // mood change from the calm region to autobahn: the target is only half way, so the vector part is smaller than a straight jump
+    auto vec_after_change = [&](double step) {
+        auto t = tab; t.mood_step = step;
+        rg::TrackRequest req; req.mood = rg::RadioMood::AutobahnFlatOut; req.intensity = 0.5; req.has_prev = true; req.mood_changed = true;
+        for (int k = 0; k < 3; ++k) req.prev_p3[k] = calm_pos[k];
+        rg::RadioRng rng(1);
+        return rg::pick_track(lib, t, req, rng).parts.vec;
+    };
+    CHECK(vec_after_change(0.5) < vec_after_change(1.0));
+    SECTION("V3 sabotage: step 1 = straight to the anchor") { CHECK_FALSE(vec_after_change(1.0) < vec_after_change(0.5)); } // with step 1 the first check above would fail
+}
+
+TEST_CASE("radio picks: the service library's p3 is read", "[radio][radio_library][vector]") {
+    const std::string json = R"({"fields":["title","artist","root","path","genre","bpm","p3"],"songs":[["a","x","r","a.opus","House",[120,0.9],[0.1,-0.2,0.3]],["b","y","r","b.opus","House",[120,0.9],null]]})";
+    std::string err;
+    auto lib = rg::parse_service_library(json, &err);
+    INFO(err);
+    REQUIRE(lib);
+    REQUIRE(lib->tracks.size() == 2);
+    CHECK(lib->tracks[0].has_p3);
+    CHECK(lib->tracks[0].p3[1] == Catch::Approx(-0.2));
+    CHECK_FALSE(lib->tracks[1].has_p3);
+}

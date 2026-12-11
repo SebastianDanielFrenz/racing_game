@@ -109,6 +109,10 @@ std::optional<RadioLibrary> parse_service_library(const std::string& text, std::
         t.artist = str(row, "artist");
         t.duration_s = std::max(0.0, num(row, "duration", 0));
         t.bpm = std::max(0.0, num(row, "bpm", 0));
+        if (const json* p = cell(row, "p3"); p && p->is_array() && p->size() == 3 && (*p)[0].is_number() && (*p)[1].is_number() && (*p)[2].is_number()) {
+            t.has_p3 = true;
+            for (int k = 0; k < 3; ++k) t.p3[k] = (*p)[static_cast<size_t>(k)].get<double>();
+        }
         t.level_lufs = num(row, "level", std::numeric_limits<double>::quiet_NaN());
         t.gain_db = num(row, "gain", std::numeric_limits<double>::quiet_NaN());
         if (const json* lv = cell(row, "level"); lv && lv->is_array() && lv->size() >= 2 && (*lv)[1].is_number()) t.level_ceiling_lufs = (*lv)[1].get<double>();
@@ -200,6 +204,20 @@ std::optional<RadioQueryTable> parse_radio_query_table(const std::string& text, 
             if (!known) return fail("unknown weight '" + k.key() + "'");
         }
     }
+    if (auto vz = doc->find("vector"); vz != doc->end()) {
+        if (!vz->is_object()) return fail("bad vector");
+        for (auto k = vz->begin(); k != vz->end(); ++k) {
+            if (!k.value().is_number()) return fail("bad vector value");
+            const double x = k.value().get<double>();
+            if (k.key() == "weight" && x >= 0 && x <= 50) t.vector_weight = x;
+            else if (k.key() == "radius_factor" && x > 0 && x <= 20) t.vector_radius_factor = x;
+            else if (k.key() == "min_seeds" && x >= 1 && x <= 1000) t.vector_min_seeds = static_cast<int>(x);
+            else if (k.key() == "continuity_weight" && x >= 0 && x <= 50) t.continuity_weight = x;
+            else if (k.key() == "continuity_radius" && x > 0 && x <= 100) t.continuity_radius = x;
+            else if (k.key() == "mood_step" && x >= 0 && x <= 1) t.mood_step = x;
+            else return fail("bad vector key '" + k.key() + "'");
+        }
+    }
     if (auto h = doc->find("history"); h != doc->end()) {
         if (!h->is_object()) return fail("bad history");
         for (auto k = h->begin(); k != h->end(); ++k) {
@@ -214,7 +232,7 @@ std::optional<RadioQueryTable> parse_radio_query_table(const std::string& text, 
     if (moods == doc->end() || !moods->is_object()) return fail("missing moods");
     for (auto it = doc->begin(); it != doc->end(); ++it)
         if (it.key() != "format" && it.key() != "min_score" && it.key() != "top_k" && it.key() != "target_lufs" && it.key() != "peak_ceiling_dbfs" && it.key() != "max_gain_db" &&
-            it.key() != "min_gain_db" && it.key() != "moods" && it.key() != "source" && it.key() != "weights" && it.key() != "history")
+            it.key() != "min_gain_db" && it.key() != "moods" && it.key() != "source" && it.key() != "weights" && it.key() != "history" && it.key() != "vector")
             return fail("unknown key '" + it.key() + "'");
     int seen = 0;
     for (auto it = moods->begin(); it != moods->end(); ++it) {
@@ -272,6 +290,28 @@ double score_track(const RadioTrack& t, const RadioMoodQuery& q, double intensit
 }
 
 namespace {
+double dist3(const double* a, const double* b) { return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); }
+// The anchor of a mood: the centroid of the tracks that clearly fit it (a style match inside the BPM band, not avoided) and their mean
+// distance to it. false when fewer than vector_min_seeds tracks have a position.
+bool mood_anchor(const RadioLibrary& lib, const RadioMoodQuery& q, const RadioQueryTable& tab, double* centre, double* spread) {
+    double sum[3] = {0, 0, 0};
+    int n = 0;
+    auto seed = [&](const RadioTrack& t) {
+        if (!t.has_p3 || t.bpm < q.bpm_lo || t.bpm > q.bpm_hi) return false;
+        bool style = false;
+        for (const auto& st : q.styles) if (!st.empty() && t.genre.find(st) != std::string::npos) { style = true; break; }
+        if (!style) return false;
+        for (const auto& st : q.avoid_styles) if (!st.empty() && t.genre.find(st) != std::string::npos) return false;
+        return true;
+    };
+    for (const auto& t : lib.tracks) if (seed(t)) { for (int k = 0; k < 3; ++k) sum[k] += t.p3[k]; ++n; }
+    if (n < tab.vector_min_seeds) return false;
+    for (int k = 0; k < 3; ++k) centre[k] = sum[k] / n;
+    double d = 0;
+    for (const auto& t : lib.tracks) if (seed(t)) d += dist3(t.p3, centre);
+    *spread = std::max(d / n, 1e-6);
+    return true;
+}
 double gain_for(const RadioTrack& t, const RadioQueryTable& tab) {
     // Levelling law of rg/loudness.h from the service's measurement; NaN (not measured, or no peak) = the player measures it.
     return loudness_gain_db(tab.law(), t.level_lufs, t.level_ceiling_lufs - t.level_lufs);
@@ -329,11 +369,19 @@ TrackChoice pick_track(const RadioLibrary& lib, const RadioQueryTable& tab, cons
     } else {
         // 2. a mood query: never an avoided style while any other candidate exists, then the same without that rule
         const RadioMoodQuery& q = tab.moods[static_cast<int>(req.mood)];
+        double centre[3] = {0, 0, 0}, spread = 0, target[3] = {0, 0, 0};
+        const bool anchored = tab.vector_weight > 0 && mood_anchor(lib, q, tab, centre, &spread);
+        if (anchored) {
+            // on a mood change the target steps from the playing track towards the new anchor, otherwise it is the anchor
+            for (int k = 0; k < 3; ++k) target[k] = req.has_prev && req.mood_changed ? req.prev_p3[k] + tab.mood_step * (centre[k] - req.prev_p3[k]) : centre[k];
+        }
         for (bool avoided : {false, true}) {
             for (bool rr : {true, false}) {
                 auto pool = build(rr, avoided, [&](const RadioTrack& t, double& s, TrackChoice::Parts& parts) {
                     parts = score_parts(t, q, req.intensity, tab);
-                    s = parts.bpm + parts.genre + parts.group + parts.category + parts.lufs;
+                    if (anchored && t.has_p3) parts.vec = tab.vector_weight * std::max(0.0, 1.0 - dist3(t.p3, target) / (tab.vector_radius_factor * spread));
+                    if (req.has_prev && t.has_p3) parts.cont = tab.continuity_weight * std::max(0.0, 1.0 - dist3(t.p3, req.prev_p3) / tab.continuity_radius);
+                    s = parts.bpm + parts.genre + parts.group + parts.category + parts.lufs + parts.vec + parts.cont;
                     return s >= tab.min_score;
                 });
                 if (!pool.empty()) return take(pool, true);

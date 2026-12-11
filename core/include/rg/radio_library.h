@@ -31,6 +31,7 @@ struct RadioTrack {
     double gain_db = std::numeric_limits<double>::quiet_NaN(); // the service's own gain (its target differs): not used
     double level_ceiling_lufs = std::numeric_limits<double>::quiet_NaN(); // service: the loudness at which the true peak reaches 0 dBTP
     std::string genre, category;
+    bool has_p3 = false; double p3[3] = {0, 0, 0}; // the service's 3D position of the track in its audio-similarity map (AtriHord "p3")
     bool genre_inferred = false; // no genre of its own: taken from the artist's other tracks (RadioLibrary::finish)
     std::string format;    // lower-case file extension without the dot ("mp3"); "" = unknown
     std::vector<std::string> tags; // lower-case names of the playlists / folders the track is in
@@ -104,6 +105,11 @@ struct RadioQueryTable {
     double temperature = 1.0;
     // played-recently memory (the adapter keeps it across restarts): penalty = history_penalty * 0.5^(age_h / history_half_life_h)
     double history_penalty = 12.0, history_half_life_h = 4.0;
+    // vector space (owner 2026-12-11): each mood is a region around the centroid of the tracks that clearly fit it (style + BPM band, not avoided);
+    // a track scores by closeness to it. Tracks near the one playing get a continuity bonus; on a mood change the target steps from the
+    // playing track towards the new anchor.
+    double vector_weight = 3.0, vector_radius_factor = 2.0, continuity_weight = 1.0, continuity_radius = 0.3, mood_step = 0.5;
+    int vector_min_seeds = 5;
     LoudnessLaw law() const { return {target_lufs, peak_ceiling_dbfs, min_gain_db, max_gain_db}; }
 };
 std::optional<RadioQueryTable> parse_radio_query_table(const std::string& json_text, std::string* err);
@@ -115,12 +121,14 @@ struct TrackRequest {
     std::string group;                      // when set: a station bound to a playlist / folder instead of a mood
     std::vector<std::string> exclude_recent; // track ids
     std::vector<std::pair<std::string, double>> history; // (track ref, hours since it was played), from the persisted history
+    bool has_prev = false; double prev_p3[3] = {0, 0, 0}; // the track that played last (continuity)
+    bool mood_changed = false;                           // the mood differs from the one the last track was picked for
 };
 struct TrackChoice {
     const RadioTrack* track = nullptr;
     double gain_db = 0;
     bool matched = true; // false: nothing fit the mood and a fallback track was taken
-    struct Parts { double bpm = 0, genre = 0, group = 0, category = 0, lufs = 0, history = 0, penalty = 0; bool avoided = false; double total() const { return bpm + genre + group + category + lufs + history + penalty; } } parts;
+    struct Parts { double bpm = 0, genre = 0, group = 0, category = 0, lufs = 0, history = 0, penalty = 0, vec = 0, cont = 0; bool avoided = false; double total() const { return bpm + genre + group + category + lufs + history + penalty + vec + cont; } } parts;
 };
 // A tiny deterministic generator (xorshift64*), so a picked sequence is reproducible from the seed.
 struct RadioRng {

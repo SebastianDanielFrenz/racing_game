@@ -241,6 +241,9 @@ void Radio::start_next(Why why, std::vector<RadioCommand>& out) {
         else { req.group = d.group; req.intensity = d.intensity; }
     }
     req.exclude_recent = recent_;
+    req.has_prev = last_has_p3_;
+    for (int k = 0; k < 3; ++k) req.prev_p3[k] = last_p3_[k];
+    req.mood_changed = picked_once_ && picked_mood_ != req.mood;
     for (const auto& e : history_) req.history.emplace_back(e.ref, std::max(0.0, (unix_base_ + now_ - e.unix_s) / 3600.0));
     const TrackChoice pick = pick_track(*lib, queries_, req, rng_);
     if (!pick.track) { no_signal_ = true; go_silent(out, true); show(cfg_.no_signal_text); retry_at_ = now_ + 5; return; }
@@ -256,10 +259,10 @@ void Radio::start_next(Why why, std::vector<RadioCommand>& out) {
     p.genre = pick.track->genre; p.bpm = pick.track->bpm;
     {
         const auto& pt = pick.parts;
-        char buf[320];
-        std::snprintf(buf, sizeof buf, "mood=%s%s intensity=%.2f genre=%s%s bpm=%.0f score=%.2f bpm=%.2f genre=%.2f group=%.2f lufs=%.2f history=%.2f penalty=%.0f%s",
+        char buf[420];
+        std::snprintf(buf, sizeof buf, "mood=%s%s intensity=%.2f genre=%s%s bpm=%.0f score=%.2f bpm=%.2f genre=%.2f group=%.2f lufs=%.2f vec=%.2f cont=%.2f history=%.2f penalty=%.0f%s",
                       station_ == 0 || cfg_.stations[static_cast<size_t>(station_ - 1)].mood ? radio_mood_name(req.mood) : "station", pick.matched ? "" : "(fallback)", req.intensity,
-                      pick.track->genre.empty() ? "-" : pick.track->genre.c_str(), pick.track->genre_inferred ? "(artist)" : "", pick.track->bpm, pt.total(), pt.bpm, pt.genre, pt.group + pt.category, pt.lufs,
+                      pick.track->genre.empty() ? "-" : pick.track->genre.c_str(), pick.track->genre_inferred ? "(artist)" : "", pick.track->bpm, pt.total(), pt.bpm, pt.genre, pt.group + pt.category, pt.lufs, pt.vec, pt.cont,
                       pt.history, pt.penalty, pt.avoided ? " AVOIDED" : "");
         p.pick_log = std::string(buf) + " | " + pick.track->artist + " - " + pick.track->title;
     }
@@ -271,6 +274,9 @@ void Radio::start_next(Why why, std::vector<RadioCommand>& out) {
     play_started_ = now_;
     duration_s_ = pick.track->duration_s;
     picked_mood_ = req.mood;
+    picked_once_ = true;
+    last_has_p3_ = pick.track->has_p3;
+    for (int k = 0; k < 3; ++k) last_p3_[k] = pick.track->p3[k];
     ++tracks_started_;
     recent_.push_back(pick.track->id);
     while (static_cast<int>(recent_.size()) > cfg_.recent_window) recent_.erase(recent_.begin());

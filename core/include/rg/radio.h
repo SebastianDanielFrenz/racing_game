@@ -170,6 +170,8 @@ private:
     std::string track_id_;
     double play_started_ = 0, duration_s_ = 0;
     RadioMood picked_mood_ = RadioMood::OpenRoad;
+    bool picked_once_ = false, last_has_p3_ = false;
+    double last_p3_[3] = {0, 0, 0}; // the map position of the track picked last (continuity)
     bool want_start_ = false;      // power on / station change / skip waiting for the next tick
     Why want_why_ = Why::StationChange;
     int failures_ = 0, backoff_step_ = 0;
