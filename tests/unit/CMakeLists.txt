@@ -29,6 +29,7 @@ add_executable(rg_unit_tests
   test_served_terrain_class.cpp
   test_road_surface.cpp
   test_deck_end_fill.cpp
+  test_terrain_source.cpp
   test_soil_session.cpp
   test_road_tiers.cpp
   test_underpass_decks.cpp

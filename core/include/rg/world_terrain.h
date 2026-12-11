@@ -157,6 +157,8 @@ public:
     }
     // The geo2map terrain service this WorldTerrain runs on (one worker pool, priorities, dedup).
     [[nodiscard]] g2m::world::TerrainService& service() { return *service_; }
+    // The raw DEM tile (g2m.terrain.height) of a key, whatever the release serves as height(); blocking, never on a pool thread. Null when unavailable.
+    [[nodiscard]] std::shared_ptr<const g2m::HeightTile> raw_height_tile(const g2m::TileKey& key);
     // Presentation-only lookup: never fetches or waits for derivation.
     const g2m::HeightTile* cached_height_tile(const g2m::TileKey& key);
     std::vector<std::shared_ptr<const RoadDeck>> road_decks();

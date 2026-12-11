@@ -347,6 +347,19 @@ bool WorldTerrain::wait_ticket(g2m::world::Ticket<T>& ticket) {
     return wait_for_ticket(ticket, *service_, waits_cancelled_);
 }
 
+std::shared_ptr<const g2m::HeightTile> WorldTerrain::raw_height_tile(const g2m::TileKey& key) {
+    if (service_->height_layer() == g2m::kTerrainHeightLayer) {
+        auto ticket = service_->height(key, g2m::world::Priority::Render);
+        if (!wait_ticket(ticket)) return nullptr;
+        return ticket.value();
+    }
+    auto ticket = service_->raw_tile(std::string(g2m::kTerrainHeightLayer), key, g2m::world::Priority::Render);
+    if (!wait_ticket(ticket)) return nullptr;
+    const auto raw = ticket.value();
+    if (!raw) return nullptr;
+    return g2m::world::decode_height_tile_container(raw->container, g2m::kTerrainHeightLayer, key).tile;
+}
+
 Outcome<g2m::HeightTile> WorldTerrain::raw_dem(ProductContext& ctx, const g2m::TileKey& key) {
     if (ctx.service().height_layer() == g2m::kTerrainHeightLayer) return ctx.height(key);
     Outcome<g2m::world::RawTile> raw = ctx.raw_tile(std::string(g2m::kTerrainHeightLayer), key);
@@ -744,18 +757,7 @@ std::vector<Building> WorldTerrain::buildings_tile(const g2m::TileKey& key,doubl
     std::vector<std::shared_ptr<const g2m::HeightTile>> keep;
     return extract_buildings(*osm,key,min_height,fallback,storey,[this,key,&keep](double e,double n){
         return g2m::world::sample_height_bilinear([this,&keep](const auto& k)->const g2m::HeightTile*{
-            std::shared_ptr<const g2m::HeightTile> tile;
-            if(service_->height_layer()==g2m::kTerrainHeightLayer){
-                auto ticket=service_->height(k,g2m::world::Priority::Render);
-                if(!wait_ticket(ticket))return nullptr;
-                tile=ticket.value();
-            } else {
-                auto ticket=service_->raw_tile(std::string(g2m::kTerrainHeightLayer),k,g2m::world::Priority::Render);
-                if(!wait_ticket(ticket))return nullptr;
-                const auto raw=ticket.value();
-                if(!raw)return nullptr;
-                tile=g2m::world::decode_height_tile_container(raw->container,g2m::kTerrainHeightLayer,k).tile;
-            }
+            auto tile=raw_height_tile(k);
             if(!tile)return nullptr;
             keep.push_back(std::move(tile));
             return keep.back().get();
