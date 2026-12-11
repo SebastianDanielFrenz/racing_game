@@ -184,6 +184,7 @@ TelemetryModel build_telemetry(const FrameSnapshot& snap, const TelemetryStatic&
         m.engine_load.set(e.load);
         m.rpm.set(p.engine_rpm);
         m.crank_power_w.set(p.drive_power_w);
+        m.crank_power_instant_w.set(snap.drive_power_instant_w);
         m.crank_torque_nm.set(p.crank_torque_nm);
         if (e.compressor_pressure_ratio > 0.0) m.boost_bar.set(e.boost_bar);
         if (e.fuel_flow_g_s > 0.0 || p.fuel_mass_kg > 0.0) m.fuel_flow_g_s.set(e.fuel_flow_g_s);

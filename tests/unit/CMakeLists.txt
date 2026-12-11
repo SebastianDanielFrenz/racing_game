@@ -150,6 +150,7 @@ add_executable(rg_unit_tests
   test_regen_info.cpp
   test_dashboard_info.cpp
   test_telemetry_model.cpp
+  test_drive_power.cpp
   test_channel_mirror.cpp
   test_hyper_rear_travel.cpp
   test_hyper_power_jumps.cpp

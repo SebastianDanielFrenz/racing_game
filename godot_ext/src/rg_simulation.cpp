@@ -342,6 +342,8 @@ void RgSimulation::run_terrain_init_worker(std::string world_config_path, std::s
         const std::filesystem::path soak = std::filesystem::path(surface_table_path).parent_path().parent_path() / "settings" / "engine_soak.json";
         std::error_code ec;
         if (std::filesystem::exists(soak, ec)) config.engine_soak_path = soak.string();
+        const std::filesystem::path hp = std::filesystem::path(surface_table_path).parent_path().parent_path() / "settings" / "hud_power.json";
+        if (std::filesystem::exists(hp, ec)) config.drive_power_path = hp.string();
     }
     config.surface_table_path = std::move(surface_table_path);
     config.weather = next_weather_;
@@ -399,6 +401,11 @@ void RgSimulation::run_flat_init_worker(std::string vehicle_json_path, std::stri
     config.trailer_restore = trailer_restore_;
     config.rolling_resistance_model = rolling_resistance_model_;
     config.aero_map_selection_path = aero_map_selection_path_;
+    {   // data/settings/hud_power.json: the HUD drive power low-pass
+        const std::filesystem::path hp = std::filesystem::path(surface_table_path).parent_path().parent_path() / "settings" / "hud_power.json";
+        std::error_code ec;
+        if (std::filesystem::exists(hp, ec)) config.drive_power_path = hp.string();
+    }
     config.surface_table_path = std::move(surface_table_path);
     config.weather = next_weather_;
     config.startup = progress;
@@ -1333,7 +1340,8 @@ godot::Dictionary RgSimulation::get_vehicle_powertrain(const String& vehicle_nam
     d["fuel_flow_g_s"] = static_cast<double>(p.fuel_flow_g_s);
     d["fuel_mass_kg"] = static_cast<double>(p.fuel_mass_kg);
     d["boost_bar"] = p.engines.empty()?0.0:static_cast<double>(p.engines[0].boost_bar);
-    d["drive_power_kw"] = static_cast<double>(p.drive_power_w / 1000.0);
+    d["drive_power_kw"] = static_cast<double>(p.drive_power_w / 1000.0); // tick mean of the ledger, low-passed (rg/drive_power.h)
+    d["drive_power_instant_kw"] = static_cast<double>(frame_snapshot().drive_power_instant_w / 1000.0);
     bool park_fitted = false;
     for (const auto& component : session_->vehicle_desc().powertrain.components)
         park_fitted = park_fitted || std::holds_alternative<ps::drivetrain::ParkLockDesc>(component.params);
@@ -1559,6 +1567,7 @@ godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const 
     put(d, "rpm", m.rpm);
     put(d, "gear", m.gear);
     put(d, "crank_power_w", m.crank_power_w);
+    put(d, "crank_power_instant_w", m.crank_power_instant_w);
     put(d, "crank_torque_nm", m.crank_torque_nm);
     put(d, "boost_bar", m.boost_bar);
     put(d, "fuel_flow_g_s", m.fuel_flow_g_s);

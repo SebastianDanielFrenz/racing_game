@@ -139,7 +139,8 @@ struct TelemetryModel {
     // ---- General: powertrain
     TelemetryValue rpm;
     TelemetryValue gear;
-    TelemetryValue crank_power_w;
+    TelemetryValue crank_power_w;         // tick mean of the ledger, low-passed (rg/drive_power.h)
+    TelemetryValue crank_power_instant_w; // the physics value: last substep clutch power (spikes in shifts)
     TelemetryValue crank_torque_nm;
     TelemetryValue boost_bar;
     TelemetryValue fuel_flow_g_s;
