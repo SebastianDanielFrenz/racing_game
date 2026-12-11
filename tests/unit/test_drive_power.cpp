@@ -169,11 +169,14 @@ TEST_CASE("hud power: DCT shifts do not spike the HUD value, the instant value k
     CHECK(ref_dev_max < 1.0);  // the HUD value follows the independent 0.25 s low pass of the tick mean
     CHECK(hud_max <= ledger_max_tick + 1.0);   // the HUD value is a low-passed tick mean: it can never exceed the largest one
 
+    { const ps::Pose pp = w.get_pose(ses->chassis_body()); const ps::Vec3 fw = pp.orientation.rotate(ps::Vec3{1, 0, 0}); std::printf("hud_power end of part 1: x=%.0f y=%.0f z=%.2f heading=%.1f deg\n", pp.position.x, pp.position.y, pp.position.z, std::atan2(fw.y, fw.x) * 57.2958); }
     // Part 2: a steady 170 km/h on the throttle PI; the HUD value equals the ledger mean over the window.
     const double vt = 170.0 / 3.6;
     double integ = 0.45, thr = 1.0;
     ses->set_control("steer", 0.0);
     const auto control = [&] {
+        { const ps::Pose pp = w.get_pose(ses->chassis_body()); const ps::Vec3 fw = pp.orientation.rotate(ps::Vec3{1, 0, 0});
+          ses->set_control("steer", std::clamp(-1.5 * std::atan2(fw.y, fw.x) - 0.002 * pp.position.y, -0.3, 0.3)); } // hold the heading: the flat ground is only 2000 m wide
         const double err = vt - speed();
         integ = std::clamp(integ + 0.02 * err / 240.0, 0.0, 1.0);
         thr = std::clamp(integ + 0.05 * err, 0.0, 1.0);
@@ -194,6 +197,7 @@ TEST_CASE("hud power: DCT shifts do not spike the HUD value, the instant value k
     const double ledger_kw = ((e1.engine_out - e0.engine_out) + (e1.electric_out - e0.electric_out)) / (w.sim_time() - t0) / 1000.0;
     const double hud_kw = hud_sum / m / 1000.0;
     std::printf("hud_power steady: speed %.1f km/h, HUD mean %.1f kW, ledger mean %.1f kW\n", speed() * 3.6, hud_kw, ledger_kw);
+    { const ps::Pose pp = w.get_pose(ses->chassis_body()); std::printf("hud_power end: x=%.0f y=%.0f z=%.2f\n", pp.position.x, pp.position.y, pp.position.z); }
     CHECK(std::abs(speed() * 3.6 - 170.0) < 15.0);
     CHECK(std::abs(hud_kw - ledger_kw) < 5.0);
 }
