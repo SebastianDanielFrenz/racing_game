@@ -642,6 +642,17 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
     }
 
     // Optional terrain smoothing is validated before any tile work begins.
+    if(root.contains("terrain")) {
+        const auto& terrain=root.at("terrain");
+        if(!require_object(terrain,path,"\"terrain\"",err)) return std::nullopt;
+        if(terrain.contains("source")) {
+            std::string source;
+            if(!get_string(terrain,"source",path,"\"terrain\"",&source,err)) return std::nullopt;
+            if(source=="carved") cfg.terrain_source_carved=true;
+            else if(source=="game_carve") cfg.terrain_source_carved=false;
+            else {fail(err,path,"\"terrain\".\"source\" must be \"game_carve\" or \"carved\" (got \""+source+"\")");return std::nullopt;}
+        }
+    }
     if(root.contains("terrain_smoothing")) {
         const auto& smoothing=root.at("terrain_smoothing");
         if(!require_object(smoothing,path,"\"terrain_smoothing\"",err)) return std::nullopt;

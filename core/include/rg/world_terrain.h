@@ -334,6 +334,9 @@ private:
         std::shared_ptr<const g2m::RoadGeomTile> geometry; // completed profiles, what road_geometry_at serves
         std::shared_ptr<const RoadSurfacePatch> patch;
     };
+    // The raw DEM (g2m.terrain.height) of a key whatever the release serves as height(): the release always holds the carved layer, so height()
+    // is carved and the raw tile comes through raw_tile + decode (same arithmetic as the service's own height()).
+    g2m::world::Outcome<g2m::HeightTile> raw_dem(g2m::world::ProductContext& ctx, const g2m::TileKey& key);
     g2m::world::Outcome<g2m::HeightTile> produce_height(g2m::world::ProductContext& ctx, const g2m::TileKey& key);
     g2m::world::Outcome<RoadSurface> produce_road_surface(g2m::world::ProductContext& ctx, const g2m::TileKey& l2);
     // Joins (or runs) the road-surface product of the L2 tile owning `key` from inside a producer.
@@ -349,6 +352,7 @@ private:
     RoadSeparation separation_;
     DeckEndFill deck_end_;
     bool carve_unpaved_=true;
+    bool terrain_source_carved_=false; // "terrain"."source" == "carved": height() of the service IS the ground (RACE-18)
     std::mutex decks_mutex_;
     std::map<std::tuple<std::int64_t,int,int>,std::shared_ptr<const RoadDeck>> published_decks_;
     std::mutex graph_mutex_;

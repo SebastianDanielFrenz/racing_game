@@ -166,6 +166,9 @@ struct WorldConfig {
     bool fields_served = false;
     std::string rail_config_path; // rg.rail/1 file, resolved at load when rail_served: "rail_config" (relative to the config) or rail.json beside it
     TerrainSmoothing terrain_smoothing;
+    // "terrain"."source" (RACE-18): "game_carve" (default) = the game carves the road bed into the raw DEM itself (rg.height.carved);
+    // "carved" = the ground is geo2map's pre-baked g2m.terrain.carved, served as is. The release always holds the carved layer, so one bake serves both.
+    bool terrain_source_carved=false;
     double road_verge_drop_m=0.06;
     // "road_carving" block: "unpaved" (default true) levels every unpaved way like a paved road (RoadSurfacePatch); false = paved only.
     bool road_carve_unpaved=true;
