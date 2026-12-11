@@ -23,6 +23,12 @@ var camera_director: Node      # camera_director.gd (active_name)
 var vehicle_name := "car_hyper"
 var speakers: Dictionary = {}          # the car's speaker character (RgGarage.prepare_drive()["speakers"]; {} = flat)
 var car_speakers_on := true            # setting audio.radio_car_speakers
+var speed_volume_on := false           # setting audio.radio_speed_volume
+var speed_volume_amount := 0.5         # setting audio.radio_speed_volume_amount: 1 = 15 dB quieter at a standstill
+const SPEED_VOLUME_FULL_MPS := 160.0 / 3.6  # the radio reaches its set volume here
+const SPEED_VOLUME_RANGE_DB := 15.0
+const SPEED_VOLUME_TAU_S := 1.5        # smoothing of the speed the ramp follows (no pumping on bumps or shifts)
+var _speed_volume_mps := 0.0
 var master_volume := 1.0       # audio.master_volume
 var paused := false
 
@@ -335,6 +341,7 @@ func _telemetry(delta: float) -> Dictionary:
 	if not bool(tel.get("valid", false)):
 		return t
 	t["speed_mps"] = float(tel.get("speedo_mps", 0.0))
+	_speed_volume_mps += (absf(float(t["speed_mps"])) - _speed_volume_mps) * clampf(delta / SPEED_VOLUME_TAU_S, 0.0, 1.0)
 	t["lat_g"] = float(tel.get("accel_lat_g", 0.0))
 	t["long_g"] = float(tel.get("accel_long_g", 0.0))
 	var raw: Dictionary = tel.get("raw", {})
@@ -714,8 +721,9 @@ func _apply_mix() -> void:
 		listener["car_eq_db"] = speakers.get("eq_db", PackedFloat32Array())
 		listener["car_muted"] = bool(speakers.get("muted", false))
 	var m: Dictionary = radio.get_mix(listener, paused, master_volume)
-	AudioServer.set_bus_volume_db(_bus, linear_to_db(maxf(float(m.get("gain", 0.0)), 0.0001)))
-	AudioServer.set_bus_mute(_bus, float(m.get("gain", 0.0)) <= 0.0)
+	var gain := float(m.get("gain", 0.0)) * speed_volume_factor(_speed_volume_mps)
+	AudioServer.set_bus_volume_db(_bus, linear_to_db(maxf(gain, 0.0001)))
+	AudioServer.set_bus_mute(_bus, gain <= 0.0)
 	var hp := float(m.get("highpass_hz", 0.0))
 	var lp := float(m.get("lowpass_hz", 0.0))
 	# A stage that has nothing to do is DISABLED on the bus, not set to 20 Hz / 20 kHz: with the HiFi profile (all zero) the signal
@@ -732,6 +740,13 @@ func _apply_mix() -> void:
 		_hp.cutoff_hz = hp
 	if lp > 0.0:
 		_lp.cutoff_hz = lp
+
+# Speed-dependent volume: 1 at or above SPEED_VOLUME_FULL_MPS, down to -amount*15 dB at a standstill, linear in dB with speed.
+func speed_volume_factor(speed_mps: float) -> float:
+	if not speed_volume_on or speed_volume_amount <= 0.0:
+		return 1.0
+	var below := 1.0 - clampf(speed_mps / SPEED_VOLUME_FULL_MPS, 0.0, 1.0)
+	return db_to_linear(-SPEED_VOLUME_RANGE_DB * clampf(speed_volume_amount, 0.0, 1.0) * below)
 
 func _set_effect(index: int, on: bool) -> void:
 	if AudioServer.is_bus_effect_enabled(_bus, index) != on:

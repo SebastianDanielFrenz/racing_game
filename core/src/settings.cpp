@@ -216,6 +216,10 @@ std::vector<SettingDef> build_schema() {
         s.push_back(std::move(url));
         // In the Audio section with the other volumes (owner 2026-12-10; was radio.volume, a same-day key, not migrated).
         s.push_back(make_float("audio", "radio_volume", "Radio volume", "Radio level, before the master volume.", 0.7, 0.0, 1.0, 0.05));
+        // Owner 2026-12-11: optional speed-dependent radio volume. "Radio volume" is the level at speed; the ramp lowers it
+        // toward a standstill by up to 15 dB at full strength, so a fast car never pushes the radio past its own level (no clipping).
+        s.push_back(make_bool("audio", "radio_speed_volume", "Radio louder with speed", "The radio gets quieter when slow and back to its volume at speed (about 160 km/h).", false));
+        s.push_back(make_float("audio", "radio_speed_volume_amount", "Speed volume strength", "How much quieter the radio is when standing still, with the option above on. 1 = 15 dB.", 0.5, 0.0, 1.0, 0.05));
         s.push_back(make_bool("audio", "radio_car_speakers", "Car speaker sound", "The radio inside the car sounds like the car's own speakers (a bass cut, a treble roll-off; some cars have none). Off: the radio is played flat inside. Outside the car it is always muffled.", true));
         SettingDef st = make_int("radio", "station", "Radio station", "The radio's last station (0 = Auto).", 0, 0, 31, 1);
         st.shown = false;

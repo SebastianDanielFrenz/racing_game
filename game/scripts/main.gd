@@ -2424,6 +2424,8 @@ func _configure_radio() -> void:
 	if _radio == null or _shell == null:
 		return
 	_radio.car_speakers_on = bool(_shell.get_setting("audio.radio_car_speakers"))
+	_radio.speed_volume_on = bool(_shell.get_setting("audio.radio_speed_volume"))
+	_radio.speed_volume_amount = float(_shell.get_setting("audio.radio_speed_volume_amount"))
 	_radio.configure({
 		"source": str(_shell.get_setting("radio.source")),
 		"folder": str(_shell.get_setting("radio.folder")),
@@ -2861,6 +2863,12 @@ func _apply_setting(key: String) -> void:
 		"audio.radio_car_speakers":
 			if _radio != null:
 				_radio.car_speakers_on = bool(value)
+		"audio.radio_speed_volume":
+			if _radio != null:
+				_radio.speed_volume_on = bool(value)
+		"audio.radio_speed_volume_amount":
+			if _radio != null:
+				_radio.speed_volume_amount = float(value)
 		"radio.source", "radio.folder", "radio.service_url":
 			# live (owner 2026-12-11): rebuild the radio's source now; with no world running it is configured at the next load
 			if world_state == "running":

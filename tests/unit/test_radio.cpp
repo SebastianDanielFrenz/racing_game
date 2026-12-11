@@ -1,4 +1,4 @@
-// test_radio.cpp - the in-car radio (docs/radio_plan.md): mood classifier, query table / track choice, station logic,
+﻿// test_radio.cpp - the in-car radio (docs/radio_plan.md): mood classifier, query table / track choice, station logic,
 // source selection through a FakeSource, ducking and the cabin mix, credentials and log hygiene.
 //   rg_unit_tests "[radio]"
 // Telemetry drives are SYNTHETIC (generated below at 10 Hz), not recorded sessions; parse_telemetry_csv takes recorded ones.
@@ -425,6 +425,11 @@ TEST_CASE("radio settings: the source is chosen in settings, default off", "[rad
     CHECK(rg::find_setting("radio.folder")->applies_live);
     CHECK(rg::find_setting("radio.service_url")->applies_live);
     CHECK(rg::find_setting("audio.radio_volume"));
+    // owner 2026-12-11: optional speed-dependent radio volume, off by default, strength 0..1 (1 = 15 dB at a standstill)
+    REQUIRE(rg::find_setting("audio.radio_speed_volume"));
+    CHECK(std::get<bool>(rg::find_setting("audio.radio_speed_volume")->default_value) == false);
+    REQUIRE(rg::find_setting("audio.radio_speed_volume_amount"));
+    CHECK(rg::find_setting("audio.radio_speed_volume_amount")->max == 1.0);
     CHECK(rg::find_setting("radio.api_key") == nullptr); // the key never lives in settings.json
 }
 
