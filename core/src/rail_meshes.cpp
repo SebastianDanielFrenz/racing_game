@@ -37,7 +37,7 @@ std::vector<Station> sample_piece(const g2m::RailPiece& piece, double tile_e, do
     for (std::size_t i = 0; i < piece.xy.size(); ++i) {
         const P p{piece.xy[i].x / 1000.0 - tile_e, piece.xy[i].y / 1000.0 - tile_n, piece.z[i] / 256.0};
         if (!pts.empty()) {
-            const P& q = pts.back();
+            const P q = pts.back(); // a copy: the push_backs below reallocate pts and would leave a reference dangling
             const double len = std::hypot(p.e - q.e, p.n - q.n);
             if (len < 1e-4) continue;
             const int parts = std::max(1, static_cast<int>(std::ceil(len / spacing)));
