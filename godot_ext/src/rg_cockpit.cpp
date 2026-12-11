@@ -51,6 +51,7 @@ godot::Dictionary RgCockpit::control_info(int index) const {
     d["joint_max"] = c.joint_max;
     d["blank_when_unavailable"] = c.blank_when_unavailable;
     d["hit_half"] = gvec(c.hit_half);
+    d["hit_node"] = text(c.hit_node);
     d["secondary"] = c.secondary.valid();
     return d;
 }

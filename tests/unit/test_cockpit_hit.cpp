@@ -35,6 +35,7 @@ rg::DriverSnapshot hyper_snapshot() {
     s.traction_modes = 31;
     s.drive_modes = 0xF;
     s.launch = rg::LaunchLamp::Off;
+    s.nitrous_fitted = true; // car_hyper_n2o: the guarded N2O arm switch is live
     return s;
 }
 
@@ -128,6 +129,7 @@ const Expect kExpected[] = {
     {"stalk_R", rg::CockpitButton::Secondary, "indicator_left", rg::DriverActionKind::Press, 1, 0},
     {"paddle_L", rg::CockpitButton::Primary, "", rg::DriverActionKind::Press, 0, -1},
     {"paddle_R", rg::CockpitButton::Primary, "", rg::DriverActionKind::Press, 0, 1},
+    {"n2o", rg::CockpitButton::Primary, "toggle_nitrous", rg::DriverActionKind::Press, 1, 0},
 };
 
 std::map<std::string, double, std::less<>> state_of(const Side& s) {
@@ -145,9 +147,15 @@ std::map<std::string, double, std::less<>> state_of(const Side& s) {
 
 } // namespace
 
-TEST_CASE("cockpit hit: layout loads the 17 hyper controls from the generated rig", "[cockpit][hit]") {
+TEST_CASE("cockpit hit: layout loads the 18 hyper controls from the generated rig", "[cockpit][hit]") {
     Rig rig;
-    CHECK(rig.hit.control_count() == 17);
+    CHECK(rig.hit.control_count() == 18);
+    // The N2O arm switch is clicked on its guard cover (the layout's "hit"), a click control without travel.
+    const auto& n2o = rig.hit.control(static_cast<std::size_t>(rig.hit.find("n2o")));
+    CHECK(n2o.hit_node == "hit_n2o_cover");
+    CHECK(n2o.mode == rg::CockpitControlMode::Click);
+    CHECK(n2o.state_id == "toggle_nitrous");
+    CHECK(rig.hit.control(static_cast<std::size_t>(rig.hit.find("tc"))).hit_node == "hit_tc");
     CHECK(rig.hit.find("spare") < 0); // the blank cap carries no control
     CHECK(rig.hit.find("horn") >= 0);
     CHECK(rig.hit.control(static_cast<std::size_t>(rig.hit.find("horn"))).wheel_mounted);
@@ -287,6 +295,31 @@ TEST_CASE("cockpit hit: unavailable controls are hit but inert", "[cockpit][hit]
         for (int f = 0; f < 20; ++f) rig.hit.update(kFrame, mouse.snapshot, mouse.sink);
         CHECK(rig.hit.take_events().empty());
     }
+}
+
+TEST_CASE("cockpit hit: the N2O switch arms and disarms nitrous_arm, and is inert on a car without a kit", "[cockpit][hit]") {
+    {
+        Rig rig;
+        Side mouse;
+        const auto index = static_cast<std::size_t>(rig.hit.find("n2o"));
+        click(rig, mouse, index);
+        CHECK(mouse.sink.get("nitrous_arm") == 1.0);
+        for (int f = 0; f < 20; ++f) { rig.hit.update(kFrame, mouse.snapshot, mouse.sink); mouse.frame(); } // past the debounce
+        click(rig, mouse, index);
+        CHECK(mouse.sink.get("nitrous_arm") == 0.0);
+    }
+    Rig rig;
+    Side mouse;
+    mouse.snapshot.nitrous_fitted = false;
+    rig.hit.update(kFrame, mouse.snapshot, mouse.sink);
+    const auto index = static_cast<std::size_t>(rig.hit.find("n2o"));
+    CHECK_FALSE(rig.hit.available(index));
+    const auto [o, d] = rig.ray_at(index);
+    CHECK(rig.hit.pointer_down(o, d) == static_cast<int>(index));
+    rig.hit.pointer_up();
+    for (int f = 0; f < 20; ++f) rig.hit.update(kFrame, mouse.snapshot, mouse.sink);
+    CHECK(rig.hit.take_events().empty());
+    CHECK(mouse.sink.get("nitrous_arm") == 0.0);
 }
 
 TEST_CASE("cockpit hit: wheel-mounted controls follow the steering wheel angle", "[cockpit][hit]") {

@@ -31,7 +31,7 @@ func run() -> void:
 	check(car.find_child("cockpit_tc",true,false) != null,"tunnel TC present")
 	check(car.find_child("cockpit_hazard",true,false) != null,"hazard present")
 	check(car.find_child("cockpit_start",true,false) != null,"start present")
-	check(car.find_child("part_n2o",true,false) == null,"N2O excluded")
+	check(car.find_child("cockpit_n2o",true,false) == null,"N2O switch not mounted without a simulation (only_when nitrous_fitted)")
 	check(car.find_child("part_shifter_seq",true,false) == null,"selector excluded")
 	var wheel := car.find_child("steering_wheel",true,false) as Node3D
 	var horn := car.find_child("cockpit_horn",true,false) as Node3D
@@ -87,7 +87,9 @@ func run() -> void:
 	visual.model_absolute_path = ProjectSettings.globalize_path("res://../external/physics_sim/data/models/car_hyper/car_hyper.glb")
 	root.add_child(visual)
 	await process_frame
-	check(visual.find_children("cockpit_*","Node3D",true,false).size()==18,"actual drive loader integrates common parts")
+	check(visual.find_children("cockpit_*","Node3D",true,false).size()==19,"actual drive loader integrates common parts (18 + the N2O switch)")
+	var n2o := visual.find_child("cockpit_n2o",true,false) as Node3D
+	check(n2o != null and not n2o.visible,"N2O switch mounted but hidden on a car without a kit")
 	visual.free()
 	idle.free()
 	# Run only the garage model loader, avoiding setup/dyno/native-engine changes.

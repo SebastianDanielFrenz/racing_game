@@ -12,6 +12,7 @@ var mouse: Node = null       # cockpit_mouse.gd adapter (clicking the controls),
 var _layout: Dictionary = {}
 var _materials: Dictionary = {}
 var _lamp_specs: Dictionary = {}
+var _only_when: Dictionary = {} # mount id -> powertrain snapshot flag that must be true for the part to show (the N2O switch: nitrous_fitted)
 var _poses: Array = [] # {node, rest (Basis), axis (glTF), angles, channel}: controls posed from a control channel
 
 static func attach_to(model: Node3D, sim: Node = null, car: String = "", source_path: String = "") -> Node3D:
@@ -69,6 +70,9 @@ func _ready() -> void:
 		if car_rig_value is Dictionary:
 			for frame in car_rig_value.get("sockets",[]): socket_frames[frame["name"]] = frame
 	for mount in _layout["mounts"]:
+		# A control that exists only on some cars ("only_when": a snapshot flag) needs the live car to decide: without a
+		# simulation (garage preview, pure-GDScript tests) it is not mounted at all.
+		if mount.has("only_when") and simulation == null: continue
 		var source := library.find_child("part_"+str(mount["part"]),true,false) as Node3D
 		if source == null:
 			push_error("Common cockpit: missing part %s" % mount["part"])
@@ -93,6 +97,9 @@ func _ready() -> void:
 		parent.add_child(part)
 		_mounted.append(part)
 		_parts[str(mount["id"])] = part
+		if mount.has("only_when"):
+			_only_when[str(mount["id"])] = str(mount["only_when"])
+			part.visible = false # until the first snapshot says the car has it
 		_copy_lamp_materials(part)
 	library.free()
 	_make_blank_caps()
@@ -187,9 +194,24 @@ func _process(_delta: float) -> void:
 func _process_body(_delta: float) -> void:
 	if simulation != null and simulation.has_method("get_vehicle_powertrain"):
 		var channels: Dictionary = DriverState.channels(simulation) if simulation.has_method("get_control") else {}
-		update_lamps(simulation.get_vehicle_powertrain(vehicle_name),channels)
+		var snapshot: Dictionary = simulation.get_vehicle_powertrain(vehicle_name)
+		update_lamps(snapshot,channels)
+		update_conditional(snapshot)
 	if simulation != null and simulation.has_method("get_control"):
 		update_poses(simulation)
+
+# Shows a car-specific control (layout "only_when") only while the snapshot flag is true: the N2O arm switch on a car with
+# a nitrous kit. A hidden control is also inert for the mouse (rg::CockpitHit availability reads the same snapshot).
+func update_conditional(snapshot: Dictionary) -> void:
+	for id in _only_when:
+		var part: Node3D = _parts.get(id)
+		var show := bool(snapshot.get(_only_when[id], false))
+		if part != null and part.visible != show:
+			part.visible = show
+
+func is_part_shown(id: String) -> bool:
+	var part: Node3D = _parts.get(id)
+	return part != null and part.visible
 
 # Poses the switches listed under "poses" from their control channel (the shared DriverActions state: the O key and
 # any cockpit switch move the same channel). Visual only.

@@ -12,6 +12,7 @@ class FakeSim extends Node:
 		"traction_modes_available_bits": 31, "traction_mode_effective": 1,
 		"drive_modes_available_bits": 7, "drive_mode_effective": 1, # eco, normal, sport offered; racing is not
 		"launch_lamp": 1, "engine_state": "Running",
+		"nitrous_fitted": true, # car_hyper_n2o: the guarded N2O arm switch is mounted and live
 	}
 	func get_vehicle_gauge_info(_v: String) -> Dictionary: return {}
 	func get_vehicle_powertrain(_v: String) -> Dictionary: return powertrain
@@ -76,7 +77,7 @@ func run() -> void:
 		quit(1)
 		return
 	var count: int = mouse.hit.get_control_count()
-	check(count == 17, "17 controls (%d)" % count)
+	check(count == 18, "18 controls incl. the N2O switch (%d)" % count)
 	# The game asks main.gd's BodyVisuals (not the VehicleVisual) for the adapter; without the forwarder driving_live was
 	# never set and every click was ignored (2026-10-21).
 	check(load("res://scripts/body_visuals.gd").new().has_method("get_cockpit_mouse"), "body_visuals.gd forwards get_cockpit_mouse (main.gd reads it there)")
@@ -107,7 +108,7 @@ func run() -> void:
 		var worst := 0.0
 		for i in range(count):
 			var info: Dictionary = mouse.hit.control_info(i)
-			var node := (mouse._parts[info["id"]] as Node3D).find_child("hit_" + str(info["part"]), true, false) as Node3D
+			var node := (mouse._parts[info["id"]] as Node3D).find_child(str(info["hit_node"]), true, false) as Node3D
 			if node == null:
 				check(false, "mounted hit node for " + str(info["id"]))
 				continue
@@ -180,6 +181,48 @@ func run() -> void:
 	mouse.release_button(0)
 	frames(12)
 	check(apply_now().get("cabin.horn", -1.0) == 0.0, "horn level released")
+
+	# 3b. The guarded N2O switch toggles nitrous_arm exactly like the N key / pad Y (driver action toggle_nitrous); the
+	# toggle, the guard cover and the armed lamp follow the channel.
+	var common: Node = visual.find_child("CommonCockpit", true, false)
+	check(common != null and common.is_part_shown("n2o"), "N2O switch shown on a car with a kit")
+	check(str(mouse.hit.control_info(mouse.hit.find("n2o"))["hit_node"]) == "hit_n2o_cover", "N2O is clicked on its guard cover")
+	check(click("n2o", 0, 8, 40) == mouse.hit.find("n2o"), "n2o hit")
+	writes = apply_now()
+	check(writes.get("nitrous_arm", -1.0) == 1.0, "N2O click arms the kit: %s" % str(writes))
+	var key_actions: Object = ClassDB.instantiate("RgDriverActions")
+	key_actions.configure_cabin(cabin)
+	key_actions.submit("toggle_nitrous", 0, 1.0, 0)
+	var key_writes := {}
+	for w in key_actions.apply(sim.powertrain, channels(), true):
+		key_writes[str(w["channel"])] = float(w["value"])
+	check(key_writes.get("nitrous_arm", -1.0) == writes.get("nitrous_arm", -2.0), "N2O click == N key (%s vs %s)" % [str(key_writes), str(writes)])
+	var toggle_node := (mouse._parts["n2o"] as Node3D).find_child("ctl_n2o", true, false) as Node3D
+	var toggle_off: float = common.pose_angle("ctl_n2o")
+	var toggle_basis_off: Basis = toggle_node.basis
+	var cover_off: float = common.pose_angle("ctl_n2o_cover")
+	sim.controls["nitrous_arm"] = 1.0
+	common.update_poses(sim)
+	common.update_lamps(sim.powertrain, channels())
+	check(absf(common.pose_angle("ctl_n2o_cover") - 1.75) < 0.01 and cover_off < 0.01, "guard cover opens while armed (%.2f -> %.2f)" % [cover_off, common.pose_angle("ctl_n2o_cover")])
+	check(absf(toggle_off - 0.35) < 0.01 and absf(common.pose_angle("ctl_n2o") - 0.35) < 0.01 and not toggle_node.basis.is_equal_approx(toggle_basis_off), "toggle flips to the other detent (|angle| %.2f)" % toggle_off)
+	check(common._materials["lamp_n2o_armed"][0].emission_enabled, "armed lamp lit")
+	click("n2o", 0, 8, 40)
+	check(apply_now().get("nitrous_arm", -1.0) == 0.0, "second N2O click disarms")
+	sim.controls["nitrous_arm"] = 0.0
+	common.update_lamps(sim.powertrain, channels())
+	check(not common._materials["lamp_n2o_armed"][0].emission_enabled, "armed lamp off")
+	# A car without a kit: the switch is hidden and inert.
+	sim.powertrain["nitrous_fitted"] = false
+	common.update_conditional(sim.powertrain)
+	frames(2)
+	check(not common.is_part_shown("n2o"), "N2O switch hidden without a kit")
+	check(not bool(mouse.hit.control_state(mouse.hit.find("n2o"))["available"]), "N2O switch unavailable without a kit")
+	click("n2o", 0, 8, 40)
+	check(not apply_now().has("nitrous_arm"), "N2O click without a kit does nothing")
+	sim.powertrain["nitrous_fitted"] = true
+	common.update_conditional(sim.powertrain)
+	frames(2)
 
 	# 4. Unavailable controls: racing is not offered and the EPB has no physics -> blank caps, clicks are inert.
 	check(not (mouse._parts["racing"] as Node3D).visible and (mouse._blanks["racing"] as Node3D).visible, "racing shows the blank cap")
@@ -305,6 +348,17 @@ func capture() -> void:
 		mouse.release_button(0)
 		frames(25)
 		apply_now()
+	# the N2O switch, off and armed (cover open, lamp lit)
+	for entry in [["n2o_off", 0.0], ["n2o_armed", 1.0]]:
+		sim.controls["nitrous_arm"] = entry[1]
+		var common_node: Node = visual.find_child("CommonCockpit", true, false)
+		common_node.update_poses(sim)
+		common_node.update_lamps(sim.powertrain, channels())
+		var t := aim_at("n2o", 0.18, -0.05)
+		mouse.pointer_override = Vector2(-1, -1)
+		frames(3)
+		await shot(entry[0])
+	sim.controls["nitrous_arm"] = 0.0
 	# the wheel controls from the driver side
 	for entry in [["pressed_wheel_horn", "horn"], ["pressed_wheel_paddle_L", "paddle_L"]]:
 		var t := aim_at(entry[1], 0.25, 0.1)

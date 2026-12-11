@@ -1176,6 +1176,9 @@ godot::Dictionary RgSimulation::get_vehicle_powertrain(const String& vehicle_nam
     d["launch_phase"] = a.lc_phase;
     d["launch_lamp"] = static_cast<int>(a.lc);
     d["launch_lamp_text"] = String(rg::launch_lamp_text(a.lc));
+    // Nitrous kit fitted (rg::nitrous_info): DriverActions' toggle_nitrous state reads it, so the cockpit's N2O arm switch is
+    // available (and shown) only on a car with a kit.
+    d["nitrous_fitted"] = rg::nitrous_info(session_->vehicle_desc()).present;
     return d;
 }
 
