@@ -38,7 +38,8 @@ struct RadioTelemetry {
 struct RadioMoodConfig {
     // typical speeds per road class (km/h)
     double typical_urban_kph = 50, typical_rural_kph = 100, typical_motorway_kph = 130;
-    double speed_tau_s = 5, aggression_tau_s = 10;
+    // smoothing: tau of the falling side (speed_tau_s, aggression_tau_s) and of the rising side (*_attack_tau_s): fast attack, slow release
+    double speed_tau_s = 5, aggression_tau_s = 10, speed_attack_tau_s = 1.5, aggression_attack_tau_s = 2;
     // aggression = throttle_w*throttle + lat_w*min(|lat_g|/lat_ref_g,1) + long_w*min(|long_g|/long_ref_g,1)
     double throttle_w = 0.4, lat_w = 0.4, long_w = 0.2, lat_ref_g = 0.8, long_ref_g = 0.5;
     // drift sample: rear slip and yaw rate above these
@@ -69,8 +70,10 @@ struct RadioMoodConfig {
     double intensity_speed_w = 0.45, intensity_aggression_w = 0.35, intensity_drift_w = 0.2, intensity_speed_rel_full = 1.5;
     double intensity_rise_s = 3, intensity_fall_s = 8, weather_intensity_cut = 0.15;
     // hysteresis
-    std::array<double, kRadioMoodCount> entry_s{}; // per mood, indexed by RadioMood
-    double min_hold_s = 45;
+    // entry_s: evidence a mood needs before it is committed (up-moves, towards higher energy, ignore min_hold_s);
+    // exit_s: how long the CURRENT mood trails off after its own rule stopped holding before a lower-energy mood may take over (down-moves)
+    std::array<double, kRadioMoodCount> entry_s{}, exit_s{}; // per mood, indexed by RadioMood
+    double min_hold_s = 45; // holds a mood against DOWN-moves only
     RadioMood initial = RadioMood::OpenRoad;
     std::vector<RadioMood> priority; // evaluation order; OpenRoad is the fallback when nothing matches
     // energy of each mood 0..1: two moods further apart than far_energy_gap switch early (Radio)
@@ -115,6 +118,7 @@ private:
     double urban_pending_since_ = 0;
     bool urban_pending_ = false;
     std::array<double, kRadioMoodCount> evidence_{};
+    double own_off_s_ = 0; // leaky time the current mood's own rule has not held
     double last_t_ = 0;
     RadioMood mood_;
     RadioMood candidate_ = RadioMood::OpenRoad;

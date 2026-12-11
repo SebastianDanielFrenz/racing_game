@@ -37,7 +37,7 @@ std::optional<RadioMoodConfig> parse_radio_mood_config(const std::string& text, 
     struct Field { const char* key; double* dst; double lo, hi; };
     const Field fields[] = {
         {"typical_urban_kph", &c.typical_urban_kph, 1, 500}, {"typical_rural_kph", &c.typical_rural_kph, 1, 500},
-        {"typical_motorway_kph", &c.typical_motorway_kph, 1, 500}, {"speed_tau_s", &c.speed_tau_s, 0, 600},
+        {"typical_motorway_kph", &c.typical_motorway_kph, 1, 500}, {"speed_tau_s", &c.speed_tau_s, 0, 600}, {"speed_attack_tau_s", &c.speed_attack_tau_s, 0, 600}, {"aggression_attack_tau_s", &c.aggression_attack_tau_s, 0, 600},
         {"aggression_tau_s", &c.aggression_tau_s, 0, 600}, {"throttle_w", &c.throttle_w, 0, 1}, {"lat_w", &c.lat_w, 0, 1},
         {"long_w", &c.long_w, 0, 1}, {"lat_ref_g", &c.lat_ref_g, 0.01, 10}, {"long_ref_g", &c.long_ref_g, 0.01, 10},
         {"drift_slip_deg", &c.drift_slip_deg, 0, 90}, {"drift_yaw_rad_s", &c.drift_yaw_rad_s, 0, 10},
@@ -55,7 +55,7 @@ std::optional<RadioMoodConfig> parse_radio_mood_config(const std::string& text, 
         {"intensity_speed_rel_full", &c.intensity_speed_rel_full, 0.1, 20}, {"intensity_rise_s", &c.intensity_rise_s, 0, 600},
         {"intensity_fall_s", &c.intensity_fall_s, 0, 600}, {"weather_intensity_cut", &c.weather_intensity_cut, 0, 1},
         {"min_hold_s", &c.min_hold_s, 0, 3600}, {"far_energy_gap", &c.far_energy_gap, 0, 1}};
-    std::set<std::string> known = {"format", "drift_linked_min", "entry_s", "energy", "priority", "initial", "source"};
+    std::set<std::string> known = {"format", "drift_linked_min", "entry_s", "exit_s", "energy", "priority", "initial", "source"};
     for (const auto& f : fields) known.insert(f.key);
     for (auto it = doc->begin(); it != doc->end(); ++it)
         if (!known.count(it.key())) return fail("unknown key '" + it.key() + "'");
@@ -85,6 +85,7 @@ std::optional<RadioMoodConfig> parse_radio_mood_config(const std::string& text, 
         return static_cast<int>(seen.size()) == kRadioMoodCount;
     };
     if (!per_mood("entry_s", c.entry_s, 3600)) return fail("'entry_s' must give every mood a number");
+    if (!per_mood("exit_s", c.exit_s, 3600)) return fail("'exit_s' must give every mood a number");
     if (!per_mood("energy", c.energy, 1)) return fail("'energy' must give every mood a number in 0..1");
     std::string init;
     if (!detail::get_string(*doc, "initial", init) || !parse_radio_mood(init)) return fail("bad 'initial'");
@@ -147,7 +148,8 @@ RadioMood RadioMoodClassifier::update(const RadioTelemetry& t) {
         else state += (input - state) * (1.0 - std::exp(-dt / tau));
     };
     const double kph = t.speed_mps * 3.6;
-    ema(speed_ema_kph_, kph, cfg_.speed_tau_s);
+    auto ema_ar = [&](double& state, double input, double tau_up, double tau_down) { ema(state, input, input > state ? tau_up : tau_down); };
+    ema_ar(speed_ema_kph_, kph, cfg_.speed_attack_tau_s, cfg_.speed_tau_s);
 
     // road class and urban flag, filtered: unknown holds the last known class for road_hold_s, a change must persist (debounce)
     if (!started_) {
@@ -180,7 +182,7 @@ RadioMood RadioMoodClassifier::update(const RadioTelemetry& t) {
 
     const double inst_aggr = clamp01(cfg_.throttle_w * clamp01(t.throttle) + cfg_.lat_w * std::min(std::fabs(t.lat_g) / cfg_.lat_ref_g, 1.0) +
                                      cfg_.long_w * std::min(std::fabs(t.long_g) / cfg_.long_ref_g, 1.0));
-    ema(aggression_ema_, inst_aggr, cfg_.aggression_tau_s);
+    ema_ar(aggression_ema_, inst_aggr, cfg_.aggression_attack_tau_s, cfg_.aggression_tau_s);
 
     // drift window
     const bool drifting = std::fabs(t.rear_slip_deg) > cfg_.drift_slip_deg && std::fabs(t.yaw_rate_rad_s) > cfg_.drift_yaw_rad_s;
@@ -243,19 +245,23 @@ RadioMood RadioMoodClassifier::update(const RadioTelemetry& t) {
     }
     has_pending_ = candidate_ != mood_;
     if (has_pending_ && (pending_ != candidate_)) { pending_ = candidate_; pending_since_ = t.t_s; }
-    if (t.t_s >= hold_until_) {
-        const bool own_rule_holds = hits[static_cast<int>(mood_)];
+    {
+        const bool own_holds = hits[static_cast<int>(mood_)];
+        own_off_s_ = own_holds ? std::max(0.0, own_off_s_ - dt) : own_off_s_ + dt;
+        const double e_now = cfg_.energy[static_cast<int>(mood_)];
         for (int k = 0; k <= static_cast<int>(cfg_.priority.size()); ++k) {
             const RadioMood m = k < static_cast<int>(cfg_.priority.size()) ? cfg_.priority[static_cast<std::size_t>(k)] : RadioMood::OpenRoad;
-            if (m == mood_) { if (own_rule_holds) break; continue; } // the held mood keeps the slot against lower-priority ones while its rule holds
-            if (evidence_[static_cast<int>(m)] >= cfg_.entry_s[static_cast<int>(m)] && hits[static_cast<int>(m)]) {
-                mood_ = m;
-                has_pending_ = false;
-                hold_until_ = t.t_s + cfg_.min_hold_s;
-                last_switch_t_ = t.t_s;
-                ++switches_;
-                break;
-            }
+            if (m == mood_ || !hits[static_cast<int>(m)] || evidence_[static_cast<int>(m)] < cfg_.entry_s[static_cast<int>(m)]) continue;
+            const bool up = cfg_.energy[static_cast<int>(m)] > e_now;
+            // up (more energy): quick, no hold. down: only once the current mood's own rule has been off for its exit_s and the hold is over
+            if (!up && (own_holds || own_off_s_ < cfg_.exit_s[static_cast<int>(mood_)] || t.t_s < hold_until_)) continue;
+            mood_ = m;
+            has_pending_ = false;
+            hold_until_ = t.t_s + cfg_.min_hold_s;
+            last_switch_t_ = t.t_s;
+            own_off_s_ = 0;
+            ++switches_;
+            break;
         }
     }
     started_ = true;

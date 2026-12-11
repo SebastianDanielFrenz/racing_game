@@ -141,7 +141,7 @@ TEST_CASE("radio mood: shipped config loads strictly", "[radio][radio_mood]") {
         CHECK(err.find("min_hold") != std::string::npos);
     }
     SECTION("missing mood in entry_s") {
-        auto bad = text; bad.replace(bad.find("\"parked\": 15"), 12, "\"zzz\": 15");
+        auto bad = text; bad.replace(bad.find("\"parked\": 1}"), 11, "\"zzz\": 1}");
         CHECK_FALSE(rg::parse_radio_mood_config(bad, &err));
     }
     SECTION("out of range") {
@@ -156,7 +156,7 @@ TEST_CASE("radio mood: drives reach their moods", "[radio][radio_mood]") {
         r.run(0, 60, cruise(70, rg::RadioRoadClass::Motorway));
         CHECK(r.cls.mood() == rg::RadioMood::AutobahnFlatOut);
         CHECK(r.cls.switch_count() == 1);
-        CHECK(r.cls.last_switch_t() >= 10.0); // entry time 10 s
+        CHECK(r.cls.last_switch_t() >= 5.0); // entry time 5 s
     }
     SECTION("night cruise") {
         Replay r(mood_cfg());
@@ -209,8 +209,8 @@ TEST_CASE("radio mood: short events never flip the music", "[radio][radio_mood]"
         r.run(0, 60, cruise(25));
         r.run(60, 63, [](double, rg::RadioTelemetry& s) { s.speed_mps = 25; s.road = rg::RadioRoadClass::Rural; s.rear_slip_deg = 20; s.yaw_rate_rad_s = 0.6; s.throttle = 1; s.lat_g = 0.9; });
         r.run(63, 100, cruise(25));
-        r.run(100, 112, cruise(70, rg::RadioRoadClass::Motorway)); // a 12 s burst at 250 km/h: over 220 for only ~4 s after smoothing
-        r.run(112, 170, cruise(25));
+        r.run(100, 103, cruise(70, rg::RadioRoadClass::Motorway)); // a 3 s burst at 250 km/h: shorter than the autobahn entry time
+        r.run(103, 170, cruise(25));
         return r.cls.switch_count();
     };
     CHECK(run(mood_cfg()) == 0);
@@ -991,4 +991,84 @@ TEST_CASE("radio mood: far above the road's speed outside town is spirited", "[r
     };
     CHECK(run(mood_cfg()) == rg::RadioMood::Spirited);
     SECTION("K4 sabotage: no such rule") { auto c = mood_cfg(); c.rural_insane_speed_rel = 99; CHECK(run(c) != rg::RadioMood::Spirited); }
+}
+
+// ---- asymmetric mood changes (owner 2026-12-11): up fast, down slow ----------------------------------------------------------------
+// Sabotages: A1 entry times 20 s -> the pull-away case fails; A2 exit_s 0 -> autobahn leaves at once; A3 entry 100 s -> the up-move inside
+// the min-hold window never happens (also shows the case can fail); A4 intensity_rise_s 8 -> the fast rise fails.
+TEST_CASE("radio mood: pulling away from parked reaches a driving mood within 2 s", "[radio][radio_mood][asymmetric]") {
+    auto leave_time = [](rg::RadioMoodConfig cfg) {
+        Replay r(std::move(cfg));
+        r.run(0, 60, cruise(0));
+        REQUIRE(r.cls.mood() == rg::RadioMood::Parked);
+        for (double t = 60; t < 90; t += 0.1) {
+            rg::RadioTelemetry s; s.t_s = t; cruise(20)(t, s);
+            r.cls.update(s);
+            if (r.cls.mood() != rg::RadioMood::Parked) return t - 60;
+        }
+        return 1e9;
+    };
+    CHECK(leave_time(mood_cfg()) <= 2.0);
+    SECTION("A1 sabotage: long entry times") { auto c = mood_cfg(); c.entry_s.fill(20); CHECK(leave_time(c) > 2.0); }
+}
+
+TEST_CASE("radio mood: a very fast mood trails off over about 30 s, and intensity falls slowly", "[radio][radio_mood][asymmetric]") {
+    auto trail = [](rg::RadioMoodConfig cfg, double* intensity_after_10s) {
+        Replay r(std::move(cfg));
+        r.run(0, 40, cruise(83, rg::RadioRoadClass::Motorway)); // 300 km/h
+        REQUIRE(r.cls.mood() == rg::RadioMood::AutobahnFlatOut);
+        const double full = r.cls.intensity();
+        double rule_off = -1;
+        for (double t = 40; t < 140; t += 0.1) {
+            rg::RadioTelemetry s; s.t_s = t; cruise(25)(t, s); // slows to 90 km/h on a rural road
+            r.cls.update(s);
+            if (rule_off < 0 && r.cls.features().speed_kph <= 220) rule_off = t;
+            if (intensity_after_10s && rule_off >= 0 && t - rule_off >= 9.95 && t - rule_off < 10.05) *intensity_after_10s = r.cls.intensity() / std::max(full, 1e-6);
+            if (r.cls.mood() != rg::RadioMood::AutobahnFlatOut) return t - rule_off;
+        }
+        return 1e9;
+    };
+    double ratio = 0;
+    const double held = trail(mood_cfg(), &ratio);
+    CHECK(held >= 25.0);
+    CHECK(held <= 40.0);
+    CHECK(ratio > 0.4); // 10 s after the rule stopped the intensity has not collapsed
+    SECTION("A2 sabotage: no exit time") { auto c = mood_cfg(); c.exit_s.fill(0); c.min_hold_s = 0; CHECK(trail(c, nullptr) < 25.0); }
+}
+
+TEST_CASE("radio mood: a higher-energy mood is not held back by the min hold", "[radio][radio_mood][asymmetric]") {
+    auto reached_inside_hold = [](rg::RadioMoodConfig cfg) {
+        Replay r(std::move(cfg));
+        const Gen spirited = [](double, rg::RadioTelemetry& s) { s.speed_mps = 25; s.road = rg::RadioRoadClass::Rural; s.throttle = 1; s.lat_g = 0.9; s.long_g = 0.4; };
+        double t = 0;
+        for (; t < 60 && r.cls.mood() != rg::RadioMood::Spirited; t += 0.1) { rg::RadioTelemetry s; s.t_s = t; spirited(t, s); r.cls.update(s); }
+        if (r.cls.mood() != rg::RadioMood::Spirited) return false;
+        const double t0 = r.cls.last_switch_t();
+        for (; t < t0 + 15; t += 0.1) { // 15 s after the switch: inside the 20 s hold
+            rg::RadioTelemetry s; s.t_s = t; drifting()(t, s);
+            r.cls.update(s);
+            if (r.cls.mood() == rg::RadioMood::Drift) return true;
+        }
+        return false;
+    };
+    CHECK(reached_inside_hold(mood_cfg()));
+    SECTION("A3b the hold still applies to down-moves") {
+        auto c = mood_cfg();
+        Replay r(c);
+        r.run(0, 30, [](double, rg::RadioTelemetry& s) { s.speed_mps = 25; s.road = rg::RadioRoadClass::Rural; s.throttle = 1; s.lat_g = 0.9; s.long_g = 0.4; });
+        r.run(30, 40, cruise(5)); // calm: lower energy wanted, but the exit time (15 s) is not over
+        CHECK(r.cls.mood() == rg::RadioMood::Spirited);
+    }
+    SECTION("A3 sabotage: evidence never completes") { auto c = mood_cfg(); c.entry_s.fill(100); CHECK_FALSE(reached_inside_hold(c)); }
+}
+
+TEST_CASE("radio mood: intensity rises within seconds", "[radio][radio_mood][asymmetric]") {
+    auto after = [](rg::RadioMoodConfig cfg) {
+        Replay r(std::move(cfg));
+        r.run(0, 20, cruise(5));
+        r.run(20, 23, [](double, rg::RadioTelemetry& s) { s.speed_mps = 45; s.road = rg::RadioRoadClass::Rural; s.throttle = 1; s.lat_g = 0.8; });
+        return r.cls.intensity();
+    };
+    CHECK(after(mood_cfg()) > 0.5);
+    SECTION("A4 sabotage: slow rise") { auto c = mood_cfg(); c.intensity_rise_s = 8; c.speed_attack_tau_s = 5; c.aggression_attack_tau_s = 10; CHECK(after(c) <= 0.5); }
 }
