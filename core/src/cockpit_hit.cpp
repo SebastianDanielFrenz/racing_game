@@ -222,6 +222,7 @@ bool CockpitHit::load(const std::string& layout_path, const std::string& car_rig
 
         const auto hit = parts.find(c.contains("hit") && c["hit"].is_string() ? c["hit"].get<std::string>() : "hit_" + ctl.part);
         if (hit == parts.end() || !hit->second.has_hit) return fail(where + "no hit volume (hit_" + ctl.part + ") in the parts rig");
+        ctl.hit_node = hit->first;
         ctl.hit_centre = hit->second.pivot;
         ctl.hit_half = hit->second.hit_half;
         if (!(ctl.hit_half.x > 0 && ctl.hit_half.y > 0 && ctl.hit_half.z > 0)) return fail(where + "hit volume has no extent");

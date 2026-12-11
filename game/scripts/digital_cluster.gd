@@ -47,6 +47,9 @@ var motor_dial_max := 0.0
 var motor_dial_tick := 0.0
 var motor_rpm := 0.0         # traction motor (hybrid inner needle)
 var pt_now: Dictionary = {}
+# Nitrous kit (RgSimulation.get_vehicle_nitrous): empty / present false on a car without one, which draws nothing.
+const NitrousBadge := preload("res://scripts/nitrous_badge.gd")
+var nitrous: Dictionary = {}
 
 func _ready() -> void:
 	UiTheme.follow(self)
@@ -87,6 +90,7 @@ func _process_body(delta: float) -> void:
 	var controls: Dictionary = DriverState.read(simulation,pt)
 	cabin_lamps = controls
 	thermal = simulation.get_vehicle_thermal(vehicle_name)
+	nitrous = simulation.get_vehicle_nitrous(vehicle_name) if simulation.has_method("get_vehicle_nitrous") else {}
 	tc_fitted = controls["tc"]["fitted"]
 	tc_on = controls["tc"]["active"]
 	tc_intervening = controls["tc"]["blink"]
@@ -205,6 +209,8 @@ func _draw_body() -> void:
 	text("km/h",Vector2(245,214),22,blue)
 	text("%.0f" % rpm,Vector2(735,180) if tach_kind != "hybrid" else Vector2(735,206),58 if tach_kind != "hybrid" else 34)
 	text("RPM" if tach_kind != "ev" else "MOTOR RPM",Vector2(735,214) if tach_kind != "hybrid" else Vector2(735,230),22 if tach_kind != "hybrid" else 16,blue)
+	# N2O (cars with a kit): OFF / ARMED / SPRAY (flashing box) / CUT + reason, bottle bar; under the tach dial, above the drive mode.
+	NitrousBadge.draw(self,font,735,262,nitrous,18,Vector2(120,7),Time.get_ticks_msec()/1000.0,&"cluster_lamp_off")
 	if themed:
 		# Drive mode, small, under the tach dial (between its lower end and the information strip).
 		text(drive_mode_label,Vector2(735,299),22,drive_mode_accent)

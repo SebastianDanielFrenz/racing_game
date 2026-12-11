@@ -66,6 +66,7 @@ struct CockpitControl {
     CockpitControlMode mode = CockpitControlMode::Push;
     ps::Vec3 mount_origin; // part frame origin in the parent frame
     ps::Mat3 mount_rot;    // columns = the part's X, Y, Z axes in the parent frame
+    std::string hit_node;  // parts-rig node of the hit volume: "hit_<part>", or the control's "hit" (the N2O switch: its guard cover)
     ps::Vec3 hit_centre;   // part frame
     ps::Vec3 hit_half;     // part frame, un-grown
     // Joint of the pushed node ("ctl_<part>"), part frame.
