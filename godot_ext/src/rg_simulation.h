@@ -26,6 +26,7 @@
 #include "rg/weather_cheat.h"
 #include "rg/weather_sync.h"
 #include "rg/wet_look.h"
+#include "rg/snow_look.h"
 #include "rg_sky.h"
 
 #include <godot_cpp/classes/node.hpp>
@@ -354,6 +355,10 @@ public:
     // clearing tiers T1..T6 (rg/road_tiers.h), unsmoothed (it is the physics value), zeros without road tiers.
     godot::String load_wet_look(const godot::String& path);
     godot::Dictionary get_wet_look(double dt_s);
+    // Snow look (rg/snow_look.h): load_snow_look(data/world/snow_look.json) -> "" or the loader error. get_wet_look then also
+    // returns "snow_look" = PackedFloat32Array(56): 7 classes (ground, road tiers T1..T6) x 8 values (cover, tracks,
+    // relief_scale, soften, albedo r g b, roughness) = snow_look_pack(), unsmoothed physics values; empty before the load.
+    godot::String load_snow_look(const godot::String& path);
     // Tyre smoke (rg/tyre_smoke.h, RACE-17): load_tyre_smoke(data/world/tyre_smoke.json) -> "" or the error;
     // get_tyre_smoke_config() -> the render constants {lifetime_s, pool, size_start_m, size_end_m, rise_mps2, drag_per_s,
     // scene_particle_budget, ...}; update_tyre_smoke(vehicle, wetness, dt, ratio_cap, size_boost) -> one Dictionary per wheel
@@ -503,6 +508,7 @@ private:
     rg::WeatherSync weather_sync_;
     rg::DashboardConfig dashboard_config_;
     rg::WetLookFilter wet_look_;
+    std::optional<rg::SnowLookConfig> snow_look_cfg_;
     std::optional<rg::TyreSmokeConfig> tyre_smoke_cfg_;
     rg::Session::WeatherCheatCarry cheat_carry_; // the player's weather cheat, handed from one Session to the next (Change car)
     std::vector<rg::TyreSmokeWheel> tyre_smoke_wheels_;

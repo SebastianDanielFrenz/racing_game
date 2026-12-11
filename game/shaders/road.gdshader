@@ -15,6 +15,14 @@ global uniform float rg_snow_t3;
 global uniform float rg_snow_t4;
 global uniform float rg_snow_t5;
 global uniform float rg_snow_t6;
+// Snow look per road tier (rg/snow_look.h, class "road"): A = (cover, tracks, relief_scale, soften), B = (albedo rgb, roughness).
+global uniform vec4 rg_snow_r1a; global uniform vec4 rg_snow_r1b;
+global uniform vec4 rg_snow_r2a; global uniform vec4 rg_snow_r2b;
+global uniform vec4 rg_snow_r3a; global uniform vec4 rg_snow_r3b;
+global uniform vec4 rg_snow_r4a; global uniform vec4 rg_snow_r4b;
+global uniform vec4 rg_snow_r5a; global uniform vec4 rg_snow_r5b;
+global uniform vec4 rg_snow_r6a; global uniform vec4 rg_snow_r6b;
+global uniform vec4 rg_snow_ga; global uniform vec4 rg_snow_gb;
 uniform sampler2DArray surface_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray surface_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float layer_tile_m[8];
@@ -69,6 +77,24 @@ float stripe(float distance_m, float width_m) {
 	return 1.0-smoothstep(width_m*0.5-aa,width_m*0.5+aa,abs(distance_m));
 }
 // The snow cover that applies to a ribbon of tier index `t` (tier + 1, 0 = none): its own class's global, rg_snow without a tier.
+vec4 snow_look_a(int t) {
+	if (t == 1) { return rg_snow_r1a; }
+	if (t == 2) { return rg_snow_r2a; }
+	if (t == 3) { return rg_snow_r3a; }
+	if (t == 4) { return rg_snow_r4a; }
+	if (t == 5) { return rg_snow_r5a; }
+	if (t == 6) { return rg_snow_r6a; }
+	return rg_snow_ga;
+}
+vec4 snow_look_b(int t) {
+	if (t == 1) { return rg_snow_r1b; }
+	if (t == 2) { return rg_snow_r2b; }
+	if (t == 3) { return rg_snow_r3b; }
+	if (t == 4) { return rg_snow_r4b; }
+	if (t == 5) { return rg_snow_r5b; }
+	if (t == 6) { return rg_snow_r6b; }
+	return rg_snow_gb;
+}
 float snow_for_tier(int t) {
 	if (t == 1) { return rg_snow_t1; }
 	if (t == 2) { return rg_snow_t2; }
@@ -211,7 +237,9 @@ void fragment() {
 	SPECULAR = rg_surface_detail > 0 ? mix(0.25,wet_specular,max(wet,puddle)) : 0.0;
 	// Snow lying (the ribbon tier's own global, rg_snow without a tier): patchy first, more towards the edges, white over the
 	// markings at 1.
-	float snow = snow_for_tier(int(round(v_tier)));
+	vec4 sa = snow_look_a(int(round(v_tier)));
+	vec4 sb = snow_look_b(int(round(v_tier)));
+	float snow = sa.x;
 	if (snow > 0.0) {
 		float cover = snow;
 		if (rg_surface_detail > 1) {
@@ -220,10 +248,14 @@ void fragment() {
 			float st = layer_mean[layer_macro].r+puddle_spread*(2.4*snow*(0.7+0.6*side)-1.0);
 			cover = max(smoothstep(st+0.03,st-0.03,sn),smoothstep(0.8,1.0,snow));
 		}
-		ALBEDO = mix(ALBEDO,vec3(0.86,0.88,0.92),cover);
-		ROUGHNESS = mix(ROUGHNESS,0.8,cover);
-		SPECULAR = mix(SPECULAR,0.3,cover);
-		relief_n = normalize(mix(relief_n,NORMAL,cover));
+		// Wheel paths: two bands per lane, about 0.8 m either side of the lane centre, stay bare while sa.y (tracks) > 0.
+		float lane_c = abs(abs(lateral)-0.5*half_width);
+		float path = 1.0-smoothstep(0.2,0.5,abs(lane_c-0.8));
+		cover *= 1.0-sa.y*path*step(0.5,half_width);
+		ALBEDO = mix(ALBEDO,sb.rgb,cover);
+		ROUGHNESS = mix(ROUGHNESS,sb.a,cover);
+		SPECULAR = mix(SPECULAR,mix(0.3,0.5,step(sb.a,0.4)),cover);
+		relief_n = normalize(mix(relief_n,NORMAL,max(cover*(1.0-sa.z),cover*sa.w)));
 	}
 	NORMAL = relief_n;
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }

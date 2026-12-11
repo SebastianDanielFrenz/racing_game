@@ -128,6 +128,7 @@ add_library(rg_core STATIC
     src/exposure.cpp
     src/climate.cpp
     src/wet_look.cpp
+    src/snow_look.cpp
     src/tyre_smoke.cpp
     src/wake_trail.cpp
     src/smoke_collision.cpp
