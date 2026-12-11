@@ -34,6 +34,7 @@
     "indicator_left": [{"type": "joy_button", "button": 13, "modifier": 10}],
     "indicator_right": [{"type": "joy_button", "button": 14, "modifier": 10}],
     "radio_next_station": [{"type": "joy_button", "button": 14}],
+    "radio_skip": [{"type": "joy_button", "button": 12, "modifier": 10}],
     "horn": [{"type": "joy_button", "button": 7}],
     "interact": [{"type": "joy_button", "button": 2}],
     "telemetry_toggle": [{"type": "joy_button", "button": 5}],
