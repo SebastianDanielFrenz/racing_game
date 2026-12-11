@@ -110,6 +110,10 @@ struct RadioQueryTable {
     // playing track towards the new anchor.
     double vector_weight = 3.0, vector_radius_factor = 2.0, continuity_weight = 1.0, continuity_radius = 0.3, mood_step = 0.5;
     int vector_min_seeds = 5;
+    // switching a playing track out when the mood moved on (Radio): fit_min = the score below which the track no longer suits the current
+    // mood (0 = off); it must stay below it for up_delay_s when the energy went up, down_delay_s when it went down (an avoided genre: avoid_delay_s);
+    // a track plays at least min_play_s first, and at most one such switch per cooldown_s
+    double mismatch_fit_min = 4.0, mismatch_up_delay_s = 3, mismatch_down_delay_s = 25, mismatch_avoid_delay_s = 1, mismatch_min_play_s = 20, mismatch_cooldown_s = 30;
     LoudnessLaw law() const { return {target_lufs, peak_ceiling_dbfs, min_gain_db, max_gain_db}; }
 };
 std::optional<RadioQueryTable> parse_radio_query_table(const std::string& json_text, std::string* err);
@@ -140,6 +144,10 @@ struct RadioRng {
 double score_track(const RadioTrack& t, const RadioMoodQuery& q, double intensity); // without history; default weights
 TrackChoice::Parts score_parts(const RadioTrack& t, const RadioMoodQuery& q, double intensity, const RadioQueryTable& tab);
 TrackChoice pick_track(const RadioLibrary& lib, const RadioQueryTable& table, const TrackRequest& req, RadioRng& rng);
+// How well a track suits a mood right now (score parts without history and continuity; the map term uses the mood's anchor), and whether
+// its genre is avoided there. Used to switch a playing track out when the mood changed.
+struct TrackFit { double score = 0; bool avoided = false; };
+TrackFit track_fit(const RadioLibrary& lib, const RadioQueryTable& table, const RadioTrack& t, RadioMood mood, double intensity);
 
 // ---- credentials -------------------------------------------------------------------------------------------------------
 // radio_credentials.cfg: "api_key=<value>" lines ('#' comments). Never logged; settings show "set / not set" only.

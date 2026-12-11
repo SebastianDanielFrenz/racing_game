@@ -171,6 +171,8 @@ private:
     double play_started_ = 0, duration_s_ = 0;
     RadioMood picked_mood_ = RadioMood::OpenRoad;
     bool picked_once_ = false, last_has_p3_ = false;
+    RadioTrack cur_track_;            // the playing track (re-scored against the current mood)
+    double mismatch_s_ = 0, last_early_t_ = -1e9, last_fit_check_ = -1e9;
     double last_p3_[3] = {0, 0, 0}; // the map position of the track picked last (continuity)
     bool want_start_ = false;      // power on / station change / skip waiting for the next tick
     Why want_why_ = Why::StationChange;
@@ -180,6 +182,7 @@ private:
     std::vector<HistoryEntry> history_;
     double unix_base_ = 0; // wall-clock seconds at radio time 0
     std::string hud_text_;
+    bool early_switch_due(double dt);
     double hud_until_ = 0;
     std::string logo_id_;
     double logo_until_ = 0;

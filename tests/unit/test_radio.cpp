@@ -444,9 +444,18 @@ TEST_CASE("radio: power on plays a track that fits the mood", "[radio]") {
     CHECK_FALSE(r.radio.hud_visible(r.t + 10)); // 4 s, then it hides
 }
 
+// the early-switch-on-mismatch rule off: these cases pin the older rules (track boundary, far-mood window)
+static void no_mismatch(Rig& r) {
+    auto tab = queries();
+    tab.mismatch_fit_min = 0;
+    r.radio = rg::Radio(radio_cfg(), rg::RadioMoodClassifier(mood_cfg()), tab);
+    r.radio.set_source(&r.src);
+}
+
 TEST_CASE("radio: Auto follows the mood at the track boundary, far moods early", "[radio]") {
     SECTION("near mood: waits for the track end") {
         Rig r;
+        no_mismatch(r);
         r.radio.set_power(true);
         r.run(cruise(25), 5);
         auto night = [](double, rg::RadioTelemetry& s) { s.speed_mps = 25; s.road = rg::RadioRoadClass::Rural; s.sun_elevation_deg = -10; s.throttle = 0.2; };
@@ -460,6 +469,7 @@ TEST_CASE("radio: Auto follows the mood at the track boundary, far moods early",
     }
     SECTION("far mood: switches within the urgent window") {
         Rig r;
+        no_mismatch(r);
         r.radio.set_power(true);
         r.run(cruise(70, rg::RadioRoadClass::Motorway), 40);
         CHECK(r.radio.classifier().mood() == rg::RadioMood::AutobahnFlatOut);
@@ -1271,4 +1281,54 @@ TEST_CASE("radio picks: the service library's p3 is read", "[radio][radio_librar
     CHECK(lib->tracks[0].has_p3);
     CHECK(lib->tracks[0].p3[1] == Catch::Approx(-0.2));
     CHECK_FALSE(lib->tracks[1].has_p3);
+}
+
+// ---- switching a playing track out when the mood moved on (owner 2026-12-11) -----------------------------------------------------------
+// Sabotages: E1 fit_min 0 (off) -> the calm song plays on under flat-out driving; E2 down_delay 0 -> a short dip in energy cuts the song;
+// E3 cooldown 0 -> several early switches in a row.
+namespace {
+int plays_after_change(rg::RadioQueryTable tab, double run_s, std::vector<double>* at = nullptr) {
+    rg::RadioConfig rc = radio_cfg();
+    rc.urgent_switch_s = 1e9; // the old far-mood rule stays out of the way: only the new one is measured
+    Rig r(rc, mood_cfg());
+    r.radio = rg::Radio(rc, rg::RadioMoodClassifier(mood_cfg()), tab);
+    r.radio.set_source(&r.src);
+    r.radio.set_power(true);
+    r.run(cruise(0), 30); // parked: a calm track starts
+    int n = 0;
+    const double t0 = r.t;
+    for (double end = r.t + run_s; r.t < end;) for (auto& c : r.step(cruise(83, rg::RadioRoadClass::Motorway))) if (c.kind == rg::RadioCmdKind::Play) { ++n; if (at) at->push_back(r.t - t0); }
+    return n;
+}
+} // namespace
+
+TEST_CASE("radio: a track that no longer suits the mood is switched out early, going up quickly", "[radio][mismatch]") {
+    auto tab = queries();
+    std::vector<double> at;
+    const int n = plays_after_change(tab, 60, &at);
+    CHECK(n >= 1);
+    if (!at.empty()) CHECK(at.front() < 25.0); // the calm song (200 s long) does not play on
+    SECTION("E1 sabotage: off") { tab.mismatch_fit_min = 0; CHECK(plays_after_change(tab, 60) == 0); }
+    SECTION("E3 sabotage: no cooldown") {
+        tab.mismatch_cooldown_s = 0; tab.mismatch_up_delay_s = 0; tab.mismatch_min_play_s = 0;
+        CHECK(plays_after_change(tab, 60) > n);
+    }
+}
+
+TEST_CASE("radio: a short dip in energy does not cut the song", "[radio][mismatch]") {
+    auto tab = queries();
+    rg::RadioConfig rc = radio_cfg();
+    rc.urgent_switch_s = 1e9;
+    auto run = [&](rg::RadioQueryTable t) {
+        Rig r(rc, mood_cfg());
+        r.radio = rg::Radio(rc, rg::RadioMoodClassifier(mood_cfg()), t);
+        r.radio.set_source(&r.src);
+        r.radio.set_power(true);
+        r.run(cruise(83, rg::RadioRoadClass::Motorway), 60); // flat out: a fast track starts
+        int n = 0;
+        for (auto& c : r.run(cruise(20), 45)) (void)c, ++n; // the mood trails off (exit ~30 s), then a down-move waits down_delay_s (25 s)
+        return n;
+    };
+    CHECK(run(tab) == 0);
+    SECTION("E2 sabotage: no down delay") { tab.mismatch_down_delay_s = 0; tab.mismatch_cooldown_s = 0; tab.mismatch_min_play_s = 0; CHECK(run(tab) >= 1); }
 }

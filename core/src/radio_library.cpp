@@ -218,6 +218,17 @@ std::optional<RadioQueryTable> parse_radio_query_table(const std::string& text, 
             else return fail("bad vector key '" + k.key() + "'");
         }
     }
+    if (auto mm = doc->find("mismatch"); mm != doc->end()) {
+        if (!mm->is_object()) return fail("bad mismatch");
+        for (auto k = mm->begin(); k != mm->end(); ++k) {
+            if (!k.value().is_number()) return fail("bad mismatch value");
+            const double x = k.value().get<double>();
+            double* dst = k.key() == "fit_min" ? &t.mismatch_fit_min : k.key() == "up_delay_s" ? &t.mismatch_up_delay_s : k.key() == "down_delay_s" ? &t.mismatch_down_delay_s
+                        : k.key() == "avoid_delay_s" ? &t.mismatch_avoid_delay_s : k.key() == "min_play_s" ? &t.mismatch_min_play_s : k.key() == "cooldown_s" ? &t.mismatch_cooldown_s : nullptr;
+            if (!dst || x < 0 || x > 1000) return fail("bad mismatch key '" + k.key() + "'");
+            *dst = x;
+        }
+    }
     if (auto h = doc->find("history"); h != doc->end()) {
         if (!h->is_object()) return fail("bad history");
         for (auto k = h->begin(); k != h->end(); ++k) {
@@ -232,7 +243,7 @@ std::optional<RadioQueryTable> parse_radio_query_table(const std::string& text, 
     if (moods == doc->end() || !moods->is_object()) return fail("missing moods");
     for (auto it = doc->begin(); it != doc->end(); ++it)
         if (it.key() != "format" && it.key() != "min_score" && it.key() != "top_k" && it.key() != "target_lufs" && it.key() != "peak_ceiling_dbfs" && it.key() != "max_gain_db" &&
-            it.key() != "min_gain_db" && it.key() != "moods" && it.key() != "source" && it.key() != "weights" && it.key() != "history" && it.key() != "vector")
+            it.key() != "min_gain_db" && it.key() != "moods" && it.key() != "source" && it.key() != "weights" && it.key() != "history" && it.key() != "vector" && it.key() != "mismatch")
             return fail("unknown key '" + it.key() + "'");
     int seen = 0;
     for (auto it = moods->begin(); it != moods->end(); ++it) {
@@ -401,6 +412,15 @@ TrackChoice pick_track(const RadioLibrary& lib, const RadioQueryTable& tab, cons
         }
     }
     return out;
+}
+
+TrackFit track_fit(const RadioLibrary& lib, const RadioQueryTable& tab, const RadioTrack& t, RadioMood mood, double intensity) {
+    const RadioMoodQuery& q = tab.moods[static_cast<int>(mood)];
+    TrackChoice::Parts p = score_parts(t, q, intensity, tab);
+    double centre[3] = {0, 0, 0}, spread = 0;
+    if (tab.vector_weight > 0 && t.has_p3 && mood_anchor(lib, q, tab, centre, &spread))
+        p.vec = tab.vector_weight * std::max(0.0, 1.0 - dist3(t.p3, centre) / (tab.vector_radius_factor * spread));
+    return {p.bpm + p.genre + p.group + p.category + p.lufs + p.vec, p.avoided};
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

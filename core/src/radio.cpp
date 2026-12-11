@@ -275,6 +275,8 @@ void Radio::start_next(Why why, std::vector<RadioCommand>& out) {
     duration_s_ = pick.track->duration_s;
     picked_mood_ = req.mood;
     picked_once_ = true;
+    cur_track_ = *pick.track;
+    mismatch_s_ = 0;
     last_has_p3_ = pick.track->has_p3;
     for (int k = 0; k < 3; ++k) last_p3_[k] = pick.track->p3[k];
     ++tracks_started_;
@@ -319,10 +321,30 @@ std::vector<RadioCommand> Radio::tick(const RadioTelemetry& t, const RadioDriveI
         // Auto: a far mood change does not wait for the boundary
         if (station_ == 0 && picked_mood_ != classifier_.mood()) {
             const double gap = std::fabs(classifier_.config().energy[static_cast<int>(picked_mood_)] - classifier_.config().energy[static_cast<int>(classifier_.mood())]);
-            if (gap >= classifier_.config().far_energy_gap && now_ - classifier_.last_switch_t() >= cfg_.urgent_switch_s) start_next(Why::Mood, out);
+            if (gap >= classifier_.config().far_energy_gap && now_ - classifier_.last_switch_t() >= cfg_.urgent_switch_s) { start_next(Why::Mood, out); return out; }
         }
+        // Auto: the playing track no longer suits the mood (owner 2026-12-11: do not let every song play to its end)
+        if (station_ == 0 && early_switch_due(dt)) { last_early_t_ = now_; start_next(Why::Mood, out); }
     }
     return out;
+}
+
+bool Radio::early_switch_due(double dt) {
+    const RadioLibrary* lib = source_ ? source_->library() : nullptr;
+    if (!lib || queries_.mismatch_fit_min <= 0 || !picked_once_) return false;
+    if (now_ - last_early_t_ < queries_.mismatch_cooldown_s || now_ - last_fit_check_ < 0.5) return false;
+    last_fit_check_ = now_;
+    const RadioMood mood = classifier_.mood();
+    const TrackFit fit = track_fit(*lib, queries_, cur_track_, mood, classifier_.intensity());
+    const bool avoided = fit.avoided;
+    const bool played_enough = now_ - play_started_ >= queries_.mismatch_min_play_s;
+    if (!avoided && (fit.score >= queries_.mismatch_fit_min || !played_enough || picked_mood_ == mood)) { mismatch_s_ = 0; return false; } // same mood: the pick stands
+    mismatch_s_ += 0.5;
+    (void)dt;
+    const auto& e = classifier_.config().energy;
+    const bool up = e[static_cast<int>(mood)] > e[static_cast<int>(picked_mood_)];
+    const double need = avoided ? queries_.mismatch_avoid_delay_s : (up ? queries_.mismatch_up_delay_s : queries_.mismatch_down_delay_s);
+    return mismatch_s_ >= need;
 }
 
 void Radio::set_history(std::vector<HistoryEntry> h, double unix_now) {
