@@ -225,6 +225,7 @@ TEST_CASE("controls: the default profiles equal the bindings the game had before
         {"traction_control", "btn:16"}, {"drive_mode", "btn:17"}, {"toggle_launch_control", "btn:18"}, {"toggle_aero", "btn:19"},
         {"hazard", "btn:20"}, {"indicator_left", "btn:10+13"}, {"indicator_right", "btn:10+14"}, {"horn", "btn:7"},
         {"radio_next_station", "btn:14"}, // owner 2026-12-10: D-pad right; the indicators moved to the chord RB + D-pad
+        {"radio_skip", "btn:10+12"}, // owner 2026-12-11: RB + D-pad down skips the track
         {"telemetry_toggle", "btn:5"}, // RACE-13: Guide; every other pad button is taken in drive mode
     };
     for (const auto& [action, expected] : gamepad) {
