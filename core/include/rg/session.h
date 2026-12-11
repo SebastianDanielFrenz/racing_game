@@ -31,6 +31,7 @@
 //    and every tick attempt passes the clock-freeze gate first (try_step()).
 #pragma once
 
+#include "rg/drive_power.h"
 #include "rg/engine_soak.h"
 #include <array>
 #include <set>
@@ -135,6 +136,8 @@ struct SessionConfig {
     // data/settings/engine_soak.json: how close to the air temperature an engine lump must be to follow a temperature cheat.
     // Empty = the compiled default (25 K, [AS]).
     std::string engine_soak_path;
+    // data/settings/hud_power.json: low-pass time constant of the HUD drive power (tick mean of the energy ledger). Empty = the compiled default (0.25 s).
+    std::string drive_power_path;
     std::string aero_map_selection_path; // startup-only game-owned CFD map selection
 
     double tick_rate_hz = 240.0;
@@ -336,6 +339,9 @@ struct FrameSnapshot {
     ps::drivetrain::PowertrainSnapshot powertrain{};
     // The powertrain energy ledger (cumulative J since the vehicle was created; telemetry Engine tab). Unhashed copy.
     ps::drivetrain::PowertrainEnergy energy{};
+    // powertrain.drive_power_w in this snapshot is the HUD figure: the tick mean of the ledger (engine_out + electric_out), low-passed
+    // (rg/drive_power.h). The physics value (last substep clutch power, spikes in shifts) is kept here for the telemetry tab.
+    double drive_power_instant_w = 0.0;
     // Car-frame acceleration in g (physics_sim VehicleSnapshot::chassis, unhashed telemetry).
     ps::vehicle::ChassisTelemetry chassis{};
     // Tyre wear (parallel to `wheels`; empty with wear off, valid == false for a wheel without a wear model) and the
@@ -1044,6 +1050,10 @@ private:
     // A soaked engine follows a temperature cheat (engine_soak.h): the air temperature before the cheat took effect, kept until
     // the next step has produced the new one (stepping thread).
     EngineSoakSettings soak_settings_;
+    // HUD drive power (rg/drive_power.h): updated once per tick by capture_frame_snapshot (stepping thread).
+    mutable DrivePowerFilter drive_power_filter_;
+    mutable std::uint64_t drive_power_tick_ = ~std::uint64_t{0};
+    DrivePowerSettings drive_power_settings_;
     std::optional<double> soak_old_air_c_;
     // A user-driven temperature change also arrives as a plain weather PRESET (the menu's temperature slider -> WeatherSync ->
     // set_weather, ramped over seconds): the air is followed tick by tick until this tick, not only once.

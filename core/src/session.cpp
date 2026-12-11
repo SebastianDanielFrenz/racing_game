@@ -452,6 +452,11 @@ void Session::build_world_contents(const SessionConfig& config) {
         std::string soak_error;
         if (!load_engine_soak_settings(config.engine_soak_path, soak_settings_, &soak_error)) throw std::invalid_argument("Session: " + soak_error);
     }
+    if (!config.drive_power_path.empty()) {
+        std::string dp_error;
+        if (!load_drive_power_settings(config.drive_power_path, drive_power_settings_, &dp_error)) throw std::invalid_argument("Session: " + dp_error);
+    }
+    drive_power_filter_ = DrivePowerFilter(drive_power_settings_.filter_tau_s);
     if (config.engine_cold_start && vehicle_desc_.powertrain.thermal)
         vehicle_desc_.powertrain.thermal->start = ps::drivetrain::ThermalStartKind::Ambient;
     vehicle_id_ = world_->create_vehicle(vehicle_desc_, chassis_body_);
@@ -1616,6 +1621,14 @@ FrameSnapshot Session::capture_frame_snapshot() const {
     snap.chassis_motion = world_->get_motion(chassis_body_);
     snap.powertrain = world_->powertrain_state(vehicle_id_);
     snap.energy = world_->powertrain_energy(vehicle_id_);
+    {   // HUD drive power: the tick mean of the ledger, low-passed; the physics value (last substep clutch power) stays as "instant".
+        snap.drive_power_instant_w = snap.powertrain.drive_power_w;
+        if (drive_power_tick_ != snap.tick) {
+            drive_power_tick_ = snap.tick;
+            drive_power_filter_.update(snap.energy.engine_out, snap.energy.electric_out, snap.sim_time);
+        }
+        if (snap.powertrain.electric_fitted || !snap.powertrain.engines.empty()) snap.powertrain.drive_power_w = drive_power_filter_.filtered_w();
+    }
     {   // The chassis g comes from the tick the world just published (the stepping thread is the snapshot buffer's only reader).
         const ps::WorldSnapshot& published = world_->snapshots().read();
         if (static_cast<std::size_t>(vehicle_id_.index) < published.vehicles.size())

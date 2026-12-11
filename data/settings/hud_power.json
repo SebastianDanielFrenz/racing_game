@@ -1,0 +1,6 @@
+{
+ "format": "rg.hud_power/1",
+ "note": "The HUD/telemetry drive power is the tick mean of the energy ledger (engine_out + electric_out), low-passed with this time constant. The raw physics value (last substep's clutch torque x engine omega) spiked to 400+ kW in DCT/clutch shifts at ~115 kW of wheel work (GAME-2 snow-power investigation, 2026-12-11); the raw value stays available as 'instant' in the telemetry tab.",
+ "filter_tau_s": 0.25,
+ "source": "[AS] owner-requested 0.25 s"
+}

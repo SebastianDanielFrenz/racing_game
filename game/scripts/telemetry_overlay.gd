@@ -316,6 +316,7 @@ func _show_general(d: Dictionary) -> void:
 	if d.has("rpm"): right.append(_row("rpm", "Engine", _n(d["rpm"], 0, " rpm")))
 	if d.has("gear"): right.append(_row("gear", "Gear", _gear_text(int(d["gear"]))))
 	if d.has("crank_power_w"): right.append(_row("power", "Crank power", _n((float(d["crank_power_w"]) / 1000.0), 0, " kW")))
+	if d.has("crank_power_instant_w"): right.append(_row("power_instant", "Crank power (instant)", _n((float(d["crank_power_instant_w"]) / 1000.0), 0, " kW")))
 	if d.has("crank_torque_nm"): right.append(_row("crank_torque", "Crank torque", _n(d["crank_torque_nm"], 0, " Nm")))
 	if d.has("boost_bar"): right.append(_row("boost", "Boost", _n(d["boost_bar"], 2, " bar")))
 	if d.has("fuel_flow_g_s"): right.append(_row("fuel_flow", "Fuel flow", _n(d["fuel_flow_g_s"], 1, " g/s")))
