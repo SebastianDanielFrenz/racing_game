@@ -263,6 +263,12 @@ struct DamageReport {
     DamageScales applied;      // what the physics was last given (1, 1, 1 = never called)
 };
 
+// The surface condition under one wheel (tyre spray): the water film, the snow pack's depth and the ice of its surface class.
+struct WheelSurfaceCondition {
+    double water_mm = 0, snow_depth_mm = 0, ice_mm = 0;
+};
+inline constexpr int kMaxConditionWheels = 8;
+
 // V8: the physics weather as of the last tick (WeatherSnapshot::installed false = no environment).
 struct WeatherSnapshot {
     bool installed = false;
@@ -277,6 +283,8 @@ struct WeatherSnapshot {
     // zeros unless the session runs road mode with physics.road_surfaces.tiers. The road shader's per-tier snow.
     std::array<double, 6> road_tier_snow_mm{};
     int wheel_condition = 0;        // 0 dry, 1 damp, 2 wet, 3 snow
+    // Per wheel (first kMaxConditionWheels wheels, WheelDesc order): the condition of the surface under each tyre.
+    std::array<WheelSurfaceCondition, kMaxConditionWheels> wheel_conditions{};
 };
 
 struct WheelSnapshot {

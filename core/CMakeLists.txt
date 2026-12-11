@@ -129,6 +129,7 @@ add_library(rg_core STATIC
     src/climate.cpp
     src/wet_look.cpp
     src/tyre_smoke.cpp
+    src/tyre_spray.cpp
     src/wake_trail.cpp
     src/smoke_collision.cpp
     src/smoke_sim.cpp

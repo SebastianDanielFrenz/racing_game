@@ -233,6 +233,12 @@
     "grid_raymarch_steps_far": "[AS] the same march for a far car, where a coarse grid and a small screen footprint do not need the fine steps.",
     "grid_raymarch_far_distance_m": "[AS] camera distance at which the raymarch uses grid_raymarch_steps_far (linear blend between the two).",
     "grid_shadow_steps": "[AS] samples of the short sun/moon shadow march inside a sample's own grid (self-shadowing).",
-    "grid_shadow_distance_m": "[AS] how far (metres of smoke) the shadow march looks toward the sun; dense smoke shadows within a couple of metres."
-  }
+    "grid_shadow_distance_m": "[AS] how far (metres of smoke) the shadow march looks toward the sun; dense smoke shadows within a couple of metres.",
+    "grid_detail_scale": "[AS] second noise octave, 0.37 cells per metre (~2.7 m tiling block, ~0.15 m features), about 3x the billow noise frequency and advected the other way so the billows slide over each other.",
+    "grid_wisp_strength": "[AS] the detail octave eats thin smoke (density below about a quarter of grid_density_full) into wisps; a dense core is untouched, so a plume gets ragged edges and lingering threads instead of a smooth fog.",
+    "light_multi_scatter": "[AS] multiple scattering after Wrenninge (octave weights a = 0.5, extinction b = 0.5, phase g c = 0.5 per octave, 3 octaves): the sun term of a deep cloud no longer goes black in its core. 0 = single scattering as before."
+  },
+  "grid_detail_scale": 0.37,
+  "grid_wisp_strength": 0.8,
+  "light_multi_scatter": 1.0
 }

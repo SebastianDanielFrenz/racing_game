@@ -79,6 +79,7 @@ add_executable(rg_unit_tests
   test_climate.cpp
   test_wet_look.cpp
   test_tyre_smoke.cpp
+  test_tyre_spray.cpp
   test_smoke_sim.cpp
   test_rail_meshes.cpp
   test_session_weather.cpp

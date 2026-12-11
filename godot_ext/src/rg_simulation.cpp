@@ -996,6 +996,9 @@ godot::Dictionary RgSimulation::get_tyre_smoke_config() const {
     d["grid_noise_strength"] = c.grid_noise_strength;
     d["grid_noise_wind"] = c.grid_noise_wind;
     d["grid_noise_rise_per_s"] = c.grid_noise_rise_per_s;
+    d["grid_detail_scale"] = c.grid_detail_scale;
+    d["grid_wisp_strength"] = c.grid_wisp_strength;
+    d["light_multi_scatter"] = c.light_multi_scatter;
     d["grid_raymarch_steps_near"] = c.grid_raymarch_steps_near;
     d["grid_raymarch_steps_far"] = c.grid_raymarch_steps_far;
     d["grid_raymarch_far_distance_m"] = c.grid_raymarch_far_distance_m;
@@ -1038,6 +1041,86 @@ godot::Array RgSimulation::update_tyre_smoke(const String& vehicle_name, double 
         e["puff_particles"] = o.puff_particles;
         e["puff_size_m"] = o.puff_size_m;
         e["puff_opacity"] = o.puff_opacity;
+        out.push_back(e);
+    }
+    return out;
+}
+
+godot::String RgSimulation::load_tyre_spray(const godot::String& path) {
+    std::string err;
+    auto cfg = rg::load_tyre_spray_config(std::string(path.utf8().get_data()), &err);
+    if (!cfg) return godot::String::utf8(err.c_str());
+    tyre_spray_cfg_ = *cfg;
+    tyre_spray_wheels_.clear();
+    return {};
+}
+
+void RgSimulation::set_tyre_spray_override(double water_film_mm, double snow_depth_mm) {
+    tyre_spray_override_water_mm_ = water_film_mm;
+    tyre_spray_override_snow_mm_ = snow_depth_mm;
+}
+
+godot::Dictionary RgSimulation::get_tyre_spray_config() const {
+    godot::Dictionary d;
+    if (!tyre_spray_cfg_) return d;
+    godot::Array pools;
+    for (int m = 0; m < rg::kSprayMaterialCount; ++m) pools.push_back(rg::tyre_spray_pool(*tyre_spray_cfg_, static_cast<rg::SprayMaterial>(m)));
+    d["pools"] = pools;
+    d["scene_particle_budget"] = tyre_spray_cfg_->scene_particle_budget;
+    return d;
+}
+
+godot::Array RgSimulation::update_tyre_spray(double dt_s) {
+    godot::Array out;
+    if (!tyre_spray_cfg_ || !session_) return out;
+    const std::string name = session_->vehicle_desc().name;
+    if (telemetry_static_owner_ != session_.get() || telemetry_static_vehicle_ != name) {
+        telemetry_static_ = rg::telemetry_static(session_->vehicle_desc(), &session_->surface_table());
+        telemetry_static_owner_ = session_.get();
+        telemetry_static_vehicle_ = name;
+    }
+    const rg::FrameSnapshot& snap = frame_snapshot();
+    if (tyre_spray_owner_ != session_.get() || tyre_spray_wheels_.size() != snap.wheels.size()) {
+        tyre_spray_wheels_.assign(snap.wheels.size(), rg::TyreSprayWheel{});
+        std::vector<double> xs;
+        for (const auto& w : session_->vehicle_desc().wheels) xs.push_back(static_cast<double>(w.attachment_local.x));
+        tyre_spray_rear_ = rg::tyre_spray_rear_flags(xs);
+        tyre_spray_owner_ = session_.get();
+    }
+    std::vector<rg::TyreSprayInput> inputs = rg::tyre_spray_inputs(snap, telemetry_static_, tyre_spray_rear_);
+    for (rg::TyreSprayInput& in : inputs) {
+        if (tyre_spray_override_water_mm_ >= 0.0) in.water_film_mm = tyre_spray_override_water_mm_;
+        if (tyre_spray_override_snow_mm_ >= 0.0) in.snow_depth_mm = tyre_spray_override_snow_mm_;
+    }
+    for (std::size_t i = 0; i < inputs.size() && i < tyre_spray_wheels_.size(); ++i) {
+        const rg::TyreSprayOutput o = tyre_spray_wheels_[i].update(inputs[i], *tyre_spray_cfg_, dt_s);
+        godot::Dictionary e;
+        e["rear"] = inputs[i].rear;
+        e["surface"] = godot::String::utf8(inputs[i].surface.c_str());
+        godot::Array chans;
+        for (int m = 0; m < rg::kSprayMaterialCount; ++m) {
+            const rg::SprayChannel& c = o.ch[static_cast<std::size_t>(m)];
+            godot::Dictionary cd;
+            cd["name"] = godot::String(rg::spray_material_name(static_cast<rg::SprayMaterial>(m)));
+            cd["amount"] = c.amount;
+            cd["rate_per_s"] = c.rate_per_s;
+            cd["ratio"] = c.ratio;
+            cd["size_m"] = c.size_m;
+            cd["size_end_m"] = c.size_end_m;
+            cd["exit_speed_mps"] = c.exit_speed_mps;
+            cd["carry"] = c.carry;
+            cd["elevation_deg"] = c.elevation_deg;
+            cd["spread_deg"] = c.spread_deg;
+            cd["side"] = c.side;
+            cd["lifetime_s"] = c.lifetime_s;
+            cd["opacity"] = c.opacity;
+            cd["gravity_scale"] = c.gravity_scale;
+            cd["drag_per_s"] = c.drag_per_s;
+            cd["rgb"] = godot::Color(static_cast<float>(c.rgb[0]), static_cast<float>(c.rgb[1]), static_cast<float>(c.rgb[2]));
+            cd["pool"] = rg::tyre_spray_pool(*tyre_spray_cfg_, static_cast<rg::SprayMaterial>(m));
+            chans.push_back(cd);
+        }
+        e["channels"] = chans;
         out.push_back(e);
     }
     return out;
@@ -2052,6 +2135,10 @@ void RgSimulation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("get_wind_godot"), &RgSimulation::get_wind_godot);
     godot::ClassDB::bind_method(D_METHOD("load_tyre_smoke", "path"), &RgSimulation::load_tyre_smoke);
     godot::ClassDB::bind_method(D_METHOD("get_tyre_smoke_config"), &RgSimulation::get_tyre_smoke_config);
+    godot::ClassDB::bind_method(D_METHOD("load_tyre_spray", "path"), &RgSimulation::load_tyre_spray);
+    godot::ClassDB::bind_method(D_METHOD("get_tyre_spray_config"), &RgSimulation::get_tyre_spray_config);
+    godot::ClassDB::bind_method(D_METHOD("update_tyre_spray", "dt_s"), &RgSimulation::update_tyre_spray);
+    godot::ClassDB::bind_method(D_METHOD("set_tyre_spray_override", "water_film_mm", "snow_depth_mm"), &RgSimulation::set_tyre_spray_override);
     godot::ClassDB::bind_method(D_METHOD("update_tyre_smoke", "vehicle_name", "wetness", "dt_s", "ratio_cap", "size_boost"), &RgSimulation::update_tyre_smoke);
     godot::ClassDB::bind_method(D_METHOD("allocate_tyre_smoke_budget", "cars"), &RgSimulation::allocate_tyre_smoke_budget);
     godot::ClassDB::bind_method(D_METHOD("get_tyre_smoke_cabin", "model_id", "aabb_min", "aabb_max"), &RgSimulation::get_tyre_smoke_cabin);

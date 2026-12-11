@@ -141,6 +141,9 @@ struct TyreSmokeConfig {
     double grid_noise_strength = 0;
     double grid_noise_wind = 0;
     double grid_noise_rise_per_s = 0;
+    double grid_detail_scale = 0;                         // second, finer noise octave: cells per metre (wisps in thin smoke)
+    double grid_wisp_strength = 0;                        // how much that octave erodes thin smoke, 0 = off
+    double light_multi_scatter = 0;                       // weight of the 2nd/3rd scattering octave of the sun term, 0 = single scattering
     double sdf_probes_per_step = 0;
     // ---- raymarch (S2 renderer): step budget and the short sun shadow march
     double grid_raymarch_steps_near = 0;
