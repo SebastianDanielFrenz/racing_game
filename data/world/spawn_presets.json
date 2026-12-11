@@ -7,6 +7,15 @@
   },
   "presets": [
     {
+      "id": "a5_south",
+      "name": "A5 south of the Frankfurter Kreuz",
+      "description": "A5 southbound towards Darmstadt, about 9 km south of the Frankfurter Kreuz (needs the Frankfurt drive home).",
+      "x": 7235.0,
+      "y": -21000.0,
+      "yaw_deg": -81.0,
+      "source": "Roads coordinator 2026-12-11: UTM 32 E 471235 N 5538000 (49.993633 N 8.598683 E) minus the session origin; heading 171 deg compass = -81 deg here"
+    },
+    {
       "id": "world_spawn",
       "name": "World spawn",
       "description": "The start point named in the world configuration.",
