@@ -77,7 +77,7 @@ static func _walk(root: Node3D, moving: Dictionary, cockpit_nodes: Dictionary) -
 		var own_group := false
 		if KEEP_SUBTREES.has(name):
 			group = null
-		elif group != null and node != root and moving.has(name) and node is Node3D:
+		elif group != null and node != root and (moving.has(name) or node.has_meta("rg_keep_separate")) and node is Node3D:
 			group = node as Node3D
 			own_group = true
 		var cockpit_part: bool = item[2] or name.begins_with("cockpit_") or cockpit_nodes.has(name) or name == "CockpitControls"

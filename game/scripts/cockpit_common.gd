@@ -1,7 +1,12 @@
 extends Node3D
 const DriverState := preload("res://scripts/driver_state.gd") # preloaded once: this is called several times per frame
 # Visual-only GLB extraction and data-driven mounts. No driver/physics logic.
-const LAYOUT := "res://../data/cockpits/car_hyper_common.json"
+# The layout per car art: which sockets take which controls. A model file not listed here has no common cockpit.
+const LAYOUTS := {
+	"car_hyper.glb": "res://../data/cockpits/car_hyper_common.json",
+	"car_hyper_b.glb": "res://../data/cockpits/car_hyper_b_common.json",
+}
+const DEFAULT_LAYOUT := "car_hyper.glb" # attach_to without a source path (tests)
 var simulation: Node
 var vehicle_name := ""
 var model_path := ""
@@ -14,6 +19,16 @@ var _materials: Dictionary = {}
 var _lamp_specs: Dictionary = {}
 var _only_when: Dictionary = {} # mount id -> powertrain snapshot flag that must be true for the part to show (the N2O switch: nitrous_fitted)
 var _poses: Array = [] # {node, rest (Basis), axis (glTF), angles, channel}: controls posed from a control channel
+var _replaces: Dictionary = {} # mount id -> car-model node that shows while the part is not shown (the blank N2O cover)
+var _selector: Dictionary = {} # {node, rest (position), axis (glTF), step (m)}: the car art's own P R N D selector
+var _glows: Array = []         # {node, rule}: small lamps over the car art's own dark indicator strips and P R N D dots
+
+static func has_layout(model_file: String) -> bool:
+	return LAYOUTS.has(model_file)
+
+static func layout_path(source_path: String) -> String:
+	var file := source_path.get_file()
+	return str(LAYOUTS.get(file if file != "" else DEFAULT_LAYOUT, ""))
 
 static func attach_to(model: Node3D, sim: Node = null, car: String = "", source_path: String = "") -> Node3D:
 	var existing := model.get_node_or_null("CommonCockpit")
@@ -44,7 +59,7 @@ func _ready() -> void:
 	if model.has_meta("common_cockpit_mounted"):
 		set_process(false)
 		return
-	var path := ProjectSettings.globalize_path(LAYOUT)
+	var path := ProjectSettings.globalize_path(layout_path(model_path))
 	var layout_value = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not layout_value is Dictionary:
 		push_error("Common cockpit: invalid layout %s" % path)
@@ -79,7 +94,7 @@ func _ready() -> void:
 			continue
 		var socket := model.find_child(str(mount["socket"]),true,false) as Node3D
 		var parent: Node3D = socket if socket != null else model.find_child(str(mount["parent"]),true,false) as Node3D
-		if parent == null and mount["parent"] == "car_hyper": parent = model
+		if parent == null and str(mount["parent"]).begins_with("car_hyper"): parent = model
 		if parent == null:
 			push_error("Common cockpit: missing mount parent %s" % mount["parent"])
 			continue
@@ -93,13 +108,19 @@ func _ready() -> void:
 			up = frame.get("up",up)
 			normal = socket.get_meta("normal",normal)
 			up = socket.get_meta("up",up)
-		part.transform = Transform3D(mount_basis(normal,up),Vector3.ZERO if socket != null else iso(mount["position"]))
+		# "offset" (ISO, in the socket's frame) places one of several controls that share a socket (a button row).
+		part.transform = Transform3D(mount_basis(normal,up),iso(mount.get("offset",[0,0,0])) if socket != null else iso(mount["position"]))
 		parent.add_child(part)
 		_mounted.append(part)
 		_parts[str(mount["id"])] = part
 		if mount.has("only_when"):
 			_only_when[str(mount["id"])] = str(mount["only_when"])
 			part.visible = false # until the first snapshot says the car has it
+			if mount.has("replaces"):
+				var cover := model.find_child(str(mount["replaces"]),true,false) as Node3D
+				if cover != null:
+					cover.set_meta("rg_keep_separate",true) # car_mesh_merge.gd must not bake it into the cabin
+					_replaces[str(mount["id"])] = cover
 		_copy_lamp_materials(part)
 	library.free()
 	_make_blank_caps()
@@ -108,6 +129,8 @@ func _ready() -> void:
 			var node := part.find_child(str(rule["node"]),true,false) as Node3D
 			if node == null: continue
 			_poses.append({"node":node,"rest":node.transform.basis,"axis":iso(rule["axis"]).normalized(),"angles":rule["angles_rad"],"channel":str(rule["channel"])})
+	_setup_selector(model,car_rig_path)
+	_make_glows()
 	model.set_meta("common_cockpit_mounted",true)
 	print("RG_COCKPIT_COMMON mounted=%d" % _mounted.size())
 	set_process(simulation != null)
@@ -158,6 +181,85 @@ func _copy_lamp_materials(root: Node) -> void:
 			if not _materials.has(copy.resource_name): _materials[copy.resource_name] = []
 			_materials[copy.resource_name].append(copy)
 
+# The layout's "selector": a node of the car art that slides along its rig joint (prismatic, `slots` equal steps).
+func _setup_selector(model: Node3D, car_rig_path: String) -> void:
+	var spec: Dictionary = _layout.get("selector",{})
+	if spec.is_empty() or not FileAccess.file_exists(car_rig_path): return
+	var node := model.find_child(str(spec["node"]),true,false) as Node3D
+	if node == null:
+		push_error("Common cockpit: missing selector node %s" % spec["node"])
+		return
+	for entry in JSON.parse_string(FileAccess.get_file_as_string(car_rig_path)).get("nodes",[]):
+		if entry.get("name","") != spec["node"] or not entry.has("joint"): continue
+		var joint: Dictionary = entry["joint"]
+		_selector = {"node":node,"rest":node.position,"axis":iso(joint["axis"]).normalized(),"step":float(joint["max"]) / float(int(spec["slots"]) - 1)}
+		return
+	push_error("Common cockpit: the car rig has no joint for %s" % spec["node"])
+
+# The layout's "glows": a lamp box laid over an unlit strip or dot modelled in the car art, lit by the same
+# DriverActions state as the control it belongs to. Colour and strength come from the parts rig lamp it names.
+func _make_glows() -> void:
+	for rule in _layout.get("glows",[]):
+		var spec: Dictionary = _lamp_specs.get(rule["lamp"],{})
+		if spec.is_empty():
+			push_error("Common cockpit: unknown glow lamp %s" % rule["lamp"])
+			continue
+		var rgb: Array = spec["emissive_on"]
+		var material := StandardMaterial3D.new()
+		material.albedo_color = Color(float(rgb[0]),float(rgb[1]),float(rgb[2]))
+		material.emission_enabled = true
+		material.emission = material.albedo_color
+		material.emission_energy_multiplier = float(spec["emissive_strength_on"])
+		var box := BoxMesh.new()
+		box.size = iso(rule["size"]).abs()
+		var node := MeshInstance3D.new()
+		node.name = "glow_" + str(rule["id"])
+		node.mesh = box
+		node.material_override = material
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.position = iso(rule["position"])
+		node.visible = false
+		add_child(node)
+		_glows.append({"node":node,"rule":rule})
+
+# 0 P, 1 R, 2 N, 3 D: the selector letter of a selector car (B, S and M<n> sit in D), else the gearbox's own gear;
+# the park lock always shows P.
+static func selector_slot(snapshot: Dictionary, label: String) -> int:
+	if bool(snapshot.get("park_lock_engaged",false)): return 0
+	if label != "":
+		var slot := "PRN".find(label.left(1))
+		return slot if slot >= 0 else 3
+	var gear := int(snapshot.get("gear",0))
+	return 1 if gear < 0 else (2 if gear == 0 else 3)
+
+var selector_position := -1 # the slot the selector shows (tests)
+
+func update_selector(snapshot: Dictionary, channels: Dictionary = {}) -> void:
+	if _layout.get("selector",{}).is_empty() or snapshot.is_empty(): return
+	var slot := selector_slot(snapshot,str(RgDriverActions.state("transmission",snapshot,channels)["label"]))
+	if slot == selector_position: return
+	selector_position = slot
+	if not _selector.is_empty():
+		(_selector["node"] as Node3D).position = (_selector["rest"] as Vector3) + (_selector["axis"] as Vector3) * (float(_selector["step"]) * slot)
+
+func update_glows(snapshot: Dictionary, channels: Dictionary = {}) -> void:
+	for glow in _glows:
+		var rule: Dictionary = glow["rule"]
+		var on := false
+		if rule.has("slot"):
+			on = selector_position == int(rule["slot"])
+		else:
+			var state: Dictionary = RgDriverActions.state(rule["action"],snapshot,channels)
+			if rule.has("min_value"): on = bool(state["fitted"]) and float(state["value"]) >= float(rule["min_value"])
+			else: on = (int(state["lamp_segments"]) & (1 << int(rule["segment"]))) != 0
+		var node: MeshInstance3D = glow["node"]
+		if node.visible != on: node.visible = on
+
+func is_glowing(id: String) -> bool:
+	for glow in _glows:
+		if str(glow["rule"]["id"]) == id: return (glow["node"] as Node3D).visible
+	return false
+
 var _lamp_applied: Dictionary = {} # lamp material name -> last applied on/off
 
 func update_lamps(snapshot: Dictionary, channels: Dictionary = {}) -> void:
@@ -197,6 +299,8 @@ func _process_body(_delta: float) -> void:
 		var snapshot: Dictionary = simulation.get_vehicle_powertrain(vehicle_name)
 		update_lamps(snapshot,channels)
 		update_conditional(snapshot)
+		update_selector(snapshot,channels)
+		update_glows(snapshot,channels)
 	if simulation != null and simulation.has_method("get_control"):
 		update_poses(simulation)
 
@@ -208,6 +312,9 @@ func update_conditional(snapshot: Dictionary) -> void:
 		var show := bool(snapshot.get(_only_when[id], false))
 		if part != null and part.visible != show:
 			part.visible = show
+		var cover: Node3D = _replaces.get(id)
+		if cover != null and cover.visible == show:
+			cover.visible = not show
 
 func is_part_shown(id: String) -> bool:
 	var part: Node3D = _parts.get(id)

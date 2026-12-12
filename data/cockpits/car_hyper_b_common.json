@@ -1,0 +1,56 @@
+{
+  "format": "rg.cockpit_common_layout/1",
+  "model": "../models/cockpit_parts/cockpit_parts.glb",
+  "rig": "../models/cockpit_parts/cockpit_parts.rig.json",
+  "description": "Hypercar B console and start button: the common parts on the car art's own sockets (owner 2026-12-12). A control the car does not offer is hidden and the art's own blank button shows. The art's unlit strips and P R N D dots are lit by 'glows'; its 'gear_selector' slides by 'selector'. No hazard, light switch, stalks, paddles or horn: the art has no socket for them.",
+  "mouse": {"max_eye_distance_m":1.6, "pick_margin_m":0.004, "travel_per_s":12.0, "note":"clicks count only while the camera is within max_eye_distance_m of the driver eye; hit boxes are grown by pick_margin_m for picking; a push control travels at travel_per_s (fraction of full travel per second) and fires at the parts rig press threshold"},
+  "selector": {"node":"gear_selector", "slots":4},
+  "mounts": [
+    {"id":"lc", "part":"lc", "socket":"socket_console_row_a", "parent":"car_hyper_b", "position":[0.702, 0.051, 0.367], "offset":[-0.003, 0.051, 0], "normal":[0, 0, 1], "up":[1, 0, 0], "control":{"mode":"push", "state":"toggle_launch_control", "primary":{"action":"toggle_launch_control", "event":"press"}}},
+    {"id":"tc", "part":"tc", "socket":"socket_console_row_a", "parent":"car_hyper_b", "position":[0.702, 0.017, 0.367], "offset":[-0.003, 0.017, 0], "normal":[0, 0, 1], "up":[1, 0, 0], "control":{"mode":"push", "state":"traction_control", "primary":{"action":"traction_control", "event":"press"}, "secondary":{"action":"traction_control", "event":"set", "value":0}}},
+    {"id":"aero", "part":"aero", "socket":"socket_console_row_a", "parent":"car_hyper_b", "position":[0.702, -0.017, 0.367], "offset":[-0.003, -0.017, 0], "normal":[0, 0, 1], "up":[1, 0, 0], "control":{"mode":"push", "state":"toggle_aero", "primary":{"action":"toggle_aero", "event":"press"}}},
+    {"id":"am", "part":"am", "socket":"socket_console_row_a", "parent":"car_hyper_b", "position":[0.702, -0.051, 0.367], "offset":[-0.003, -0.051, 0], "normal":[0, 0, 1], "up":[1, 0, 0], "control":{"mode":"push", "state":"auto_shift", "primary":{"action":"auto_shift", "event":"press"}}},
+    {"id":"eco", "part":"drive_mode_eco", "socket":"socket_console_row_b", "parent":"car_hyper_b", "position":[0.652, 0.051, 0.367], "offset":[-0.003, 0.051, 0], "normal":[0, 0, 1], "up":[1, 0, 0], "control":{"mode":"push", "state":"drive_mode", "primary":{"action":"drive_mode", "event":"set", "value":0}, "mode_bit":0, "blank_when_unavailable":true}},
+    {"id":"normal", "part":"drive_mode_normal", "socket":"socket_console_row_b", "parent":"car_hyper_b", "position":[0.652, 0.017, 0.367], "offset":[-0.003, 0.017, 0], "normal":[0, 0, 1], "up":[1, 0, 0], "control":{"mode":"push", "state":"drive_mode", "primary":{"action":"drive_mode", "event":"set", "value":1}, "mode_bit":1, "blank_when_unavailable":true}},
+    {"id":"sport", "part":"drive_mode_sport", "socket":"socket_console_row_b", "parent":"car_hyper_b", "position":[0.652, -0.017, 0.367], "offset":[-0.003, -0.017, 0], "normal":[0, 0, 1], "up":[1, 0, 0], "control":{"mode":"push", "state":"drive_mode", "primary":{"action":"drive_mode", "event":"set", "value":2}, "mode_bit":2, "blank_when_unavailable":true}},
+    {"id":"racing", "part":"drive_mode_racing", "socket":"socket_console_row_b", "parent":"car_hyper_b", "position":[0.652, -0.051, 0.367], "offset":[-0.003, -0.051, 0], "normal":[0, 0, 1], "up":[1, 0, 0], "control":{"mode":"push", "state":"drive_mode", "primary":{"action":"drive_mode", "event":"set", "value":3}, "mode_bit":3, "blank_when_unavailable":true}},
+    {"id":"epb", "part":"epb", "socket":"socket_epb", "parent":"car_hyper_b", "position":[0.365, 0, 0.376], "offset":[0, 0, 0.009], "normal":[0, 0, 1], "up":[1, 0, 0], "control":{"mode":"push", "state":"epb", "blank_when_unavailable":true}},
+    {"id":"n2o", "part":"n2o", "socket":"socket_n2o_switch", "parent":"car_hyper_b", "position":[0.435, 0, 0.367], "offset":[0, 0, 0], "normal":[0, 0, 1], "up":[1, 0, 0], "only_when":"nitrous_fitted", "replaces":"n2o_blank", "control":{"mode":"click", "state":"toggle_nitrous", "hit":"hit_n2o_cover", "primary":{"action":"toggle_nitrous", "event":"press"}}},
+    {"id":"start", "part":"start", "socket":"socket_start_button", "parent":"car_hyper_b", "position":[0.7195, 0.255, 0.545], "offset":[0, 0, 0], "normal":[-1, 0, 0], "up":[0, 0, 1], "control":{"mode":"push", "state":"start_stop", "primary":{"action":"start_stop", "event":"press"}}}
+  ],
+  "poses": [
+    {"node":"ctl_n2o", "channel":"nitrous_arm", "axis":[0, 1, 0], "angles_rad":[-0.35, 0.35], "note":"N2O arm toggle, pose only: nitrous_arm 0 off / 1 armed -> the part's two detents (rig joint ctl_n2o)"},
+    {"node":"ctl_n2o_cover", "channel":"nitrous_arm", "axis":[0, 1, 0], "angles_rad":[0.0, 1.75], "note":"N2O guard cover follows the switch: closed while off, open (rig max) while armed; one click on the cover toggles nitrous_arm"}
+  ],
+  "lamps": [
+    {"material":"lamp_tc_led0", "action":"traction_control", "segment":0},
+    {"material":"lamp_tc_led1", "action":"traction_control", "segment":1},
+    {"material":"lamp_tc_led2", "action":"traction_control", "segment":2},
+    {"material":"lamp_tc_led3", "action":"traction_control", "segment":3},
+    {"material":"lamp_tc_led4", "action":"traction_control", "segment":4},
+    {"material":"lamp_lc_led0", "action":"toggle_launch_control", "segment":0},
+    {"material":"lamp_aero_led0", "action":"toggle_aero", "segment":0},
+    {"material":"lamp_am_led0", "action":"auto_shift", "segment":0},
+    {"material":"lamp_drive_mode_eco_led0", "action":"drive_mode", "segment":0},
+    {"material":"lamp_drive_mode_normal_led0", "action":"drive_mode", "segment":1},
+    {"material":"lamp_drive_mode_sport_led0", "action":"drive_mode", "segment":2},
+    {"material":"lamp_drive_mode_racing_led0", "action":"drive_mode", "segment":3},
+    {"material":"lamp_epb_state", "action":"epb", "segment":0},
+    {"material":"lamp_n2o_armed", "action":"toggle_nitrous", "segment":0},
+    {"material":"lamp_start_ring", "action":"start_stop", "segment":0}
+  ],
+  "glows": [
+    {"id":"lc", "position":[0.7205, 0.051, 0.37], "size":[0.0044, 0.0164, 0.0034], "lamp":"lamp_lc_led0", "action":"toggle_launch_control", "segment":0},
+    {"id":"tc", "position":[0.7205, 0.017, 0.37], "size":[0.0044, 0.0164, 0.0034], "lamp":"lamp_tc_led0", "action":"traction_control", "min_value":1},
+    {"id":"aero", "position":[0.7205, -0.017, 0.37], "size":[0.0044, 0.0164, 0.0034], "lamp":"lamp_aero_led0", "action":"toggle_aero", "segment":0},
+    {"id":"am", "position":[0.7205, -0.051, 0.37], "size":[0.0044, 0.0164, 0.0034], "lamp":"lamp_am_led0", "action":"auto_shift", "segment":0},
+    {"id":"eco", "position":[0.6705, 0.051, 0.37], "size":[0.0044, 0.0164, 0.0034], "lamp":"lamp_drive_mode_eco_led0", "action":"drive_mode", "segment":0},
+    {"id":"normal", "position":[0.6705, 0.017, 0.37], "size":[0.0044, 0.0164, 0.0034], "lamp":"lamp_drive_mode_normal_led0", "action":"drive_mode", "segment":1},
+    {"id":"sport", "position":[0.6705, -0.017, 0.37], "size":[0.0044, 0.0164, 0.0034], "lamp":"lamp_drive_mode_sport_led0", "action":"drive_mode", "segment":2},
+    {"id":"racing", "position":[0.6705, -0.051, 0.37], "size":[0.0044, 0.0164, 0.0034], "lamp":"lamp_drive_mode_racing_led0", "action":"drive_mode", "segment":3},
+    {"id":"gear_p", "position":[0.59, -0.024, 0.3695], "size":[0.0082, 0.0102, 0.0012], "lamp":"lamp_am_led0", "slot":0},
+    {"id":"gear_r", "position":[0.565, -0.024, 0.3695], "size":[0.0082, 0.0102, 0.0012], "lamp":"lamp_am_led0", "slot":1},
+    {"id":"gear_n", "position":[0.54, -0.024, 0.3695], "size":[0.0082, 0.0102, 0.0012], "lamp":"lamp_am_led0", "slot":2},
+    {"id":"gear_d", "position":[0.515, -0.024, 0.3695], "size":[0.0082, 0.0102, 0.0012], "lamp":"lamp_am_led0", "slot":3}
+  ]
+}

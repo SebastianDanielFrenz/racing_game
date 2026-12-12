@@ -141,8 +141,10 @@ func _load_model() -> void:
 	var lod_parts: int = preload("res://scripts/car_lods.gd").attach(_model_root, model_absolute_path)
 	if lod_parts > 0:
 		print("rg_godot vehicle_visual.gd: %d LOD parts for %s" % [lod_parts, model_absolute_path.get_file()])
+	var common := load("res://scripts/cockpit_common.gd")
+	if common.has_layout(model_absolute_path.get_file()):
+		common.attach_to(_model_root,simulation,vehicle_name,model_absolute_path)
 	if model_absolute_path.get_file() == "car_hyper.glb":
-		load("res://scripts/cockpit_common.gd").attach_to(_model_root,simulation,vehicle_name,model_absolute_path)
 		var cluster := Node3D.new()
 		cluster.name = "LiveInstruments"
 		cluster.set_script(load("res://scripts/hyper_live_cluster.gd"))

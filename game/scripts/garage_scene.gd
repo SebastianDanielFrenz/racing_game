@@ -739,7 +739,7 @@ func _load_car(info: Dictionary) -> bool:
 	# glTF forward is +Z, ISO forward -> Godot -Z: a half turn about Y (see the header)
 	holder.rotation.y = PI
 	holder.add_child(model)
-	if path.get_file() == "car_hyper.glb":
+	if load("res://scripts/cockpit_common.gd").has_layout(path.get_file()):
 		load("res://scripts/cockpit_common.gd").attach_to(model,null,"",path)
 	_unique_materials(model)
 	# optional parts (a folding top) start hidden; set_model_options shows what the setup switches on

@@ -364,3 +364,58 @@ TEST_CASE("cockpit hit: disabling releases a pressed control and ignores pointer
     CHECK(rig.hit.pointer_down(o, d) < 0);
     CHECK(rig.hit.hover() < 0);
 }
+
+// Hypercar B (owner 2026-12-12): the same parts on the car art's own sockets; a row of four shares one socket and is
+// spread by the layout's "offset".
+// Sabotage recorded: CockpitHit::load ignoring "offset" stacks each row on its socket, so the y positions and the ray
+// picks below fail (the first of the four stacked boxes wins every ray).
+TEST_CASE("cockpit hit: Hypercar B console controls sit on their sockets and submit the same writes", "[cockpit][hit]") {
+    const std::string root = RG_SOURCE_DIR;
+    rg::CockpitHit hit;
+    std::string error;
+    const bool loaded = hit.load(root + "/data/cockpits/car_hyper_b_common.json",
+                                 root + "/external/physics_sim/data/models/car_hyper_b/car_hyper_b.rig.json", &error);
+    INFO(error);
+    REQUIRE(loaded);
+    CHECK(hit.control_count() == 11); // two rows of four, EPB, N2O switch, start
+    CHECK(hit.find("horn") < 0);      // the art has no socket for hazard, lights, stalks, paddles or horn
+    CHECK(hit.find("hazard") < 0);
+    // Driver's left (+y) to right: LC TC AERO A/M, then eco normal sport racing behind them.
+    const char* rows[2][4] = {{"lc", "tc", "aero", "am"}, {"eco", "normal", "sport", "racing"}};
+    const double ys[4] = {0.051, 0.017, -0.017, -0.051};
+    for (int r = 0; r < 2; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            const int index = hit.find(rows[r][c]);
+            REQUIRE(index >= 0);
+            const ps::Vec3 origin = hit.control(static_cast<std::size_t>(index)).mount_origin;
+            CHECK(origin.x == Catch::Approx(r == 0 ? 0.702 : 0.652));
+            CHECK(origin.y == Catch::Approx(ys[c]));
+            const ps::Vec3 centre = hit.hit_centre_model(static_cast<std::size_t>(index));
+            CHECK(hit.pick(centre + ps::Vec3{0, 0, 0.3}, {0, 0, -1}) == index);
+        }
+    }
+    // The start button faces the driver (-x) right of the column.
+    const int start = hit.find("start");
+    REQUIRE(start >= 0);
+    const ps::Vec3 start_centre = hit.hit_centre_model(static_cast<std::size_t>(start));
+    CHECK(start_centre.x < 0.7195);
+    CHECK(hit.pick(start_centre - ps::Vec3{0.3, 0, 0}, {1, 0, 0}) == start);
+
+    // Every click writes what the matching keyboard input writes.
+    for (const Expect& ex : kExpected) {
+        const int index = hit.find(ex.control);
+        if (index < 0) continue;
+        INFO(ex.control << " button " << static_cast<int>(ex.button));
+        Rig rig;
+        rig.hit = rg::CockpitHit();
+        REQUIRE(rig.hit.load(root + "/data/cockpits/car_hyper_b_common.json",
+                             root + "/external/physics_sim/data/models/car_hyper_b/car_hyper_b.rig.json", &error));
+        Side mouse, keyboard;
+        const auto events = click(rig, mouse, static_cast<std::size_t>(index), ex.button);
+        REQUIRE(events.size() == 1);
+        CHECK(events[0].action.id == ex.action);
+        keyboard.submit({ex.action, ex.kind, ex.value, rg::ActionSource::Keyboard});
+        for (int f = 0; f < 20; ++f) keyboard.frame();
+        CHECK(state_of(mouse) == state_of(keyboard));
+    }
+}

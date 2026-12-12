@@ -212,9 +212,12 @@ bool CockpitHit::load(const std::string& layout_path, const std::string& car_rig
         if (!m.contains("position") || !vec3_of(m["position"], position) || !m.contains("normal") || !vec3_of(m["normal"], normal) ||
             !m.contains("up") || !vec3_of(m["up"], up))
             return fail(where + "position/normal/up missing");
+        // "offset" (in the socket's frame) places one of several controls that share a socket (a button row).
+        ps::Vec3 offset{0, 0, 0};
+        if (m.contains("offset") && !vec3_of(m["offset"], offset)) return fail(where + "offset is not a vector");
         const auto socket = sockets.find(socket_name);
         if (socket != sockets.end()) {
-            position = ctl.wheel_mounted ? socket->second.position - wheel_pivot_ : socket->second.position;
+            position = (ctl.wheel_mounted ? socket->second.position - wheel_pivot_ : socket->second.position) + offset;
             if (socket->second.frame) { normal = socket->second.normal; up = socket->second.up; }
         }
         ctl.mount_origin = position;
