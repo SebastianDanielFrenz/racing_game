@@ -1473,12 +1473,14 @@ void Session::post_step(bool from_loop) {
         for (std::size_t w = 0; w < wheels && !contact; ++w) contact = world_->wheel_state(vehicle_id_, w).load > 0.0;
         if (!relocation_ && !relocate_pending_.load(std::memory_order_acquire)) {
             const auto pick = t.floor_catch.update(world_->sim_time(), cp.position.x, cp.position.y, cp.position.z,
-                                                   flip_upright_yaw(cp.orientation), contact);
+                                                   flip_upright_yaw(cp.orientation), contact,
+                                                   world_->get_motion(chassis_body_).linear.length());
             if (pick) {
                 status_.floor_catches.fetch_add(1, std::memory_order_relaxed);
                 std::fprintf(stderr,
-                             "RG_FLOOR_CATCH tick=%llu sim_time=%.2f chassis=(%.1f, %.1f, %.1f) last_grounded_z=%.1f -> relocate to (%.1f, %.1f) yaw=%.1f deg\n",
-                             static_cast<unsigned long long>(world_->tick()), world_->sim_time(), cp.position.x, cp.position.y,
+                             "RG_FLOOR_CATCH reason=%s tick=%llu sim_time=%.2f chassis=(%.1f, %.1f, %.1f) last_grounded_z=%.1f -> relocate to (%.1f, %.1f) yaw=%.1f deg\n",
+                             floor_catch_reason_name(pick->reason), static_cast<unsigned long long>(world_->tick()),
+                             world_->sim_time(), cp.position.x, cp.position.y,
                              cp.position.z, t.floor_catch.last_grounded_z(), pick->x, pick->y, pick->yaw_rad * 57.29577951308232);
                 request_relocate(pick->x, pick->y, pick->yaw_rad);
             }

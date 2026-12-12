@@ -37,7 +37,9 @@
       "enabled": true,
       "drop_m": 40.0,
       "no_contact_s": 1.0,
-      "rewind_s": 2.0
+      "rewind_s": 2.0,
+      "stuck_no_contact_s": 5.0,
+      "stuck_speed_mps": 0.5
     },
     "road_surfaces": {
       "enabled": true,
