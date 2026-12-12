@@ -70,8 +70,11 @@ func setup(layout_path: String, car_rig_path: String, model: Node3D, parts: Dict
 		_blank_shown.append(false)
 		var entry: Dictionary = {}
 		var part: Node3D = _parts.get(info["id"])
-		if part != null and bool(info["has_joint"]):
-			var node := part.find_child(str(info["joint_node"]), true, false) as Node3D
+		var art := str(info["art_node"]) # the car art's own node instead of a mounted part
+		if art != "" and model.find_child(art, true, false) == null:
+			push_error("Cockpit mouse: the car model has no node " + art)
+		if (part != null or art != "") and bool(info["has_joint"]):
+			var node := (model if art != "" else part).find_child(str(info["joint_node"]), true, false) as Node3D
 			if node != null:
 				var a: Vector3 = info["joint_axis"]
 				entry = {"node": node, "rest_position": node.position, "rest_basis": node.basis, "axis": Vector3(a.y, a.z, a.x).normalized(), "last": -1.0}
@@ -239,7 +242,10 @@ func _hover_box(index: int) -> MeshInstance3D:
 	var info: Dictionary = _info[index]
 	var part: Node3D = _parts.get(info["id"])
 	var holder: Node3D = null
-	if part != null:
+	var art := str(info["art_node"])
+	if art != "":
+		holder = _model.find_child(art, true, false) as Node3D
+	elif part != null:
 		holder = part.find_child(str(info.get("hit_node", "hit_" + str(info["part"]))), true, false) as Node3D
 	var box := MeshInstance3D.new()
 	box.name = "HoverHighlight"
@@ -256,6 +262,7 @@ func _hover_box(index: int) -> MeshInstance3D:
 	box.material_override = material
 	box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	box.visible = false
+	if art != "": box.position = iso_to_gltf(info["hit_centre"])
 	(holder if holder != null else (part if part != null else self)).add_child(box)
 	_hover_boxes[index] = box
 	return box

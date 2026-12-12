@@ -166,16 +166,16 @@ bool CockpitHit::load(const std::string& layout_path, const std::string& car_rig
             return fail("parts rig: cockpit_parts.interaction_defaults {press_fraction, release_fraction, debounce_s} missing or invalid");
     }
 
-    // The car rig: socket frames and the steering wheel (all optional except the wheel for wheel-mounted controls).
+    // The car rig: socket frames, the steering wheel and the nodes of "art" controls (all optional without those).
     struct Socket { ps::Vec3 position, normal, up; bool frame = false; };
     std::map<std::string, Socket> sockets;
     bool have_wheel = false;
+    std::map<std::string, RigNode> car_nodes;
     if (!car_rig_path.empty()) {
         const auto car_text = detail::read_text_file(car_rig_path);
         if (!car_text) return fail("cannot read car rig " + car_rig_path);
         const auto car = detail::parse_json(*car_text);
         if (!car || !car->is_object()) return fail(car_rig_path + ": not a JSON object");
-        std::map<std::string, RigNode> car_nodes;
         read_nodes(*car, car_nodes);
         const auto wheel = car_nodes.find("steering_wheel");
         if (wheel != car_nodes.end() && wheel->second.has_joint && finite(wheel->second.axis) && wheel->second.axis.length() > 0.5) {
@@ -202,43 +202,66 @@ bool CockpitHit::load(const std::string& layout_path, const std::string& car_rig
         const json& c = m["control"];
         CockpitControl ctl;
         std::string parent, socket_name, mode = "push";
-        if (!detail::get_string(m, "id", ctl.id) || !detail::get_string(m, "part", ctl.part) || !detail::get_string(m, "parent", parent))
-            return fail("a mount with a control lacks id/part/parent");
+        detail::get_string(m, "art", ctl.art_node);
+        if (!detail::get_string(m, "id", ctl.id) || (ctl.art_node.empty() && !detail::get_string(m, "part", ctl.part)) ||
+            !detail::get_string(m, "parent", parent))
+            return fail("a mount with a control lacks id/part or art/parent");
         const std::string where = "mount '" + ctl.id + "': ";
         ctl.wheel_mounted = parent == "steering_wheel";
         if (ctl.wheel_mounted && !have_wheel) return fail(where + "wheel-mounted but the car rig has no steering_wheel joint");
-        detail::get_string(m, "socket", socket_name);
-        ps::Vec3 position, normal, up;
-        if (!m.contains("position") || !vec3_of(m["position"], position) || !m.contains("normal") || !vec3_of(m["normal"], normal) ||
-            !m.contains("up") || !vec3_of(m["up"], up))
-            return fail(where + "position/normal/up missing");
-        // "offset" (in the socket's frame) places one of several controls that share a socket (a button row).
-        ps::Vec3 offset{0, 0, 0};
-        if (m.contains("offset") && !vec3_of(m["offset"], offset)) return fail(where + "offset is not a vector");
-        const auto socket = sockets.find(socket_name);
-        if (socket != sockets.end()) {
-            position = (ctl.wheel_mounted ? socket->second.position - wheel_pivot_ : socket->second.position) + offset;
-            if (socket->second.frame) { normal = socket->second.normal; up = socket->second.up; }
-        }
-        ctl.mount_origin = position;
-        if (!finite(position) || !mount_rotation(normal, up, ctl.mount_rot)) return fail(where + "normal/up are degenerate");
+        const RigNode* art = nullptr;
+        if (!ctl.art_node.empty()) {
+            // A control the car art models itself: the frame is the node's own (pivot origin, model axes).
+            const auto node = car_nodes.find(ctl.art_node);
+            if (node == car_nodes.end() || !node->second.has_joint) return fail(where + "the car rig has no joint node " + ctl.art_node);
+            art = &node->second;
+            ctl.mount_origin = ctl.wheel_mounted ? art->pivot - wheel_pivot_ : art->pivot;
+            ctl.mount_rot = ps::Mat3{ps::Vec3{1, 0, 0}, ps::Vec3{0, 1, 0}, ps::Vec3{0, 0, 1}};
+            const auto box = m.find("hit_box");
+            if (box == m.end() || !box->is_object() || !box->contains("position") || !vec3_of((*box)["position"], ctl.hit_centre) ||
+                !box->contains("half_m") || !vec3_of((*box)["half_m"], ctl.hit_half))
+                return fail(where + "an art control needs hit_box {position, half_m}");
+            ctl.hit_node = ctl.art_node;
+        } else {
+            detail::get_string(m, "socket", socket_name);
+            ps::Vec3 position, normal, up;
+            if (!m.contains("position") || !vec3_of(m["position"], position) || !m.contains("normal") || !vec3_of(m["normal"], normal) ||
+                !m.contains("up") || !vec3_of(m["up"], up))
+                return fail(where + "position/normal/up missing");
+            // "offset" (in the socket's frame) places one of several controls that share a socket (a button row).
+            ps::Vec3 offset{0, 0, 0};
+            if (m.contains("offset") && !vec3_of(m["offset"], offset)) return fail(where + "offset is not a vector");
+            const auto socket = sockets.find(socket_name);
+            if (socket != sockets.end()) {
+                position = (ctl.wheel_mounted ? socket->second.position - wheel_pivot_ : socket->second.position) + offset;
+                if (socket->second.frame) { normal = socket->second.normal; up = socket->second.up; }
+            }
+            ctl.mount_origin = position;
+            if (!finite(position) || !mount_rotation(normal, up, ctl.mount_rot)) return fail(where + "normal/up are degenerate");
 
-        const auto hit = parts.find(c.contains("hit") && c["hit"].is_string() ? c["hit"].get<std::string>() : "hit_" + ctl.part);
-        if (hit == parts.end() || !hit->second.has_hit) return fail(where + "no hit volume (hit_" + ctl.part + ") in the parts rig");
-        ctl.hit_node = hit->first;
-        ctl.hit_centre = hit->second.pivot;
-        ctl.hit_half = hit->second.hit_half;
+            const auto hit = parts.find(c.contains("hit") && c["hit"].is_string() ? c["hit"].get<std::string>() : "hit_" + ctl.part);
+            if (hit == parts.end() || !hit->second.has_hit) return fail(where + "no hit volume (hit_" + ctl.part + ") in the parts rig");
+            ctl.hit_node = hit->first;
+            ctl.hit_centre = hit->second.pivot;
+            ctl.hit_half = hit->second.hit_half;
+        }
         if (!(ctl.hit_half.x > 0 && ctl.hit_half.y > 0 && ctl.hit_half.z > 0)) return fail(where + "hit volume has no extent");
 
         detail::get_string(c, "mode", mode);
         if (mode != "push" && mode != "click") return fail(where + "mode must be push or click");
         ctl.mode = mode == "push" ? CockpitControlMode::Push : CockpitControlMode::Click;
         if (ctl.mode == CockpitControlMode::Push) {
-            ctl.joint_node = "ctl_" + ctl.part;
-            detail::get_string(c, "joint", ctl.joint_node);
-            const auto joint = parts.find(ctl.joint_node);
-            if (joint == parts.end() || !joint->second.has_joint) return fail(where + "no joint " + ctl.joint_node + " in the parts rig");
-            const RigNode& jn = joint->second;
+            const RigNode* jp = art;
+            if (art != nullptr) {
+                ctl.joint_node = ctl.art_node;
+            } else {
+                ctl.joint_node = "ctl_" + ctl.part;
+                detail::get_string(c, "joint", ctl.joint_node);
+                const auto joint = parts.find(ctl.joint_node);
+                if (joint == parts.end() || !joint->second.has_joint) return fail(where + "no joint " + ctl.joint_node + " in the parts rig");
+                jp = &joint->second;
+            }
+            const RigNode& jn = *jp;
             ctl.has_joint = true;
             ctl.joint_revolute = jn.revolute;
             ctl.joint_axis = jn.axis;

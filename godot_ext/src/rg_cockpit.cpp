@@ -42,6 +42,8 @@ godot::Dictionary RgCockpit::control_info(int index) const {
     const rg::CockpitControl& c = hit_.control(static_cast<std::size_t>(index));
     d["id"] = text(c.id);
     d["part"] = text(c.part);
+    d["art_node"] = text(c.art_node);
+    d["hit_centre"] = gvec(c.hit_centre);
     d["wheel_mounted"] = c.wheel_mounted;
     d["click"] = c.mode == rg::CockpitControlMode::Click;
     d["joint_node"] = text(c.joint_node);

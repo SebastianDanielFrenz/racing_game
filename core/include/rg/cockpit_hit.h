@@ -14,7 +14,8 @@
 //    limits, behaviour press_at_m / click_at_rad / apply_at_rad / release_at_m) and interaction_defaults
 //    (press_fraction, release_fraction, debounce_s).
 //  - the car rig: socket frames (position, normal, up) that override a mount's fallback pose, and the steering_wheel node
-//    (pivot + joint axis) that wheel-mounted controls (horn, paddles) follow.
+//    (pivot + joint axis) that wheel-mounted controls (horn, paddles) follow. A mount with "art" instead of a part is a
+//    control the car art models itself: pivot and joint from the car rig node, hit volume from the mount's "hit_box".
 //
 // A pressed control "travels": while the pointer is down (or a started press is still being committed) its travel
 // fraction rises at mouse.travel_per_s, the press event fires when it crosses the rig's press threshold, and the control
@@ -61,7 +62,8 @@ struct CockpitMouseConfig {
 // One mounted control, in the frame of its parent (model root, or the steering wheel node).
 struct CockpitControl {
     std::string id;   // mount id: "tc", "horn", "paddle_L"
-    std::string part; // part tree: "tc", "drive_mode_sport"
+    std::string part; // part tree: "tc", "drive_mode_sport"; "" for an art control
+    std::string art_node; // layout "art": the car art's own node (a paddle, the DRS button), moving on the car rig's joint
     bool wheel_mounted = false;
     CockpitControlMode mode = CockpitControlMode::Push;
     ps::Vec3 mount_origin; // part frame origin in the parent frame

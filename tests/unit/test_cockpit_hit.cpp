@@ -9,6 +9,7 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -377,9 +378,10 @@ TEST_CASE("cockpit hit: Hypercar B console controls sit on their sockets and sub
                                  root + "/external/physics_sim/data/models/car_hyper_b/car_hyper_b.rig.json", &error);
     INFO(error);
     REQUIRE(loaded);
-    CHECK(hit.control_count() == 11); // two rows of four, EPB, N2O switch, start
-    CHECK(hit.find("horn") < 0);      // the art has no socket for hazard, lights, stalks, paddles or horn
+    CHECK(hit.control_count() == 14); // two rows of four, EPB, N2O switch, start, two paddles, DRS button
+    CHECK(hit.find("horn") < 0);      // the art has nothing for the horn, hazard or light switch
     CHECK(hit.find("hazard") < 0);
+    CHECK(hit.find("stalk_L") < 0);   // its stalks stay unbound
     // Driver's left (+y) to right: LC TC AERO A/M, then eco normal sport racing behind them.
     const char* rows[2][4] = {{"lc", "tc", "aero", "am"}, {"eco", "normal", "sport", "racing"}};
     const double ys[4] = {0.051, 0.017, -0.017, -0.051};
@@ -416,8 +418,44 @@ TEST_CASE("cockpit hit: Hypercar B console controls sit on their sockets and sub
         const auto events = click(rig, mouse, static_cast<std::size_t>(index), ex.button);
         REQUIRE(events.size() == 1);
         CHECK(events[0].action.id == ex.action);
-        keyboard.submit({ex.action, ex.kind, ex.value, rg::ActionSource::Keyboard});
+        CHECK(events[0].shift == ex.shift);
+        if (ex.shift != 0) keyboard.shift += ex.shift;
+        else keyboard.submit({ex.action, ex.kind, ex.value, rg::ActionSource::Keyboard});
         for (int f = 0; f < 20; ++f) keyboard.frame();
+        CHECK(mouse.shift == keyboard.shift);
         CHECK(state_of(mouse) == state_of(keyboard));
+    }
+}
+
+// Sabotage recorded: paddle hit boxes over the whole blade (position z 0, half_m z 0.11) swallow the start button.
+TEST_CASE("cockpit hit: Hypercar B controls are picked from the driver eye, the start button through the wheel", "[cockpit][hit]") {
+    const std::string root = RG_SOURCE_DIR;
+    Rig rig;
+    rig.hit = rg::CockpitHit();
+    std::string error;
+    REQUIRE(rig.hit.load(root + "/data/cockpits/car_hyper_b_common.json",
+                         root + "/external/physics_sim/data/models/car_hyper_b/car_hyper_b.rig.json", &error));
+    const ps::Vec3 eye{-0.02, 0.33, 0.86}; // the car rig's socket_driver_eye
+    for (std::size_t i = 0; i < rig.hit.control_count(); ++i) {
+        INFO(rig.hit.control(i).id);
+        CHECK(rig.hit.pick(eye, rig.hit.hit_centre_model(i) - eye) == static_cast<int>(i));
+    }
+    // The paddles and the DRS button ride on the wheel and are the art's own nodes.
+    for (const char* id : {"paddle_L", "paddle_R", "drs"}) {
+        const auto& c = rig.hit.control(static_cast<std::size_t>(rig.hit.find(id)));
+        CHECK(c.wheel_mounted);
+        CHECK(c.has_joint);
+        CHECK_FALSE(c.art_node.empty());
+    }
+    CHECK(rig.hit.control(static_cast<std::size_t>(rig.hit.find("paddle_L"))).art_node == "shift_paddle_L");
+    CHECK(rig.hit.control(static_cast<std::size_t>(rig.hit.find("drs"))).joint_max == Catch::Approx(0.0016));
+    for (const auto& [id, shift, action] : {std::tuple<const char*, int, const char*>{"paddle_L", -1, ""},
+                                            {"paddle_R", 1, ""}, {"drs", 0, "toggle_aero"}}) {
+        INFO(id);
+        Side side;
+        const auto events = click(rig, side, static_cast<std::size_t>(rig.hit.find(id)));
+        REQUIRE(events.size() == 1);
+        CHECK(events[0].shift == shift);
+        CHECK(events[0].action.id == action);
     }
 }

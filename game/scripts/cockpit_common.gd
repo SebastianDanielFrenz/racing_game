@@ -85,6 +85,7 @@ func _ready() -> void:
 		if car_rig_value is Dictionary:
 			for frame in car_rig_value.get("sockets",[]): socket_frames[frame["name"]] = frame
 	for mount in _layout["mounts"]:
+		if mount.has("art"): continue # the car art's own control (paddle, DRS button): nothing to mount, cockpit_mouse.gd moves it
 		# A control that exists only on some cars ("only_when": a snapshot flag) needs the live car to decide: without a
 		# simulation (garage preview, pure-GDScript tests) it is not mounted at all.
 		if mount.has("only_when") and simulation == null: continue
