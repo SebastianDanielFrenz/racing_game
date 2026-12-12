@@ -449,6 +449,14 @@ TEST_CASE("cockpit hit: Hypercar B controls are picked from the driver eye, the 
     }
     CHECK(rig.hit.control(static_cast<std::size_t>(rig.hit.find("paddle_L"))).art_node == "shift_paddle_L");
     CHECK(rig.hit.control(static_cast<std::size_t>(rig.hit.find("drs"))).joint_max == Catch::Approx(0.0016));
+    // A positive joint angle pulls each paddle's blade (off the pivot, to the outer side) toward the driver (-x): the
+    // adapter turns both by +travel about the car rig's own axis, with no sign of its own.
+    // Sabotage recorded: the physics_sim pin e0cc4cf, whose right paddle axis was (0,0,1), fails for paddle_R.
+    for (const char* id : {"paddle_L", "paddle_R"}) {
+        const auto& c = rig.hit.control(static_cast<std::size_t>(rig.hit.find(id)));
+        INFO(id);
+        CHECK(ps::cross(c.joint_axis, c.hit_centre).x < -0.01);
+    }
     for (const auto& [id, shift, action] : {std::tuple<const char*, int, const char*>{"paddle_L", -1, ""},
                                             {"paddle_R", 1, ""}, {"drs", 0, "toggle_aero"}}) {
         INFO(id);
