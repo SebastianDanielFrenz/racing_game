@@ -2605,7 +2605,16 @@ WeatherSnapshot Session::capture_weather() const {
     w.lightning_per_min = e->lightning_per_min;
     w.visibility_m = e->visibility_m;
     // Road clearing tiers: the snow pack of each tier's own physics class (what the road shader shows per ribbon).
-    if (road_tier_ids_) w.road_tier_snow_mm = road_tier_snow_mm(e, *road_tier_ids_);
+    if (road_tier_ids_) {
+        w.road_tier_snow_mm = road_tier_snow_mm(e, *road_tier_ids_);
+        w.road_tier_water_mm = road_tier_water_mm(e, *road_tier_ids_);
+    }
+    // The ground's own class (the land off the roads), independent of where the car is.
+    if (surface_table_) {
+        const ps::SurfaceId ground = surface_table_->id_for(config_.terrain ? config_.terrain->physics.road_surfaces.off_road : std::string("grass"));
+        w.ground_snow_mm = surface_snow_mm(e, ground);
+        w.ground_water_mm = surface_water_mm(e, ground);
+    }
     if (have_vehicle_ && world_->vehicle_wheel_count(vehicle_id_) > 0) {
         const ps::SurfaceId id = world_->wheel_telemetry(vehicle_id_, 0).surface;
         if (id != ps::kInvalidSurfaceId && e->has_surfaces && static_cast<std::int32_t>(id) < e->surface_count) {

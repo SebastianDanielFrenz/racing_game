@@ -10,6 +10,10 @@
 // Recorded sabotage: forcing SnowLook::deep to 0 in snow_look() (core/src/snow_look.cpp) fails SL3 (deep, relief_scale,
 // soften and albedo checks at 100 mm vs 20 mm); reverted. Second sabotage: the road tracks curve switching off at 2 mm
 // ([[0,1],[2,0.9],[2.01,0]]) fails SL3b (the 6 mm and 10 mm fade checks); reverted.
+// Recorded sabotage: surface_look_input() taking ground_snow_mm from wheel_snow_mm (the old bug) fails SL6 (ground cover
+// 0.19 instead of 1, deep 0, and the thawed meadow takes the car's 60 mm).
+
+#include "rg/session.h"
 #include "rg/snow_look.h"
 
 #include <catch2/catch_approx.hpp>
@@ -126,4 +130,34 @@ TEST_CASE("snow look: loader refuses bad files", "[snow_look]") {
     CHECK_FALSE(write(doc("[[0, 0], [1, 1]]", R"("bogus": 1, )")));
     CHECK(err.find("bogus") != std::string::npos);
     CHECK_FALSE(rg::load_snow_look_config(path + ".missing", &err));
+}
+
+// The bug the owner saw: every meadow took the snow of the surface under wheel 0.
+TEST_CASE("snow look: the ground shows the ground class's snow, not the snow under the car", "[snow_look]") {
+    const rg::SnowLookConfig c = load();
+    rg::WeatherSnapshot w;
+    w.installed = true;
+    w.air_temp_c = 0.5;
+    // The car stands on a cleared, salted, wet road; deep snow lies on the grass.
+    w.wheel_surface = "road_t1";
+    w.wheel_snow_mm = 0.2;
+    w.wheel_water_mm = 1.0;
+    w.road_tier_snow_mm[0] = 0.2;
+    w.road_tier_water_mm[0] = 1.0;
+    w.ground_snow_mm = 60.0;
+    {
+        const rg::SurfaceLookInput in = rg::surface_look_input(w);
+        const auto ground = rg::snow_look(c.ground, c, in.ground_snow_mm, in.ground_water_mm, in.air_temp_c);
+        CHECK(ground.cover == 1.0);
+        CHECK(ground.deep > 0.4);
+        CHECK(ground.slush == 0.0); // the road's wet film does not turn the meadows to slush
+        CHECK(in.tier_snow_mm[0] == 0.2);
+        CHECK(in.tier_water_mm[0] == 1.0);
+        CHECK(in.wheel_water_mm == 1.0); // the wet film / puddle look still follows the car
+    }
+    // The other way round: deep snow under the car, a thawed meadow. The meadow stays bare.
+    w.wheel_snow_mm = 60.0;
+    w.ground_snow_mm = 0.0;
+    const rg::SurfaceLookInput in = rg::surface_look_input(w);
+    CHECK(rg::snow_look(c.ground, c, in.ground_snow_mm, in.ground_water_mm, in.air_temp_c).cover == 0.0);
 }

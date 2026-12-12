@@ -54,6 +54,15 @@ void apply_road_tiers_to_class_table(g2m::classes::SurfaceIdTable& table, const 
 std::array<double, kRoadTierCount> road_tier_snow_mm(const ps::environment::EnvironmentSnapshot* snapshot,
                                                      const RoadTierSurfaceIds& ids);
 
+// The same for the classes' water film (mm).
+std::array<double, kRoadTierCount> road_tier_water_mm(const ps::environment::EnvironmentSnapshot* snapshot,
+                                                      const RoadTierSurfaceIds& ids);
+
+// Snow pack (mm water equivalent) and water film (mm) of one surface class; 0 without an environment, surface classes or
+// that class.
+double surface_snow_mm(const ps::environment::EnvironmentSnapshot* snapshot, ps::SurfaceId id);
+double surface_water_mm(const ps::environment::EnvironmentSnapshot* snapshot, ps::SurfaceId id);
+
 // The value the road shader's rg_snow_t1 .. rg_snow_t6 globals take: snow_cover() of each tier's snow pack, the same
 // 0..1 normalisation as WetLook::snow (so the ribbon of tier t shows exactly the snow of class road_t(t+1)).
 std::array<double, kRoadTierCount> road_tier_snow_cover(const std::array<double, kRoadTierCount>& snow_mm,

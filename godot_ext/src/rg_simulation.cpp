@@ -827,16 +827,10 @@ godot::PackedFloat32Array RgSimulation::get_snow_look_at(double snow_mm, double 
 }
 
 godot::Dictionary RgSimulation::get_wet_look(double dt_s) {
-    double water = 0.0, precip = 0.0, temp = 15.0, snow = 0.0;
-    std::array<double, rg::kRoadTierCount> tier_snow_mm{};
-    if (session_) {
-        const rg::WeatherSnapshot& w = frame_snapshot().weather;
-        if (w.installed) {
-            water = w.wheel_water_mm; precip = w.precip_mm_h; temp = w.air_temp_c; snow = w.wheel_snow_mm;
-            tier_snow_mm = w.road_tier_snow_mm;
-        }
-    }
-    const rg::WetLook& v = wet_look_.update(water, precip, temp, dt_s, snow);
+    rg::SurfaceLookInput in;
+    if (session_) in = rg::surface_look_input(frame_snapshot().weather);
+    // The wet film / puddles follow the car; snow cover and the looks come from each class's own pack.
+    const rg::WetLook& v = wet_look_.update(in.wheel_water_mm, in.precip_mm_h, in.air_temp_c, dt_s, in.ground_snow_mm);
     godot::Dictionary d;
     d["wetness"] = v.wetness;
     d["puddles"] = v.puddles;
@@ -845,17 +839,17 @@ godot::Dictionary RgSimulation::get_wet_look(double dt_s) {
     d["snow"] = v.snow;
     // Road clearing tiers: snow_cover() (the same 0..1 normalisation as "snow") of the physics classes road_t1 .. road_t6,
     // the values of the shader globals rg_snow_t1 .. rg_snow_t6 (SurfaceMaterials.set_tier_snow). Six zeros without tiers.
-    const auto tier_cover = rg::road_tier_snow_cover(tier_snow_mm, wet_look_.config());
+    const auto tier_cover = rg::road_tier_snow_cover(in.tier_snow_mm, wet_look_.config());
     godot::PackedFloat32Array tiers;
     for (const double c : tier_cover) tiers.append(static_cast<float>(c));
     d["tier_snow"] = tiers;
     if (snow_look_cfg_) {
         godot::PackedFloat32Array look;
-        auto push = [&](const rg::SnowClassConfig& cls, double mm) {
-            for (const float f : rg::snow_look_pack(rg::snow_look(cls, *snow_look_cfg_, mm, water, temp))) look.append(f);
+        auto push = [&](const rg::SnowClassConfig& cls, double mm, double water) {
+            for (const float f : rg::snow_look_pack(rg::snow_look(cls, *snow_look_cfg_, mm, water, in.air_temp_c))) look.append(f);
         };
-        push(snow_look_cfg_->ground, snow);
-        for (const double mm : tier_snow_mm) push(snow_look_cfg_->road, mm);
+        push(snow_look_cfg_->ground, in.ground_snow_mm, in.ground_water_mm);
+        for (std::size_t t = 0; t < in.tier_snow_mm.size(); ++t) push(snow_look_cfg_->road, in.tier_snow_mm[t], in.tier_water_mm[t]);
         d["snow_look"] = look;
     }
     return d;

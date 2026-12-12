@@ -120,6 +120,8 @@ TEST_CASE("cheat: session cheat then normal weather returns the road to a never-
     CHECK(n.weather_state().visibility_m > 1000.0);
     CHECK(a.weather_state().wheel_snow_mm > 0.0);
     CHECK(n.weather_state().wheel_snow_mm == 0.0);
+    CHECK(a.weather_state().ground_snow_mm > 0.0); // the ground class (grass), read without a wheel
+    CHECK(n.weather_state().ground_snow_mm == 0.0);
     a.restore_normal_weather();
     both(240);
     CHECK_FALSE(a.weather_cheat_active());
@@ -129,6 +131,7 @@ TEST_CASE("cheat: session cheat then normal weather returns the road to a never-
     CHECK(same(wa.precip_mm_h, wn.precip_mm_h));
     CHECK(same(wa.wheel_water_mm, wn.wheel_water_mm));
     CHECK(same(wa.wheel_snow_mm, wn.wheel_snow_mm));
+    CHECK(same(wa.ground_snow_mm, wn.ground_snow_mm));
     CHECK(same(wa.wheel_ice_mm, wn.wheel_ice_mm));
     CHECK(same(wa.wheel_condition_factor, wn.wheel_condition_factor));
 }

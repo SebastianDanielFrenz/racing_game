@@ -285,10 +285,34 @@ struct WeatherSnapshot {
     // Road clearing tiers (rg/road_tiers.h): the snow pack (mm water equivalent) of the physics classes road_t1 .. road_t6,
     // zeros unless the session runs road mode with physics.road_surfaces.tiers. The road shader's per-tier snow.
     std::array<double, 6> road_tier_snow_mm{};
+    std::array<double, 6> road_tier_water_mm{}; // the water film of the same classes (slush)
+    // The snow pack and water film of the ground class: the physics surface class of the land off the roads
+    // (physics.road_surfaces.off_road, "grass"). What the terrain shows - never the surface under the car.
+    double ground_snow_mm = 0, ground_water_mm = 0;
     int wheel_condition = 0;        // 0 dry, 1 damp, 2 wet, 3 snow
     // Per wheel (first kMaxConditionWheels wheels, WheelDesc order): the condition of the surface under each tyre.
     std::array<WheelSurfaceCondition, kMaxConditionWheels> wheel_conditions{};
 };
+
+// What the ground and road looks are drawn from (godot_ext get_wet_look; data/world/snow_look.json). The snow lying on the
+// ground and on each road tier comes from that class's own pack; only the wet film / puddle look follows the car.
+struct SurfaceLookInput {
+    double wheel_water_mm = 0, precip_mm_h = 0, air_temp_c = 15;
+    double ground_snow_mm = 0, ground_water_mm = 0;
+    std::array<double, 6> tier_snow_mm{}, tier_water_mm{};
+};
+inline SurfaceLookInput surface_look_input(const WeatherSnapshot& w) {
+    SurfaceLookInput in;
+    if (!w.installed) return in;
+    in.wheel_water_mm = w.wheel_water_mm;
+    in.precip_mm_h = w.precip_mm_h;
+    in.air_temp_c = w.air_temp_c;
+    in.ground_snow_mm = w.ground_snow_mm;
+    in.ground_water_mm = w.ground_water_mm;
+    in.tier_snow_mm = w.road_tier_snow_mm;
+    in.tier_water_mm = w.road_tier_water_mm;
+    return in;
+}
 
 struct WheelSnapshot {
     std::string name;

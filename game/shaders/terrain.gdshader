@@ -205,7 +205,7 @@ void fragment() {
 		ALBEDO = albedo;
 		ROUGHNESS = rough;
 		SPECULAR = mix(0.0, mix(ground_wet_specular, wet_specular, max(wr, puddle)), max(wet, puddle));
-		// Snow lying (rg_snow, the physics snow pack under the car): patchy at first (the low spots of a coarse
+		// Snow lying (the physics snow pack of the ground class, grass; not the surface under the car): patchy at first (the low spots of a coarse
 		// noise), full white towards rg_snow 1; less on steep faces.
 		if (rg_snow_ga.x > 0.0) {
 			float cover = rg_snow_ga.x;
