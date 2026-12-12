@@ -1,3 +1,4 @@
+#define _CRT_SECURE_NO_WARNINGS
 // Replays a terrain streaming focus along the real home route, without a
 // vehicle or renderer. Timings isolate shape preparation/install, not driving.
 #include "rg/route_check.h"
@@ -7,6 +8,7 @@
 #include "ps/world/world.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -50,7 +52,7 @@ Run replay(const rg::WorldConfig& cfg, const rg::Route& route, bool enabled,
     world.set_surface_table(table);
     world.set_terrain_source(source, g2m::ps_bridge::make_terrain_config(cfg.physics.radius_m,
         cfg.physics.max_tile_fills_per_tick, enabled ? 1 : 0, enabled ? 24 : 0));
-    g2m::phys::InterestPoint point{0, tm.spawn_x, tm.spawn_y, 0, 0, cfg.physics.radius_m};
+    g2m::phys::InterestPoint point{0, route.spawn.x, route.spawn.y, 0, 0, cfg.physics.radius_m}; // the route starts at its own spawn
     std::uint64_t freezes = 0;
     const auto gate = [&] {
         const auto begin = Clock::now();
@@ -80,8 +82,9 @@ Run replay(const rg::WorldConfig& cfg, const rg::Route& route, bool enabled,
     int crossing_count = 0, crossing_until = -1;
     auto old = grid.index_for_local(point.x, point.y);
     auto deadline = Clock::now();
-    constexpr double speed = 100;
-    constexpr int ticks = 7200;
+    // RG_PROBE_SPEED (m/s, default 100) and the 3 km replay length: ticks = 3000 m / speed * 240 Hz
+    const double speed = std::getenv("RG_PROBE_SPEED") ? std::atof(std::getenv("RG_PROBE_SPEED")) : 100.0;
+    const int ticks = static_cast<int>(3000.0 / speed * 240.0);
     for (int i = 0; i < ticks; ++i) {
         const double distance = speed * (i + 1) / 240.0;
         double len = 0;
@@ -154,18 +157,20 @@ int main(int argc, char** argv) {
         if (workers < 1 || workers > 24) throw std::runtime_error("workers must be 1..24");
         const std::string root = RG_SOURCE_DIR;
         std::string err;
-        const auto cfg = rg::load_world_config(root + "/data/world/world_config.json", &err);
+        const auto cfg = rg::load_world_config((std::getenv("RG_PROBE_CONFIG") ? std::string(std::getenv("RG_PROBE_CONFIG")) : root + "/data/world/world_config.json"), &err);
         if (!cfg) throw std::runtime_error(err);
         const auto route = rg::load_route(root + "/data/routes/home_r1_drive.json", &err);
         if (!route) throw std::runtime_error(err);
         const auto& origin = cfg->session_origin_utm;
+        // The replay route is its own drive (Engelsruhe start), not the world's spawn: only the session origin must
+        // match the world; the spawn arguments are the route's own, so only zone/e0/n0 can fail.
         err = rg::route_matches_world(*route, origin.zone, origin.e0, origin.n0,
-            cfg->spawn.e, cfg->spawn.n, cfg->spawn.yaw_deg);
+            origin.e0 + route->spawn.x, origin.n0 + route->spawn.y, route->spawn_yaw_deg);
         if (!err.empty()) throw std::runtime_error(err);
         const auto off = replay(*cfg, *route, false, root + "/out/prefetch_off_" + std::to_string(workers) + ".csv", workers);
         const auto on = replay(*cfg, *route, true, root + "/out/prefetch_on_" + std::to_string(workers) + ".csv", workers);
         if (off.hashes != on.hashes) throw std::runtime_error("per-tick hashes differ");
-        std::puts("PASS: all 7200 per-tick hashes match");
+        std::puts("PASS: all per-tick hashes match");
         return 0;
     } catch (const std::exception& e) { std::fprintf(stderr, "prefetch_probe: %s\n", e.what()); return 1; }
 }

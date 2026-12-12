@@ -556,6 +556,7 @@ godot::Dictionary RgSimulation::get_streaming_status() const {
     d["frozen_attempts"] = static_cast<std::int64_t>(s.frozen_attempts);
     d["freeze_count"] = static_cast<std::int64_t>(s.freeze_count);
     d["fill_misses"] = static_cast<std::int64_t>(s.fill_misses);
+    d["floor_catches"] = static_cast<std::int64_t>(s.floor_catches);
     d["nodata_fills"] = static_cast<std::int64_t>(s.nodata_fills);
     d["falls"] = static_cast<std::int64_t>(s.falls);
     d["resident_tiles"] = static_cast<std::int64_t>(s.resident_tiles);

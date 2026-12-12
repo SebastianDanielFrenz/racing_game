@@ -425,6 +425,7 @@ struct StreamingStatus {
     std::uint64_t fill_misses = 0;
     std::uint64_t nodata_fills = 0;
     std::uint64_t falls = 0;
+    std::uint64_t floor_catches = 0; // FloorCatch relocations (rg/floor_catch.h)
 
     // ps::World's TileManager, after the last stepped tick.
     std::uint64_t resident_tiles = 0;
@@ -1153,6 +1154,7 @@ private:
         std::atomic<std::uint64_t> fill_misses{0};
         std::atomic<std::uint64_t> nodata_fills{0};
         std::atomic<std::uint64_t> falls{0};
+        std::atomic<std::uint64_t> floor_catches{0};
         std::atomic<std::uint64_t> resident_tiles{0};
         std::atomic<std::uint64_t> starved_tiles{0};
         std::atomic<std::uint64_t> relief_overflow{0};

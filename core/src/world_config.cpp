@@ -642,6 +642,17 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
     }
 
     // Optional terrain smoothing is validated before any tile work begins.
+    if(root.contains("terrain")) {
+        const auto& terrain=root.at("terrain");
+        if(!require_object(terrain,path,"\"terrain\"",err)) return std::nullopt;
+        if(terrain.contains("source")) {
+            std::string source;
+            if(!get_string(terrain,"source",path,"\"terrain\"",&source,err)) return std::nullopt;
+            if(source=="carved") cfg.terrain_source_carved=true;
+            else if(source=="game_carve") cfg.terrain_source_carved=false;
+            else {fail(err,path,"\"terrain\".\"source\" must be \"game_carve\" or \"carved\" (got \""+source+"\")");return std::nullopt;}
+        }
+    }
     if(root.contains("terrain_smoothing")) {
         const auto& smoothing=root.at("terrain_smoothing");
         if(!require_object(smoothing,path,"\"terrain_smoothing\"",err)) return std::nullopt;
@@ -755,6 +766,34 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
             !get_bool(physics, "rank_by_time_to_reach", path, "\"physics\"", &cfg.physics.rank_by_time_to_reach,
                       err)) {
             return std::nullopt;
+        }
+        if (physics.contains("floor_catch")) {
+            const json& fc = physics["floor_catch"];
+            if (!fc.is_object()) {
+                fail(err, path, "\"physics.floor_catch\" must be an object");
+                return std::nullopt;
+            }
+            for (auto it = fc.begin(); it != fc.end(); ++it) {
+                const std::string& k = it.key();
+                if (k != "enabled" && k != "drop_m" && k != "no_contact_s" && k != "rewind_s") {
+                    fail(err, path, "unknown key \"physics.floor_catch." + k + "\"");
+                    return std::nullopt;
+                }
+            }
+            if (fc.contains("enabled") && !get_bool(fc, "enabled", path, "\"physics.floor_catch\"", &cfg.physics.floor_catch.enabled, err))
+                return std::nullopt;
+            struct F { const char* name; double* v; double lo, hi; };
+            for (const F& f : {F{"drop_m", &cfg.physics.floor_catch.drop_m, 1.0, 100000.0},
+                               F{"no_contact_s", &cfg.physics.floor_catch.no_contact_s, 0.0, 120.0},
+                               F{"rewind_s", &cfg.physics.floor_catch.rewind_s, 0.0, 15.0}}) {
+                if (!fc.contains(f.name)) continue;
+                if (!get_number(fc, f.name, path, "\"physics.floor_catch\"", f.v, err)) return std::nullopt;
+                if (!(*f.v >= f.lo) || *f.v > f.hi) {
+                    fail(err, path, std::string("\"physics.floor_catch.") + f.name + "\" must be in [" + std::to_string(f.lo) + ", " +
+                                        std::to_string(f.hi) + "] (got " + std::to_string(*f.v) + ")");
+                    return std::nullopt;
+                }
+            }
         }
         if (physics.contains("spawn_clearance_m")) {
             if (!get_number(physics, "spawn_clearance_m", path, "\"physics\"", &cfg.physics.spawn_clearance_m,
