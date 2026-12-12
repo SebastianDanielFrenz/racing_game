@@ -43,6 +43,7 @@ const std::map<std::string, Rule>& rules() {
         {"car_lct_3000", {Fit::AbsOnly, "none", "ABS only"}},
         {"car_ace_11", {Fit::AbsEsc, "none", "ABS + ESC"}},
         {"car_city", {Fit::AbsEsc, "none", "ABS + ESC"}},
+        {"car_city_hatch", {Fit::AbsEsc, "none", "ABS + ESC"}},
         {"car_sedan", {Fit::AbsEsc, "none", "ABS + ESC"}},
         {"car_sedan_rwd", {Fit::AbsEsc, "none", "ABS + ESC"}},
         {"car_sedan_awd", {Fit::AbsEsc, "none", "ABS + ESC"}},

@@ -179,7 +179,7 @@ double max_step(const ps::drivetrain::GearboxDesc& g) {
 TEST_CASE("gearbox catalogue: the shipped rows load with their kinds, ratings and sections", "[gearbox_swap][garage]") {
     Fixture f;
     const auto& list = f.boxes->list();
-    CHECK(list.size() == 14);
+    CHECK(list.size() == 15);
     std::set<std::string> ids;
     for (const auto& g : list) {
         INFO(g.id);
@@ -302,9 +302,11 @@ TEST_CASE("gearbox swap: the garage offers exactly the boxes the engine's torque
         const std::vector<std::string> got = offered_ids(f, f.entry(id));
         CHECK(std::set<std::string>(got.begin(), got.end()) == std::set<std::string>{"stock", "straight_cut_6sq", "hyper_7dct"});
     }
-    // the economy sedan (i4, about 212 N*m) is offered the whole catalogue except the 160 N*m vintage 3-speed
+    // the economy sedan (i4, about 212 N*m) is offered the whole catalogue except the 160 N*m vintage 3-speed and the
+    // 130 N*m city 5-speed
     const std::vector<std::string> sedan = offered_ids(f, f.entry("car_sedan_rwd"));
-    CHECK(sedan.size() == f.boxes->list().size() - 1);
+    CHECK(sedan.size() == f.boxes->list().size() - 2);
+    CHECK(std::find(sedan.begin(), sedan.end(), "city_5mt") == sedan.end());
     CHECK(std::find(sedan.begin(), sedan.end(), "vintage_3mt") == sedan.end());
 }
 

@@ -20,6 +20,11 @@
     "envelope": "pico_i3_1l0_na/pico_i3_1l0_na.envelope.json"
   },
   {
+    "id": "city_i3_1l",
+    "glb": "city_i3_1l/city_i3_1l.glb",
+    "envelope": "city_i3_1l/city_i3_1l.envelope.json"
+  },
+  {
     "id": "ventura_v8_5l0_na",
     "glb": "ventura_v8_5l0_na/ventura_v8_5l0_na.glb",
     "envelope": "ventura_v8_5l0_na/ventura_v8_5l0_na.envelope.json"
