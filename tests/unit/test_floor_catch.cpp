@@ -1,9 +1,9 @@
 // RACE-18 floor catch: decision logic of rg::FloorCatch (pure, no Godot, no World).
-// Recorded sabotages (each fails the named test when applied to floor_catch.h, then restored):
-//  - FC1/FC2: drop the `time_s - last_contact_t_ < no_contact_s` guard   -> FC2 fails (a 0.3 s hop is "caught")
-//  - FC1: compare against `z < 0` instead of last_contact_z_ - drop_m    -> FC1 fails (no catch at z = 300 m)
-//  - FC3: pick newest sample instead of the rewound one                   -> FC3 fails (edge pose returned)
-//  - FC4: do not clear armed_ after a catch                               -> FC4 fails (second catch)
+// Recorded sabotages (each applied to floor_catch.h, the named test failed, then restored):
+//  - drop the `no_contact_s` guard                      -> FC2 fails (a 0.3 s drop is "caught"), also FC1
+//  - `z < 0` instead of `z < last_grounded_z - drop_m`  -> FC1, FC2, FC4 fail
+//  - always pick the newest sample (rewind ignored)     -> FC1 fails (edge pose returned)
+//  - do not clear armed_ after a catch                  -> FC4 fails (second catch in one fall)
 #include <catch2/catch_test_macros.hpp>
 #include "rg/floor_catch.h"
 
@@ -37,7 +37,7 @@ TEST_CASE("FC2 a short hop or a small drop is not caught", "[floor_catch]") {
     FloorCatch fc{FloorCatchConfig{}};
     drive(fc, 0.0, 5.0, 0.0);
     bool any = false;
-    for (double t = 5.0; t < 5.3; t += 0.01) any |= fc.update(t, 100.0, 5.0, 392.0, 0.0, false).has_value();
+    for (double t = 5.0; t < 5.3; t += 0.01) any |= fc.update(t, 100.0, 5.0, 300.0, 0.0, false).has_value(); // far below, but only 0.3 s
     CHECK_FALSE(any);
     // a long airborne phase that stays within 40 m of the last ground (a jump off a ramp, a cliff drop)
     for (double t = 5.3; t < 9.0; t += 0.01) any |= fc.update(t, 100.0, 5.0, 380.0, 0.0, false).has_value();
