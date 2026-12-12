@@ -97,12 +97,12 @@ func _make_part(kind: int, pool: int) -> Array:
 			mat.set_shader_parameter("soft_m", 0.8)
 			mat.set_shader_parameter("fade_in", 0.2)
 			mat.set_shader_parameter("fade_out", 0.35)
-		2: # snow: irregular clumps with a slightly shaded core
-			mat.set_shader_parameter("edge_noise", 0.75)
-			mat.set_shader_parameter("soft_m", 0.3)
-			mat.set_shader_parameter("fade_in", 0.06)
-			mat.set_shader_parameter("fade_out", 0.6)
-			mat.set_shader_parameter("core_shade", 0.18)
+		2: # snow: soft powder puffs
+			mat.set_shader_parameter("edge_noise", 0.08)
+			mat.set_shader_parameter("soft_m", 0.5)
+			mat.set_shader_parameter("fade_in", 0.1)
+			mat.set_shader_parameter("fade_out", 0.4)
+			mat.set_shader_parameter("core_shade", 0.0)
 		3: # dust: wisps, brownish
 			mat.set_shader_parameter("edge_noise", 0.9)
 			mat.set_shader_parameter("soft_m", 0.8)

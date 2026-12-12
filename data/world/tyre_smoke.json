@@ -238,7 +238,7 @@
     "grid_wisp_strength": "[AS] the detail octave eats thin smoke (density below about a quarter of grid_density_full) into wisps; a dense core is untouched, so a plume gets ragged edges and lingering threads instead of a smooth fog.",
     "light_multi_scatter": "[AS] multiple scattering after Wrenninge (octave weights a = 0.5, extinction b = 0.5, phase g c = 0.5 per octave, 3 octaves): the sun term of a deep cloud no longer goes black in its core. 0 = single scattering as before."
   },
-  "grid_detail_scale": 0.37,
-  "grid_wisp_strength": 0.8,
+  "grid_detail_scale": 0.6,
+  "grid_wisp_strength": 1.0,
   "light_multi_scatter": 1.0
 }

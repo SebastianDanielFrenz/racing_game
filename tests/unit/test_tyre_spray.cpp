@@ -220,7 +220,7 @@ TEST_CASE("tyre spray: the strict loader rejects bad files", "[tyre_spray][io]")
     CHECK_FALSE(rg::parse_tyre_spray_config(edit("\"min_load_n\"", "\"min_load_nn\""), &err));
     CHECK_FALSE(rg::parse_tyre_spray_config(edit("\"axle_factor_rear\": 1.0", "\"axle_factor_rear\": 3.0"), &err));
     CHECK_FALSE(rg::parse_tyre_spray_config(edit("\"slip_full\": 0.5", "\"slip_full\": 0.1"), &err));
-    CHECK_FALSE(rg::parse_tyre_spray_config(edit("\"source\": \"[AS] droplets", "\"source\": \"droplets"), &err));
+    CHECK_FALSE(rg::parse_tyre_spray_config(edit("\"source\": \"[AS] fine droplets", "\"source\": \"droplets"), &err));
     CHECK(err.find("source") != std::string::npos);
     CHECK_FALSE(rg::parse_tyre_spray_config(edit("\"mist\"", "\"fog\""), &err));
 }

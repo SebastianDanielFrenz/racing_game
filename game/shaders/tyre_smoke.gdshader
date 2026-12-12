@@ -135,8 +135,8 @@ void fragment() {
 		// density) is eaten by its low values into wisps, a dense core (dn -> 1) is untouched.
 		vec3 nuv2 = p_world * detail_scale - wind_world * (noise_wind * 1.7 * time_s) + vec3(0.37, noise_rise * 2.3 * time_s, 0.11);
 		float n2 = texture(noise_tex, nuv2).g;
-		float dn = clamp(density / max(density_full, 1e-5) * 1.2, 0.0, 1.0);
-		float wisp = smoothstep(0.30, 0.70, mix(n2, 1.0, dn * dn));
+		float dn = clamp(density / max(density_full, 1e-5) * 0.8, 0.0, 1.0);
+		float wisp = smoothstep(0.36, 0.64, mix(n2, 1.0, dn * dn * dn));
 		density *= mix(1.0, wisp * 1.7, wisp_strength);
 		if (density > 0.002) {
 			vec3 tint = s.rgb;
