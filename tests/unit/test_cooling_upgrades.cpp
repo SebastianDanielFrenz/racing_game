@@ -254,8 +254,19 @@ TEST_CASE("cooling: the time to the limit follows the physics model's lumps and 
     const rg::SteadyThermal st = rg::steady_thermal(th, 5000.0, 300e3, 40e3, 30.0, 60.0);
     CHECK_FALSE(std::isfinite(cool.coolant_limit_s));
     CHECK_FALSE(std::isfinite(cool.oil_limit_s));
-    CHECK(std::abs(cool.end_coolant_c - st.coolant_c) < 0.2);
+    // steady_thermal solves the thermostat with its play centred; transient_thermal keeps the play (hysteresis_k) and ends at a point inside it that
+    // depends on the approach (wax lag, the quiet-stop rule, the warm-up direction): measured 0.49 K at hysteresis 2 K / wax 4 s, 0.14 K at 20 s,
+    // exactly 0 at hysteresis 0 (not a clean +-hysteresis/2 offset either: -h/2 gives 1.37 K, +h/2 0.38 K). So the coolant may differ by up to half the
+    // play, read from the loaded thermostat, and the no-play case below keeps the tight 0.2 K guard.
+    CHECK(std::abs(cool.end_coolant_c - st.coolant_c) < 0.5 * th.engine.thermostat.hysteresis_k);
     CHECK(std::abs(cool.end_oil_c - st.oil_c) < 0.5);
+    // The guard: with no play in the thermostat the transient ends where steady_thermal says, to the old tight tolerance.
+    ps::drivetrain::EngineThermalConfig no_play = th;
+    no_play.engine.thermostat.hysteresis_k = 0.0;
+    const rg::ThermalTransient cool0 = rg::transient_thermal(no_play, 5000.0, 300e3, 40e3, 30.0, 60.0, 118.0, 135.0, 7200.0, 0.25);
+    const rg::SteadyThermal st0 = rg::steady_thermal(no_play, 5000.0, 300e3, 40e3, 30.0, 60.0);
+    CHECK(std::abs(cool0.end_coolant_c - st0.coolant_c) < 0.2);
+    CHECK(std::abs(cool0.end_oil_c - st0.oil_c) < 0.5);
 }
 
 TEST_CASE("cooling: the setup check warns about a coolant or oil temperature above the limit and names the part", "[cooling][limit_advisor]") {
