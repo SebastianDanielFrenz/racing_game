@@ -775,7 +775,8 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
             }
             for (auto it = fc.begin(); it != fc.end(); ++it) {
                 const std::string& k = it.key();
-                if (k != "enabled" && k != "drop_m" && k != "no_contact_s" && k != "rewind_s") {
+                if (k != "enabled" && k != "drop_m" && k != "no_contact_s" && k != "rewind_s" &&
+                    k != "stuck_no_contact_s" && k != "stuck_speed_mps") {
                     fail(err, path, "unknown key \"physics.floor_catch." + k + "\"");
                     return std::nullopt;
                 }
@@ -785,7 +786,9 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
             struct F { const char* name; double* v; double lo, hi; };
             for (const F& f : {F{"drop_m", &cfg.physics.floor_catch.drop_m, 1.0, 100000.0},
                                F{"no_contact_s", &cfg.physics.floor_catch.no_contact_s, 0.0, 120.0},
-                               F{"rewind_s", &cfg.physics.floor_catch.rewind_s, 0.0, 15.0}}) {
+                               F{"rewind_s", &cfg.physics.floor_catch.rewind_s, 0.0, 15.0},
+                               F{"stuck_no_contact_s", &cfg.physics.floor_catch.stuck_no_contact_s, 0.0, 600.0},
+                               F{"stuck_speed_mps", &cfg.physics.floor_catch.stuck_speed_mps, 0.0, 50.0}}) {
                 if (!fc.contains(f.name)) continue;
                 if (!get_number(fc, f.name, path, "\"physics.floor_catch\"", f.v, err)) return std::nullopt;
                 if (!(*f.v >= f.lo) || *f.v > f.hi) {

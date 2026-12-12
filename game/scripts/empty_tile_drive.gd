@@ -81,7 +81,8 @@ func _run() -> void:
 			var load_sum := 0.0
 			for wheel in range(sim.get_vehicle_wheel_count(main.VEHICLE_NAME)):
 				load_sum += sim.get_wheel_load_n(main.VEHICLE_NAME, wheel)
-			print("RG_EMPTY_TILE t=%.2f d=%.0f x=%.1f y=%.1f z=%.2f v=%.1f load=%.0f falls=%d misses=%d gate=%s" % [t, d, pos.x, pos.y, pos.z, sim.get_body_speed_mps("chassis"), load_sum, int(ss.get("falls", 0)), int(ss.get("fill_misses", 0)), str(ss)])
+			var up_y: float = sim.get_body_transform("chassis").basis.y.y
+			print("RG_EMPTY_TILE t=%.2f d=%.0f x=%.1f y=%.1f z=%.2f v=%.1f load=%.0f up=%.2f falls=%d misses=%d gate=%s" % [t, d, pos.x, pos.y, pos.z, sim.get_body_speed_mps("chassis"), load_sum, up_y, int(ss.get("falls", 0)), int(ss.get("fill_misses", 0)), str(ss)])
 		if d > dist or t > 150.0:
 			done = true
 		if Time.get_ticks_msec() - wall > 240000:
