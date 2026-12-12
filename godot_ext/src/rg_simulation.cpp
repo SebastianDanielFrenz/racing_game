@@ -801,6 +801,13 @@ godot::String RgSimulation::load_snow_look(const godot::String& path) {
     return godot::String();
 }
 
+godot::PackedFloat32Array RgSimulation::get_snow_look_static() const {
+    godot::PackedFloat32Array out;
+    if (!snow_look_cfg_) return out;
+    for (const float f : rg::snow_look_static(snow_look_cfg_->road)) out.append(f);
+    return out;
+}
+
 godot::PackedFloat32Array RgSimulation::get_snow_look_at(double snow_mm, double water_mm, double air_temp_c) const {
     godot::PackedFloat32Array look;
     if (!snow_look_cfg_) return look;
@@ -2076,6 +2083,7 @@ void RgSimulation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("normal_weather"), &RgSimulation::normal_weather);
     godot::ClassDB::bind_method(D_METHOD("load_wet_look", "path"), &RgSimulation::load_wet_look);
     godot::ClassDB::bind_method(D_METHOD("load_snow_look", "path"), &RgSimulation::load_snow_look);
+    godot::ClassDB::bind_method(D_METHOD("get_snow_look_static"), &RgSimulation::get_snow_look_static);
     godot::ClassDB::bind_method(D_METHOD("get_snow_look_at", "snow_mm", "water_mm", "air_temp_c"), &RgSimulation::get_snow_look_at);
     godot::ClassDB::bind_method(D_METHOD("get_wet_look", "dt_s"), &RgSimulation::get_wet_look);
     godot::ClassDB::bind_method(D_METHOD("get_wind_godot"), &RgSimulation::get_wind_godot);

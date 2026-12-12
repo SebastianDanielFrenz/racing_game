@@ -34,6 +34,8 @@ func _ready() -> void:
 		var serr: String = simulation.load_snow_look(SurfaceMaterials.data_dir().path_join("world/snow_look.json"))
 		if serr != "":
 			push_warning("weather_fx: " + serr)
+		else:
+			SurfaceMaterials.set_snow_look_static(simulation.get_snow_look_static())
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
 	_cfg = parsed.get("particles", {}) if parsed is Dictionary else {}
 	_rain = _make_particles(false)

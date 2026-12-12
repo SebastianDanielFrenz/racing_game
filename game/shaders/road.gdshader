@@ -23,6 +23,13 @@ global uniform vec4 rg_snow_r4a; global uniform vec4 rg_snow_r4b;
 global uniform vec4 rg_snow_r5a; global uniform vec4 rg_snow_r5b;
 global uniform vec4 rg_snow_r6a; global uniform vec4 rg_snow_r6b;
 global uniform vec4 rg_snow_ga; global uniform vec4 rg_snow_gb;
+// Constant road snow parameters (snow_look_static): C = (track edge_m, wander_m, break_up, fine_noise), D = (track albedo rgb, roughness), E = (separation_m, half_width_m).
+global uniform vec4 rg_snow_road_c; global uniform vec4 rg_snow_road_d; global uniform vec4 rg_snow_road_e;
+float snow_hash(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float snow_vnoise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
+	return mix(mix(snow_hash(i),snow_hash(i+vec2(1,0)),f.x),mix(snow_hash(i+vec2(0,1)),snow_hash(i+vec2(1,1)),f.x),f.y);
+}
 uniform sampler2DArray surface_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray surface_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float layer_tile_m[8];
@@ -249,12 +256,29 @@ void fragment() {
 			cover = max(smoothstep(st+0.03,st-0.03,sn),smoothstep(0.8,1.0,snow));
 		}
 		// Wheel paths: two bands per lane, about 0.8 m either side of the lane centre, stay bare while sa.y (tracks) > 0.
-		float lane_c = abs(abs(lateral)-0.5*half_width);
-		float path = 1.0-smoothstep(0.2,0.5,abs(lane_c-0.8));
-		cover *= 1.0-sa.y*path*step(0.5,half_width);
-		ALBEDO = mix(ALBEDO,sb.rgb,cover);
+		// Wheel paths (data/world/snow_look.json road.track): two soft-edged bands per DRIVEN lane, about separation_m either side
+		// of the lane centre, wandering and broken up by low-frequency noise; none on the edge strip or over the markings.
+		float lane_n = (lanes >= 1.0 && lanes <= 12.0) ? lanes : max(round(width/3.5),1.0);
+		float lw = width/lane_n;
+		float lane_i = clamp(floor((lateral+half_width)/lw),0.0,lane_n-1.0);
+		float off = lateral-((lane_i+0.5)*lw-half_width);
+		float wander = (snow_vnoise(vec2(UV.y*0.05,lane_i*7.3))-0.5)*2.0*rg_snow_road_c.y;
+		float d = abs(abs(off-wander)-rg_snow_road_e.x);
+		float path = 1.0-smoothstep(rg_snow_road_e.y-rg_snow_road_c.x,rg_snow_road_e.y+rg_snow_road_c.x,d);
+		float brk = snow_vnoise(vec2(lateral*0.9+lane_i*3.1,UV.y*0.08));
+		path *= mix(1.0,smoothstep(0.25,0.75,brk),rg_snow_road_c.z);
+		path *= 1.0-smoothstep(half_width-0.9,half_width-0.5,abs(lateral));
+		path *= 1.0-paint;
+		float tracks = sa.y*path*step(0.5,half_width);
+		// Packed snow: off-white with a blue-grey tint, a faint tyre texture (noise stretched along the road), markings faintly visible.
+		float fine = snow_vnoise(vec2(UV.x*5.0,UV.y*0.6))*0.6+snow_vnoise(vec2(UV.x*23.0,UV.y*3.0))*0.4;
+		vec3 snow_c = sb.rgb*(1.0-rg_snow_road_c.w*(fine-0.5)*2.0)*(1.0-0.07*paint);
+		ALBEDO = mix(ALBEDO,snow_c,cover);
 		ROUGHNESS = mix(ROUGHNESS,sb.a,cover);
 		SPECULAR = mix(SPECULAR,mix(0.3,0.5,step(sb.a,0.4)),cover);
+		ALBEDO = mix(ALBEDO,rg_snow_road_d.rgb,tracks);
+		ROUGHNESS = mix(ROUGHNESS,rg_snow_road_d.a,tracks);
+		SPECULAR = mix(SPECULAR,0.5,tracks);
 		relief_n = normalize(mix(relief_n,NORMAL,max(cover*(1.0-sa.z),cover*sa.w)));
 	}
 	NORMAL = relief_n;

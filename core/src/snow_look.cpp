@@ -56,18 +56,35 @@ bool read_unit(const detail::json& o, const char* key, double& out, const std::s
     return true;
 }
 
+bool read_track(const detail::json& o, SnowTrackConfig& t, const std::string& where, std::string* err) {
+    if (!o.is_object()) return fail(err, where + ": \"track\" must be an object");
+    static const std::set<std::string> known = {"albedo", "roughness", "edge_m", "wander_m", "break_up", "separation_m", "half_width_m"};
+    for (auto it = o.begin(); it != o.end(); ++it)
+        if (!known.count(it.key())) return fail(err, where + ": track: unknown key \"" + it.key() + "\"");
+    auto pos = [&](const char* key, double& v) {
+        if (!o.contains(key)) return true;
+        if (!detail::get_number(o, key, v) || !std::isfinite(v) || v < 0.0 || v > 5.0)
+            return fail(err, where + ": track: \"" + key + "\" must be a number in 0..5");
+        return true;
+    };
+    return read_rgb(o, "albedo", t.albedo, where + ": track", err) && read_unit(o, "roughness", t.roughness, where + ": track", err) &&
+           read_unit(o, "break_up", t.break_up, where + ": track", err) && pos("edge_m", t.edge_m) && pos("wander_m", t.wander_m) &&
+           pos("separation_m", t.separation_m) && pos("half_width_m", t.half_width_m);
+}
+
 bool read_class(const detail::json& o, SnowClassConfig& c, const std::string& where, std::string* err) {
     if (!o.is_object()) return fail(err, where + ": must be an object");
     static const std::set<std::string> known = {"cover", "deep", "tracks", "albedo", "deep_albedo", "slush_albedo", "roughness",
-                                                "slush_roughness", "relief_keep", "deep_relief_keep", "soften_deep", "_comment"};
+                                                "slush_roughness", "relief_keep", "deep_relief_keep", "soften_deep", "fine_noise", "track", "_comment"};
     for (auto it = o.begin(); it != o.end(); ++it)
         if (!known.count(it.key())) return fail(err, where + ": unknown key \"" + it.key() + "\"");
+    if (o.contains("track") && !read_track(o["track"], c.track, where, err)) return false;
     return read_curve(o, "cover", true, c.cover, where, err) && read_curve(o, "deep", true, c.deep, where, err) &&
            read_curve(o, "tracks", false, c.tracks, where, err) && read_rgb(o, "albedo", c.albedo, where, err) &&
            read_rgb(o, "deep_albedo", c.deep_albedo, where, err) && read_rgb(o, "slush_albedo", c.slush_albedo, where, err) &&
            read_unit(o, "roughness", c.roughness, where, err) && read_unit(o, "slush_roughness", c.slush_roughness, where, err) &&
            read_unit(o, "relief_keep", c.relief_keep, where, err) && read_unit(o, "deep_relief_keep", c.deep_relief_keep, where, err) &&
-           read_unit(o, "soften_deep", c.soften_deep, where, err);
+           read_unit(o, "soften_deep", c.soften_deep, where, err) && read_unit(o, "fine_noise", c.fine_noise, where, err);
 }
 } // namespace
 
@@ -137,6 +154,14 @@ std::array<float, 8> snow_look_pack(const SnowLook& l) {
     return {static_cast<float>(l.cover),     static_cast<float>(l.tracks),     static_cast<float>(l.relief_scale),
             static_cast<float>(l.soften),    static_cast<float>(l.albedo[0]),  static_cast<float>(l.albedo[1]),
             static_cast<float>(l.albedo[2]), static_cast<float>(l.roughness)};
+}
+
+std::array<float, 12> snow_look_static(const SnowClassConfig& cls) {
+    const SnowTrackConfig& t = cls.track;
+    return {static_cast<float>(t.edge_m),     static_cast<float>(t.wander_m),    static_cast<float>(t.break_up),
+            static_cast<float>(cls.fine_noise), static_cast<float>(t.albedo[0]),   static_cast<float>(t.albedo[1]),
+            static_cast<float>(t.albedo[2]),  static_cast<float>(t.roughness),   static_cast<float>(t.separation_m),
+            static_cast<float>(t.half_width_m), 0.0f, 0.0f};
 }
 
 } // namespace rg

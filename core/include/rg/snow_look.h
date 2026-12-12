@@ -16,6 +16,18 @@ struct SnowCurvePoint { double mm = 0; double value = 0; };
 // Piecewise-linear curve, mm ascending, clamped at both ends; empty = 0.
 double snow_curve(const std::vector<SnowCurvePoint>& pts, double mm);
 
+// Wheel paths on a road: wet dark asphalt (not black) with soft edges, a slight lateral wander and low-frequency break-up.
+// The renderer places them in the driven lanes only (never the shoulder or the marking areas).
+struct SnowTrackConfig {
+    std::array<double, 3> albedo{0.2, 0.21, 0.23};  // wet dark asphalt
+    double roughness = 0.3;
+    double edge_m = 0.2;          // half the falloff width of each path edge
+    double wander_m = 0.25;       // lateral wander amplitude along the road
+    double break_up = 0.5;        // 0..1 how much low-frequency noise breaks the path up
+    double separation_m = 0.8;    // path centre to lane centre
+    double half_width_m = 0.3;    // half width of one path where it is fully bare
+};
+
 struct SnowClassConfig {
     std::vector<SnowCurvePoint> cover;   // ground covered 0..1 (patchy below ~0.8, white at 1)
     std::vector<SnowCurvePoint> deep;    // 0..1 raised look (normal softening, relief loss, bluish white)
@@ -28,6 +40,8 @@ struct SnowClassConfig {
     double relief_keep = 0.3;        // texture relief left at full cover
     double deep_relief_keep = 0.05;  // ... at deep 1
     double soften_deep = 0.85;       // normal smoothing at deep 1 (0..1)
+    double fine_noise = 0.0;         // 0..1 fine tyre-texture noise on the lying snow (packed snow on roads)
+    SnowTrackConfig track;
 };
 
 struct SnowLookConfig {
@@ -58,5 +72,9 @@ SnowLook snow_look(const SnowClassConfig& cls, const SnowLookConfig& cfg, double
 
 // Shader packing: A = (cover, tracks, relief_scale, soften), B = (albedo rgb, roughness).
 std::array<float, 8> snow_look_pack(const SnowLook& l);
+
+// The constant (not depth-dependent) shader parameters of one class, 12 floats = three vec4:
+// C = (track edge_m, wander_m, break_up, fine_noise), D = (track albedo rgb, track roughness), E = (separation_m, half_width_m, 0, 0).
+std::array<float, 12> snow_look_static(const SnowClassConfig& cls);
 
 } // namespace rg

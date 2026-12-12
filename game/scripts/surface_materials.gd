@@ -58,6 +58,14 @@ static func set_wet(wetness: float, puddles: float, snow: float = 0.0) -> void:
 # for a ribbon of that tier; ribbons without a tier keep rg_snow). Fewer than six values leave the rest at 0.
 # Snow look (core rg/snow_look.h): 7 classes (ground, road tiers T1..T6) x 8 values from RgSimulation.get_wet_look "snow_look"
 # -> vec4 A (cover, tracks, relief_scale, soften) and vec4 B (albedo rgb, roughness) per class; globals rg_snow_g{a,b}, rg_snow_r<t>{a,b}.
+# Constant road parameters (snow_look_static): three vec4 globals rg_snow_road_c / _d / _e.
+static func set_snow_look_static(v: PackedFloat32Array) -> void:
+	if v.size() < 12:
+		return
+	RenderingServer.global_shader_parameter_set("rg_snow_road_c", Vector4(v[0], v[1], v[2], v[3]))
+	RenderingServer.global_shader_parameter_set("rg_snow_road_d", Vector4(v[4], v[5], v[6], v[7]))
+	RenderingServer.global_shader_parameter_set("rg_snow_road_e", Vector4(v[8], v[9], v[10], v[11]))
+
 const SNOW_LOOK_NAMES := ["g", "r1", "r2", "r3", "r4", "r5", "r6"]
 static func set_snow_look(v: PackedFloat32Array) -> void:
 	if v.size() < SNOW_LOOK_NAMES.size() * 8:

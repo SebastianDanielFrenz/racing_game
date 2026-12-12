@@ -98,6 +98,18 @@ rg_snow_r6b={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
+rg_snow_road_c={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_road_d={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_road_e={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 rg_grass_dryness={
 "type": "float",
 "value": 0.0

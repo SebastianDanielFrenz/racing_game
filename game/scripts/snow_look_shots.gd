@@ -41,20 +41,30 @@ func _run() -> void:
 	var list := OS.get_environment("RG_SNOW_MM_LIST")
 	var mms: PackedStringArray = (list if list != "" else "0,2,20,100").split(",")
 	var views := {}
-	for mm_s in mms:
-		_pin = simulation.get_snow_look_at(float(mm_s), 0.0, -4.0)
+	for entry in mms:
+		# "mm" or "mm:water_mm:air_c" (a slush case: e.g. 2:1:1)
+		var parts := entry.split(":")
+		var mm_s: String = parts[0]
+		var water := float(parts[1]) if parts.size() > 1 else 0.0
+		var air := float(parts[2]) if parts.size() > 2 else -4.0
+		var tag: String = mm_s + "mm" + ("_slush" if water > 0.0 else "")
+		_pin = simulation.get_snow_look_at(float(mm_s), water, air)
 		if _pin.size() == 0:
 			print("RG_SNOW_SHOT FAIL no snow look loaded")
 			get_tree().quit(1)
 			return
 		SurfaceMaterials.set_snow_look(_pin)
 		SurfaceMaterials.set_wet(0.0, 0.0, 0.0)
-		await _shot("snow_%smm_road" % mm_s)
+		await _shot("snow_%s_road" % tag)
+		var t0 := cam.global_transform
+		cam.global_transform = Transform3D(t0.basis.rotated(t0.basis.x, deg_to_rad(-12.0)), t0.origin + Vector3(0, -1.2, 0))
+		await _shot("snow_%s_roadclose" % tag)
+		cam.global_transform = t0
 		# Field: look steeply down at the verge/terrain off the road side (camera yawed 90 deg, pitched down).
 		var t := cam.global_transform
 		var saved := t
 		cam.global_transform = Transform3D(t.basis.rotated(Vector3.UP, deg_to_rad(90.0)).rotated(t.basis.rotated(Vector3.UP, deg_to_rad(90.0)).x, deg_to_rad(-40.0)), t.origin + Vector3(0, 2.5, 0))
-		await _shot("snow_%smm_field" % mm_s)
+		await _shot("snow_%s_field" % tag)
 		cam.global_transform = saved
 	print("RG_SNOW_SHOT DONE")
 	get_tree().quit(0)

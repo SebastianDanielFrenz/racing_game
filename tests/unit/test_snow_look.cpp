@@ -3,11 +3,13 @@
 //  SL1  the shipped config loads; 0 mm shows nothing
 //  SL2  cover rises with depth, a field turns white earlier than a road, the road keeps bare wheel paths
 //  SL3  the deep look only starts past the white cover: 20 mm and 100 mm differ
+//  SL3b wheel paths fade between 2 and 10 mm, soft edge / wet-dark / packed-snow constants
 //  SL4  slush needs snow, a wet film and air above the threshold
 //  SL5  the loader refuses bad curves and unknown keys
 //
 // Recorded sabotage: forcing SnowLook::deep to 0 in snow_look() (core/src/snow_look.cpp) fails SL3 (deep, relief_scale,
-// soften and albedo checks at 100 mm vs 20 mm); reverted.
+// soften and albedo checks at 100 mm vs 20 mm); reverted. Second sabotage: the road tracks curve switching off at 2 mm
+// ([[0,1],[2,0.9],[2.01,0]]) fails SL3b (the 6 mm and 10 mm fade checks); reverted.
 #include "rg/snow_look.h"
 
 #include <catch2/catch_approx.hpp>
@@ -67,6 +69,26 @@ TEST_CASE("snow look: deep snow looks different from a white cover", "[snow_look
     CHECK(b.relief_scale < a.relief_scale);
     CHECK(b.soften > a.soften);
     CHECK(b.albedo[2] > a.albedo[2]);
+}
+
+TEST_CASE("snow look: wheel paths fade out gradually and packed snow is brighter", "[snow_look]") {
+    const auto c = load();
+    const double t2 = rg::snow_look(c.road, c, 2.0, 0, -5).tracks, t6 = rg::snow_look(c.road, c, 6.0, 0, -5).tracks,
+                 t10 = rg::snow_look(c.road, c, 10.0, 0, -5).tracks, t14 = rg::snow_look(c.road, c, 14.0, 0, -5).tracks;
+    CHECK(t2 > 0.8);
+    CHECK((t6 < t2 && t6 > t10));                 // a gradual fade, not a switch
+    CHECK((t10 > 0.05 && t10 < 0.4));
+    CHECK(t14 == 0.0);
+    // Packed snow on a road is brighter than the dusted ground class and carries a fine texture; the paths are wet dark, not black.
+    const auto road = rg::snow_look(c.road, c, 20.0, 0, -5), ground = rg::snow_look(c.ground, c, 2.0, 0, -5);  // the dusted verge
+    CHECK(road.albedo[0] >= ground.albedo[0] + 0.02);
+    CHECK(road.albedo[2] > road.albedo[0]);       // blue-grey tint
+    const auto s = rg::snow_look_static(c.road);
+    CHECK(s[3] > 0.0);                            // fine noise
+    CHECK((s[4] > 0.12 && s[4] < 0.35));          // track albedo: wet dark, not near-black
+    CHECK(s[0] >= 0.15);                          // soft edges: falloff half width 15-25 cm
+    CHECK(s[0] <= 0.25);
+    CHECK(s[1] > 0.0);                            // wander
 }
 
 TEST_CASE("snow look: slush needs snow, water and mild air", "[snow_look]") {
