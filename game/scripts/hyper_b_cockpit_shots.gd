@@ -18,7 +18,7 @@ func _run() -> void:
 	var out_dir := _arg("--hb-out")
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	var e := _arg("--hb-eye").split(",")
-	var eye := Vector3(float(e[0]), float(e[1]), float(e[2])) if e.size() == 3 else Vector3(0.06, 0.33, 0.37)
+	var eye := Vector3(float(e[0]), float(e[1]), float(e[2])) if e.size() == 3 else Vector3(0.20, 0.33, 0.333)
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	var began := Time.get_ticks_msec()
