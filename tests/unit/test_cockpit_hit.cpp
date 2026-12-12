@@ -398,7 +398,9 @@ TEST_CASE("cockpit hit: Hypercar B console controls sit on their sockets and sub
     const int start = hit.find("start");
     REQUIRE(start >= 0);
     const ps::Vec3 start_centre = hit.hit_centre_model(static_cast<std::size_t>(start));
-    CHECK(start_centre.x < 0.7195);
+    const ps::Vec3 mount = hit.control(static_cast<std::size_t>(start)).mount_origin;
+    CHECK((mount - ps::Vec3{0.782, 0.185, 0.538}).length() < 1e-9); // the car rig's socket_start_button
+    CHECK(start_centre.x < 0.782);
     CHECK(hit.pick(start_centre - ps::Vec3{0.3, 0, 0}, {1, 0, 0}) == start);
 
     // Every click writes what the matching keyboard input writes.
