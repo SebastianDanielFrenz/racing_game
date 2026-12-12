@@ -221,6 +221,19 @@
         "seat_driver": "a swap for a lighter part of the same shape: no visual change by design (a bucket seat is not modelled separately)"
       }
     },
+    "car_hyper_b": {
+      "rules": [],
+      "not_separate": {
+        "seat_passenger": "the element is part of the single interior mesh (node interior), no node of its own",
+        "audio": "the element is part of the single interior mesh (node interior), no node of its own",
+        "door_trim": "the element is part of the single interior mesh (node interior), no node of its own",
+        "dashboard": "the element is part of the single interior mesh (node interior), no node of its own",
+        "sound_deadening": "the element is part of the single interior mesh (node interior), no node of its own",
+        "carpets": "the element is part of the single interior mesh (node interior), no node of its own",
+        "fasteners": "a swap for a lighter part of the same shape: no visual change by design (bolt heads are not modelled)",
+        "seat_driver": "a swap for a lighter part of the same shape: no visual change by design (a bucket seat is not modelled separately)"
+      }
+    },
     "toyama_xr": {
       "rules": [],
       "not_separate": {

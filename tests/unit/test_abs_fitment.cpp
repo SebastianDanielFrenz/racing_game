@@ -51,6 +51,7 @@ const std::map<std::string, Rule>& rules() {
         {"car_generic_suv", {Fit::AbsEsc, "none", "ABS + ESC"}},
         {"car_electric", {Fit::AbsEsc, "../electronics/assist_unit_electric.json", "Electric Assists + ABS/ESC"}},
         {"car_hyper", {Fit::AbsEsc, "../../external/physics_sim/data/electronics/assist_unit_racing.json", "Racing Assists + ABS/ESC"}},
+        {"car_hyper_b", {Fit::AbsEsc, "../../external/physics_sim/data/electronics/assist_unit_racing.json", "Racing Assists + ABS/ESC"}},
         {"car_hyper_n2o", {Fit::AbsEsc, "../../external/physics_sim/data/electronics/assist_unit_racing.json", "Racing Assists + ABS/ESC"}},
     };
     return r;
