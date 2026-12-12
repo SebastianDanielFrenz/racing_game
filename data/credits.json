@@ -67,6 +67,20 @@
       "note": "Corridor region; merged with the Hessen DGM1 at the state border."
     },
     {
+      "id": "dgm1_rlp",
+      "kind": "data",
+      "name": "DGM1 terrain heights (1 m), Rhine west bank (Ludwigshafen, Mainz side)",
+      "provider": "Landesamt für Vermessung und Geobasisinformation Rheinland-Pfalz (LVermGeoRP)",
+      "licence": "Datenlizenz Deutschland – Namensnennung – Version 2.0 (dl-de/by-2.0)",
+      "licence_url": "https://www.govdata.de/dl-de/by-2-0",
+      "attribution_text": "GeoBasis-DE / LVermGeoRP2023, GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]",
+      "attribution_required": true,
+      "in_game": true,
+      "on_attribution_line": true,
+      "geo2map_datasets": ["DGM1, 1 m terrain heights (Rhine west bank: Ludwigshafen, Mainz side)"],
+      "note": "Required text quoted from https://lvermgeo.rlp.de/geodaten-geoshop/open-data; the year is the data year of each file (2023 and 2026 editions are used), [Daten bearbeitet] because geo2map processes the heights. Used from the home r3 store on."
+    },
+    {
       "id": "osm",
       "kind": "data",
       "name": "OpenStreetMap (roads, speed limits, buildings, destinations)",
