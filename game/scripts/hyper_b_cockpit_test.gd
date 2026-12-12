@@ -5,6 +5,7 @@ extends SceneTree
 #  S1 cockpit_common.gd update_conditional without the "cover" block: the blank plate stays over the N2O switch.
 #  S2 cockpit_common.gd selector_slot without the park lock branch: P shows as N.
 #  S3 car_mesh_merge.gd without the "rg_keep_separate" test: the blank plate is baked into the cabin and cannot hide.
+#  S4 LAYOUTS giving car_hyper_b.glb the first hypercar's layout: wrong parts (hazard, horn, stalks, ...) mount.
 const Cockpit := preload("res://scripts/cockpit_common.gd")
 const MeshMerge := preload("res://scripts/car_mesh_merge.gd")
 class FakeSim extends Node:
