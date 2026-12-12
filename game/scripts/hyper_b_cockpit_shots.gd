@@ -53,12 +53,27 @@ func _run() -> void:
 			await process_frame
 		root.get_viewport().get_texture().get_image().save_png(out_dir.path_join(shot[0]))
 		print("RG_HBS shot %s" % shot[0])
+	# daylight exterior set: around the car, in the car frame (forward, left, up), looking at the body centre
+	cam.fov = 40.0
+	for shot in [["ext_front_three_quarter.png", Vector3(5.2, 3.4, 1.0)], ["ext_side.png", Vector3(0.2, 7.5, 0.4)], ["ext_rear_three_quarter.png", Vector3(-5.4, 3.2, 1.2)], ["ext_front.png", Vector3(7.0, 0.0, 0.4)], ["ext_rear.png", Vector3(-7.0, 0.0, 0.6)], ["ext_top_three_quarter.png", Vector3(4.0, -3.6, 3.2)]]:
+		for _i in range(6):
+			var car2: Transform3D = sim.get_body_transform("chassis")
+			var b2: Basis = car2.basis
+			var o: Vector3 = shot[1]
+			cam.global_position = car2.origin + b2.x * o.x + b2.y * o.y + b2.z * o.z
+			cam.look_at(car2.origin + b2.x * 0.2 + b2.z * 0.05, b2.z)
+			await process_frame
+		root.get_viewport().get_texture().get_image().save_png(out_dir.path_join(shot[0]))
+		print("RG_HBS shot %s" % shot[0])
 	cam.queue_free()
-	for c in hidden:
-		c.visible = true
 	main.set_drive_view("cockpit")
 	for _i in range(40):
 		await process_frame
 	root.get_viewport().get_texture().get_image().save_png(out_dir.path_join("game_cockpit_view.png"))
+	for c in hidden:
+		c.visible = true
+	for _i in range(4):
+		await process_frame
+	root.get_viewport().get_texture().get_image().save_png(out_dir.path_join("game_cockpit_view_with_overlays.png"))
 	print("RG_HBS shot game_cockpit_view.png")
 	quit(0)

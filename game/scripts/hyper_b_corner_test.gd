@@ -111,8 +111,10 @@ func _run() -> void:
 			r_min = minf(r_min, yaw_rate)
 			r_max = maxf(r_max, yaw_rate)
 		if t - t_turn >= next_print:
-			next_print += 2.0
-			print("RG_HBC t=%.0f v=%.0f km/h yaw_rate=%.3f rad/s (want %.3f) beta=%.2f deg steer=%.3f throttle=%.2f" % [t - t_turn, v * 3.6, yaw_rate, want, beta, steer, throttle])
+			next_print += 1.0
+			var pt: Dictionary = sim.get_vehicle_powertrain(name) if sim.has_method("get_vehicle_powertrain") else {}
+			var ae: Dictionary = sim.get_aero_state()
+			print("RG_HBC t=%.0f v=%.0f km/h yaw_rate=%.3f rad/s (want %.3f) beta=%.2f deg steer=%.3f throttle=%.2f gear=%s rpm=%.0f wing=%.1f deg drag=%.0f N" % [t - t_turn, v * 3.6, yaw_rate, want, beta, steer, throttle, str(pt.get("gear", "?")), float(pt.get("engine_rpm", pt.get("rpm", 0.0))), float(ae.get("wing_pitch_offset_deg", 0.0)), float(ae.get("drag_n", 0.0))])
 	main.scripted_controls = {}
 	if n == 0:
 		print("RG_HBC FAIL no samples")
