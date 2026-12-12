@@ -15,6 +15,7 @@
   ],
   "lines": [
     { "path": "cockpit_common.gd", "contains": "material.emission = Color(float(rgb[0])", "why": "A physical cabin lamp: its colour comes from the car's own data, off is black." },
+    { "path": "cockpit_common.gd", "contains": "material.albedo_color = Color(float(rgb[0])", "why": "The glow lamps over the Hypercar B art's strips and dots: a physical cabin lamp, colour from the parts rig data." },
     { "path": "shell_ui.gd", "contains": "sb.bg_color = Color.html(str(hex))", "why": "A swatch shows the paint it stands for, read from the paint and rim lists: the colour is the content." },
     { "path": "ui/ui_theme.gd", "contains": "const MISSING := Color.MAGENTA", "why": "What an unknown role shows so that it cannot pass as black." }
   ]
