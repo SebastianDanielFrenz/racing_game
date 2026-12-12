@@ -101,8 +101,10 @@ func _make_part(kind: int, pool: int) -> Array:
 			mat.set_shader_parameter("edge_noise", 0.08)
 			mat.set_shader_parameter("soft_m", 0.5)
 			mat.set_shader_parameter("fade_in", 0.1)
-			mat.set_shader_parameter("fade_out", 0.4)
+			mat.set_shader_parameter("fade_out", 0.5)
 			mat.set_shader_parameter("core_shade", 0.0)
+			mat.set_shader_parameter("stretch", 2.0)
+			pm.particle_flag_align_y = true
 		3: # dust: wisps, brownish
 			mat.set_shader_parameter("edge_noise", 0.9)
 			mat.set_shader_parameter("soft_m", 0.8)

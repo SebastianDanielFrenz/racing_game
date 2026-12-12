@@ -59,6 +59,8 @@ struct SprayMaterialConfig {
     double gravity_scale = 1;        // 1 = 9.81 m/s^2
     double drag_per_s = 0;           // velocity damping toward the air (the wind)
     double opacity = 1;
+    double rate_exponent = 1;        // rate = rate_max x amount^exponent: < 1 gives a faint spray many small particles instead of a few big puffs
+    double opacity_low = 1;          // opacity at amount 0+ as a share of `opacity` (rises linearly to 1 at amount 1)
     std::array<double, 3> rgb{1, 1, 1};
     // The ramps of the amount.
     double depth_start = 0, depth_full = 0;    // film mm (water, mist), snow depth mm (snow); unused by dust

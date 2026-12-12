@@ -12,7 +12,7 @@
   "dry_snow_mm": 1.0,
   "attack_s": 0.12,
   "release_s": 0.45,
-  "scene_particle_budget": 30000,
+  "scene_particle_budget": 36000,
   "materials": {
     "water": {
       "rate_max_per_s": 420,
@@ -58,9 +58,9 @@
       "source": "[AS] fine droplets thrown by the tread (small, low alpha, narrow at the tyre): need a film the tread cannot absorb (0.4 mm start), full at 2.5 mm; speed ramp 6-28 m/s; soil classes only splash from ponds."
     },
     "mist": {
-      "rate_max_per_s": 200,
+      "rate_max_per_s": 240,
       "lifetime_s": 3.0,
-      "size_min_m": 0.4,
+      "size_min_m": 0.12,
       "size_max_m": 0.9,
       "growth": 2.4,
       "speed_base_mps": 1.5,
@@ -98,14 +98,16 @@
         "dirt": 0.0,
         "field": 0.0
       },
-      "source": "[AS] the fine fraction of the spray: a grey-white plume that rises to car height at 150 km/h and merges into one wake; faint at 0.5 mm / 50 km/h, full at 2 mm / 130 km/h; sealed roads only."
+      "source": "[AS] the fine fraction of the spray: a grey-white plume that rises to car height at 150 km/h and merges into one wake; faint at 0.5 mm / 50 km/h, full at 2 mm / 130 km/h; sealed roads only.",
+      "rate_exponent": 0.5,
+      "opacity_low": 0.35
     },
     "snow": {
-      "rate_max_per_s": 900,
-      "lifetime_s": 2.0,
-      "size_min_m": 0.07,
-      "size_max_m": 0.22,
-      "growth": 2.0,
+      "rate_max_per_s": 1500,
+      "lifetime_s": 1.8,
+      "size_min_m": 0.018,
+      "size_max_m": 0.055,
+      "growth": 1.5,
       "speed_base_mps": 1.5,
       "speed_ratio": 0.3,
       "speed_max_mps": 13,
@@ -116,7 +118,7 @@
       "side_gain": 0.8,
       "gravity_scale": 0.22,
       "drag_per_s": 1.0,
-      "opacity": 0.11,
+      "opacity": 0.2,
       "rgb": [
         0.93,
         0.95,
@@ -141,7 +143,9 @@
         "dirt": 1.0,
         "field": 1.0
       },
-      "source": "[AS] powder: many small soft low-alpha particles, tight at the tyre and widening (size growth 3x) into a haze behind the car; a dusting under 4 mm does not fly, 60 mm is a full plume; works from a walking pace (3 m/s) because a spinning tyre digs."
+      "source": "[AS] powder: many small soft low-alpha particles, tight at the tyre and widening (size growth 3x) into a haze behind the car; a dusting under 4 mm does not fly, 60 mm is a full plume; works from a walking pace (3 m/s) because a spinning tyre digs.",
+      "opacity_low": 0.5,
+      "rate_exponent": 0.6
     },
     "dust": {
       "rate_max_per_s": 70,

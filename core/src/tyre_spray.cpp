@@ -63,7 +63,13 @@ bool read_material(const detail::json& o, SprayMaterialConfig& m, const std::str
         {"depth_full", &m.depth_full, 0.0, 1e4},              {"speed_start_mps", &m.speed_start_mps, 0.0, 200.0},
         {"speed_full_mps", &m.speed_full_mps, 0.0, 200.0},    {"unknown_surface_factor", &m.unknown_surface_factor, 0.0, 1.0},
     };
-    if (!read_numbers(o, fields, {"rgb", "surface_factor", "source"}, where, why)) return false;
+    if (!read_numbers(o, fields, {"rgb", "surface_factor", "source", "rate_exponent", "opacity_low"}, where, why)) return false;
+    if (o.contains("rate_exponent")) {
+        if (!detail::get_number(o, "rate_exponent", m.rate_exponent) || !(m.rate_exponent >= 0.1 && m.rate_exponent <= 1.0)) { why = where + ": \"rate_exponent\" must be in [0.1, 1]"; return false; }
+    }
+    if (o.contains("opacity_low")) {
+        if (!detail::get_number(o, "opacity_low", m.opacity_low) || !(m.opacity_low >= 0.0 && m.opacity_low <= 1.0)) { why = where + ": \"opacity_low\" must be in [0, 1]"; return false; }
+    }
     std::string tag;
     if (!detail::get_string(o, "source", tag) || !source_tag_ok(tag)) { why = where + ": \"source\" needs a [C]/[D]/[AS] tag"; return false; }
     if (m.size_max_m < m.size_min_m) { why = where + ": size_max_m must be >= size_min_m"; return false; }
@@ -190,7 +196,7 @@ TyreSprayOutput tyre_spray_target(const TyreSprayInput& in, const TyreSprayConfi
         const SprayMaterialConfig& mc = cfg.materials[static_cast<std::size_t>(m)];
         SprayChannel& ch = out.ch[static_cast<std::size_t>(m)];
         ch.amount = tyre_spray_amount(in, cfg, m);
-        ch.rate_per_s = mc.rate_max_per_s * ch.amount * boost * axle;
+        ch.rate_per_s = mc.rate_max_per_s * std::pow(ch.amount, mc.rate_exponent) * boost * axle;
         ch.ratio = mc.rate_max_per_s > 0 ? ch.rate_per_s / mc.rate_max_per_s : 0.0;
         const double speed_t = ramp(speed_abs, mc.speed_start_mps, mc.speed_full_mps);
         ch.size_m = mc.size_min_m + (mc.size_max_m - mc.size_min_m) * ch.amount;
@@ -201,7 +207,7 @@ TyreSprayOutput tyre_spray_target(const TyreSprayInput& in, const TyreSprayConfi
         ch.spread_deg = mc.spread_deg;
         ch.side = side_sign * mc.side_gain * slide;
         ch.lifetime_s = mc.lifetime_s;
-        ch.opacity = mc.opacity;
+        ch.opacity = mc.opacity * (mc.opacity_low + (1.0 - mc.opacity_low) * ch.amount);
         ch.gravity_scale = mc.gravity_scale;
         ch.drag_per_s = mc.drag_per_s;
         for (int k = 0; k < 3; ++k) ch.rgb[k] = mc.rgb[static_cast<std::size_t>(k)];

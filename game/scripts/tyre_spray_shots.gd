@@ -128,7 +128,11 @@ func _cost() -> void:
 	var sim: Node = main.get_simulation()
 	var spray: Node = main._tyre_spray
 	await _reset_car(sim)
-	sim.set_tyre_spray_override(2.0, 0.0)
+	var cs := OS.get_environment("RG_COST_SNOW")
+	if cs != "":
+		sim.set_tyre_spray_override(0.0, float(cs))
+	else:
+		sim.set_tyre_spray_override(2.0, 0.0)
 	main._drive_view = "chase"
 	_mode = "rear"
 	await _hold_speed(sim, 150.0 / 3.6, 14.0)

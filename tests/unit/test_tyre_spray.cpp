@@ -109,6 +109,17 @@ TEST_CASE("tyre spray: the rear axle throws more than the front", "[tyre_spray]"
     CHECK(rear.ch[0].rate_per_s == Catch::Approx(cfg.materials[0].rate_max_per_s * rear.ch[0].amount));
 }
 
+TEST_CASE("tyre spray: a faint mist is many small faint particles", "[tyre_spray]") {
+    const auto cfg = shipped();
+    const auto faint = rg::tyre_spray_target(wheel(14, 0.5, 0), cfg).ch[1];
+    const auto full = rg::tyre_spray_target(wheel(40, 3.0, 0), cfg).ch[1];
+    REQUIRE(faint.amount > 0.0);
+    REQUIRE(faint.amount < 0.5);
+    CHECK(faint.rate_per_s > cfg.materials[1].rate_max_per_s * faint.amount * 1.5); // more than the linear rate
+    CHECK(faint.opacity < 0.7 * full.opacity);
+    CHECK(faint.size_m < 0.5 * full.size_m);
+}
+
 TEST_CASE("tyre spray: a slide throws more", "[tyre_spray]") {
     const auto cfg = shipped();
     auto rolling = wheel(30, 2.0, 0);
