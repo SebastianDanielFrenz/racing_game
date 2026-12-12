@@ -847,6 +847,14 @@ func _build_scene(user_args: PackedStringArray) -> void:
 		weather_cheat_shots.main = self
 		weather_cheat_shots.out_dir = user_args[weather_cheat_index + 1]
 		add_child(weather_cheat_shots)
+	var snow_shots_index := user_args.find("--snow-look-shots")
+	if snow_shots_index >= 0 and snow_shots_index + 1 < user_args.size():
+		var snow_shots := Node.new()
+		snow_shots.name = "SnowLookShots"
+		snow_shots.set_script(load("res://scripts/snow_look_shots.gd"))
+		snow_shots.main = self
+		snow_shots.out_dir = user_args[snow_shots_index + 1]
+		add_child(snow_shots)
 	var smoke_shots_index := user_args.find("--tyre-smoke-shots")
 	var smoke_day_index := user_args.find("--tyre-smoke-day-shots")
 	if smoke_day_index >= 0 and (smoke_shots_index < 0 or smoke_day_index < smoke_shots_index):

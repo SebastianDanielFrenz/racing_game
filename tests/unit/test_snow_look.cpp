@@ -5,6 +5,9 @@
 //  SL3  the deep look only starts past the white cover: 20 mm and 100 mm differ
 //  SL4  slush needs snow, a wet film and air above the threshold
 //  SL5  the loader refuses bad curves and unknown keys
+//
+// Recorded sabotage: forcing SnowLook::deep to 0 in snow_look() (core/src/snow_look.cpp) fails SL3 (deep, relief_scale,
+// soften and albedo checks at 100 mm vs 20 mm); reverted.
 #include "rg/snow_look.h"
 
 #include <catch2/catch_approx.hpp>

@@ -359,6 +359,9 @@ public:
     // returns "snow_look" = PackedFloat32Array(56): 7 classes (ground, road tiers T1..T6) x 8 values (cover, tracks,
     // relief_scale, soften, albedo r g b, roughness) = snow_look_pack(), unsmoothed physics values; empty before the load.
     godot::String load_snow_look(const godot::String& path);
+    // The same 56 values for a given snow pack (mm), water film (mm) and air temperature, every class at that pack: for
+    // screenshots / previews (game/scripts/snow_look_shots.gd). Empty before load_snow_look.
+    godot::PackedFloat32Array get_snow_look_at(double snow_mm, double water_mm, double air_temp_c) const;
     // Tyre smoke (rg/tyre_smoke.h, RACE-17): load_tyre_smoke(data/world/tyre_smoke.json) -> "" or the error;
     // get_tyre_smoke_config() -> the render constants {lifetime_s, pool, size_start_m, size_end_m, rise_mps2, drag_per_s,
     // scene_particle_budget, ...}; update_tyre_smoke(vehicle, wetness, dt, ratio_cap, size_boost) -> one Dictionary per wheel
