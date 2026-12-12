@@ -1,0 +1,52 @@
+{
+  "format": "rg.engine_envelope/1",
+  "engine": "city_i3_1l",
+  "file": "external/physics_sim/data/engines/city_i3_1l.json",
+  "layout": "inline",
+  "frame": "x along the crank toward the timing end, y left, z up (an inline engine's cylinder axis); origin on the crank axis at the flywheel face of the block",
+  "bounds_m": {
+    "min": [
+      -0.0532,
+      -0.1757,
+      -0.1895
+    ],
+    "max": [
+      0.3886,
+      0.3464,
+      0.3824
+    ]
+  },
+  "size_mm": [
+    442,
+    522,
+    572
+  ],
+  "mounts": {
+    "flywheel_face": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "crank_axis": [
+      1.0,
+      0.0,
+      0.0
+    ]
+  },
+  "class_rule": false,
+  "derived": {
+    "per_bank": 3,
+    "pitch": 0.0895,
+    "deck": 0.2024,
+    "below": 0.082,
+    "sump": 0.1125,
+    "head_h": 0.13,
+    "cover_h": 0.05,
+    "head_w": 0.191,
+    "front": 0.06,
+    "length": 0.2986,
+    "block_w": 0.131,
+    "case_w": 0.214
+  },
+  "source": "tools/cargen/engine_mesh.py from the engine file's own geometry (external/physics_sim/data/engines/city_i3_1l.json). Proportions are [AS] rules of thumb (bore pitch 1.12 x bore + 10 mm, deck = stroke / 2 + rod + 0.33 x bore, head and cover heights by valve count, manifolds drawn compact); the bounding box is the generated mesh's own."
+}

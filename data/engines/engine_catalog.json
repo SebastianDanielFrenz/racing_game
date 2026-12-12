@@ -76,6 +76,24 @@
       }
     },
     {
+      "id": "city_i3_1l",
+      "name": "Inline-three 1.0 (city)",
+      "file": "external/physics_sim/data/engines/city_i3_1l.json",
+      "envelope": "data/models/engines/city_i3_1l/city_i3_1l.envelope.json",
+      "class": "cycle",
+      "family": "I3",
+      "image": "res://assets/components/engines/engine_i4.png",
+      "detail": "Simulated from its cycle model",
+      "mass_kg": 70.0,
+      "mass_source": "ASSUMED [AS]: an aluminium 1.0 L three-cylinder with its manifolds weighs 65-75 kg (city-car class, as pico_i3_1l0_na; no citation fetched).",
+      "peaks": {
+        "torque_nm": 114.3,
+        "torque_rpm": 4100.0,
+        "power_kw": 55.2,
+        "power_rpm": 5600.0
+      }
+    },
+    {
       "id": "ventura_v8_5l0_na",
       "name": "V8 5.0",
       "file": "data/engines/ventura_v8_5l0_na.json",

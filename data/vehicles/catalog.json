@@ -1026,6 +1026,79 @@
         "peak_torque_rpm": 0,
         "source": "[AS] Two independent 300 kW / 600 Nm electric motors; aggregate shaft ratings before fixed reductions, not measured vehicle performance."
       }
+    },
+    {
+      "id": "car_city_hatch",
+      "title": "Mote",
+      "subtitle": "Compact city hatchback",
+      "description": "A short, upright five-door with a 1.0 litre three-cylinder, a five-speed manual and front-wheel drive. Light, frugal and happy in town.",
+      "body_type": "hatchback",
+      "vehicle": "data/vehicles/car_city_hatch.json",
+      "model": "external/physics_sim/data/models/car_city_hatch/car_city_hatch.glb",
+      "engine_bay": "front",
+      "engine_bay_envelope": {
+        "size_mm": [
+          620,
+          570,
+          600
+        ],
+        "crank_axis": "y",
+        "source": "[AS] as car_city: an A-segment transverse bay, 570 mm along the crank beside the transaxle, 600 mm tall under the hood (the generated engine is 572 mm)"
+      },
+      "interior": {
+        "seat_driver": "seat_manual",
+        "seat_passenger": "seat_manual",
+        "rear_seats": "rear_bench_small",
+        "audio": "audio_basic",
+        "door_trim": "door_trim_4door",
+        "dashboard": "dash_compact",
+        "sound_deadening": "sound_deadening_small",
+        "carpets": "carpets_small",
+        "spare_wheel": "spare_wheel_compact",
+        "fasteners": "fasteners_small",
+        "hood": "hood_steel_small"
+      },
+      "chassis": {
+        "mass_kg": 807.0,
+        "body_mass_kg": 342.34,
+        "body_mass_source": "[AS] bare five-door steel shell of an 880 kg city car (see car_city); set so the stock part tree gives the kerb mass of data/vehicles/car_city_hatch.json",
+        "half_extents": [
+          1.6,
+          0.5,
+          0.12
+        ],
+        "spawn_z_m": 0.55,
+        "collision": "external/physics_sim/data/collision/car_city_hatch_hull.json",
+        "source": "kerb 880 kg minus four 13 kg wheels and the 80 % fuel load; collision hull generated from the model, box inside the body for the mass properties; spawn height = CoG height + 3 cm [AS]"
+      },
+      "visual": {
+        "paint": "#3f8fc4",
+        "rim": "#b8bcc2"
+      },
+      "setup": {
+        "tyre_fitment": {
+          "front": {
+            "rims_in": [
+              14,
+              15
+            ],
+            "min_width_mm": 145,
+            "max_width_mm": 185,
+            "width_step_mm": 10,
+            "diameter_tolerance_mm": 12
+          },
+          "rear": {
+            "rims_in": [
+              14,
+              15
+            ],
+            "min_width_mm": 145,
+            "max_width_mm": 185,
+            "width_step_mm": 10,
+            "diameter_tolerance_mm": 12
+          }
+        }
+      }
     }
   ],
   "tyre_fitment_source": "Initial conservative authored body-specific axle fitment, by dimensions only: the rim of the stock wheel, a width range in 10 mm steps (stock fits; +40 mm over hyper stock, +30 mm over sedan stock) and an overall-diameter tolerance of 12 mm around the axle's own wheel. Every tyre compound (data/tyres/families.json) is offered at every size this allows. Not measured fender clearance; tune against body geometry."
