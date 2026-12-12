@@ -5,6 +5,7 @@ extends SceneTree
 #  S1 cockpit_common.gd update_conditional without the "cover" block: the blank plate stays over the N2O switch.
 #  S2 cockpit_common.gd selector_slot without the park lock branch: P shows as N.
 #  S3 car_mesh_merge.gd without the "rg_keep_separate" test: the blank plate is baked into the cabin and cannot hide.
+#  S5 cockpit_common.gd without the enlarge_legend call on the mount: the Hypercar B legends stay 3 mm (2 px from the seat).
 #  S4 LAYOUTS giving car_hyper_b.glb the first hypercar's layout: wrong parts (hazard, horn, stalks, ...) mount.
 const Cockpit := preload("res://scripts/cockpit_common.gd")
 const MeshMerge := preload("res://scripts/car_mesh_merge.gd")
@@ -34,6 +35,20 @@ func ids(car: Node3D) -> Array:
 	for n in car.find_children("cockpit_*","Node3D",true,false): out.append(str(n.name).trim_prefix("cockpit_"))
 	out.sort()
 	return out
+# The text's extent on a mounted button: x across it, y up the text (metres).
+func legend_size(car: Node3D, id: String, pid: String) -> Vector2:
+	var box := AABB()
+	var found := false
+	for n in car.find_child("cockpit_"+id,true,false).find_children("*","MeshInstance3D",true,false):
+		var mesh: Mesh = (n as MeshInstance3D).mesh
+		for surface in range(mesh.get_surface_count()):
+			var material := mesh.surface_get_material(surface)
+			if material == null or material.resource_name != "legend_"+pid: continue
+			for v in mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+				if not found: box = AABB(v,Vector3.ZERO)
+				box = box.expand(v)
+				found = true
+	return Vector2(box.size.x,box.size.z)
 
 func run() -> void:
 	check(Cockpit.has_layout("car_hyper.glb") and Cockpit.has_layout("car_hyper_b.glb"),"both hypercars have a layout")
@@ -65,6 +80,12 @@ func run() -> void:
 	check(tc.get_parent().name == "socket_console_row_a" and tc.position.is_equal_approx(Vector3(0.017,0.0,-0.003)),"TC on row a, second from the left (%s)" % tc.position)
 
 	var base := {"assist_fitted_bits":8,"traction_modes_available_bits":31,"traction_mode_effective":3,"drive_modes_available_bits":15,"drive_mode_effective":2,"gear":0,"engine_state":"Running"}
+	# Legends large enough to read from the seat, inside the widened 25.6 mm cap. TC is left out: its vertex
+	# array still holds the dropped car symbol's (unused) points.
+	for id in [["lc","lc"],["aero","aero"],["am","am"],["eco","drive_mode_eco"],["normal","drive_mode_normal"],["sport","drive_mode_sport"],["racing","drive_mode_racing"]]:
+		var size := legend_size(car,id[0],id[1])
+		check(absf(size.y - 0.014) < 0.0005 and size.x > 0.015 and size.x <= 0.0231,"%s legend %s m" % [id[0],size])
+
 	# No nitrous: the plate shows, the switch does not.
 	sim.powertrain = base.duplicate()
 	await process_frame
@@ -110,6 +131,9 @@ func run() -> void:
 	check(first.find_children("glow_*","MeshInstance3D",true,false).is_empty(),"car_hyper has no glow lamps")
 	check(first_cockpit.selector_position == -1,"car_hyper has no selector")
 	check(first_cockpit.mounted_count() == 19,"car_hyper still mounts 19 (18 + the N2O switch): %d" % first_cockpit.mounted_count())
+
+	var small := legend_size(first,"lc","lc")
+	check(small.y < 0.004,"car_hyper keeps the shared 3 mm legend: %s" % small)
 
 	car.free(); first.free(); sim.free()
 	await process_frame

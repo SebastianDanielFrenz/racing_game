@@ -111,6 +111,7 @@ func _ready() -> void:
 		# "offset" (ISO, in the socket's frame) places one of several controls that share a socket (a button row).
 		part.transform = Transform3D(mount_basis(normal,up),iso(mount.get("offset",[0,0,0])) if socket != null else iso(mount["position"]))
 		parent.add_child(part)
+		if mount.has("legend"): enlarge_legend(part,str(mount["part"]),_layout["legends"][mount["legend"]])
 		_mounted.append(part)
 		_parts[str(mount["id"])] = part
 		if mount.has("only_when"):
@@ -136,6 +137,69 @@ func _ready() -> void:
 	set_process(simulation != null)
 	_attach_mouse(path, car_rig_path, model)
 
+# The layout's "legends" presets, named by a mount's "legend": a console seen from farther off than the original
+# hypercar's needs a wider button and a taller legend. Only this mounted copy changes; the shared part does not.
+# width_scale widens housing and cap (part y); the legend's own strokes are stretched to height_m (part x) and as
+# wide as they get at that scale, up to max_width_m. A symbol drawn above the text (TC's car) is dropped.
+static func enlarge_legend(part: Node3D, pid: String, preset: Dictionary) -> void:
+	var width_scale := float(preset["width_scale"])
+	var stack: Array[Node] = [part]
+	while not stack.is_empty():
+		var node := stack.pop_back() as Node
+		for child in node.get_children(): stack.append(child)
+		var mesh_node := node as MeshInstance3D
+		if mesh_node == null: continue
+		var mesh := ArrayMesh.new()
+		for surface in range(mesh_node.mesh.get_surface_count()):
+			var material := mesh_node.mesh.surface_get_material(surface)
+			var arrays := mesh_node.mesh.surface_get_arrays(surface)
+			if material != null and material.resource_name == "legend_" + pid:
+				var bright := material.duplicate() as StandardMaterial3D
+				bright.emission_enabled = true
+				bright.emission = bright.albedo_color
+				bright.emission_energy_multiplier = float(preset["emission"])
+				material = bright
+				arrays = _stretched_legend(arrays,float(preset["text_top_m"]),float(preset["height_m"]),float(preset["max_width_m"]))
+			else:
+				var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				for i in range(vertices.size()): vertices[i].x *= width_scale
+				arrays[Mesh.ARRAY_VERTEX] = vertices
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+			mesh.surface_set_material(surface,material)
+		var overrides: Array[Material] = []
+		for surface in range(mesh.get_surface_count()): overrides.append(mesh_node.get_surface_override_material(surface))
+		mesh_node.mesh = mesh
+		for surface in range(overrides.size()): mesh_node.set_surface_override_material(surface,overrides[surface])
+
+# Mesh axes of a part: x = across the button, z = up the text. Triangles reaching above text_top_m are the symbol.
+static func _stretched_legend(arrays: Array, text_top_m: float, height_m: float, max_width_m: float) -> Array:
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices := PackedInt32Array()
+	if arrays[Mesh.ARRAY_INDEX] != null: indices = arrays[Mesh.ARRAY_INDEX]
+	if indices.is_empty():
+		for i in range(vertices.size()): indices.append(i)
+	var kept := PackedInt32Array()
+	var lo := Vector2(INF,INF)
+	var hi := Vector2(-INF,-INF)
+	for t in range(0,indices.size(),3):
+		if maxf(vertices[indices[t]].z,maxf(vertices[indices[t+1]].z,vertices[indices[t+2]].z)) > text_top_m: continue
+		for k in range(3):
+			var v := vertices[indices[t+k]]
+			kept.append(indices[t+k])
+			lo = Vector2(minf(lo.x,v.x),minf(lo.y,v.z))
+			hi = Vector2(maxf(hi.x,v.x),maxf(hi.y,v.z))
+	if kept.is_empty(): return arrays
+	var height_scale := height_m / (hi.y - lo.y)
+	var width_scale := minf(height_scale,max_width_m / (hi.x - lo.x))
+	var centre := (lo + hi) * 0.5
+	for i in range(vertices.size()):
+		vertices[i].x = (vertices[i].x - centre.x) * width_scale
+		vertices[i].z = (vertices[i].z - centre.y) * height_scale
+	var result := arrays.duplicate()
+	result[Mesh.ARRAY_VERTEX] = vertices
+	result[Mesh.ARRAY_INDEX] = kept
+	return result
+
 # A control whose layout entry says blank_when_unavailable gets a hidden clone of the spare blank cap in its place;
 # cockpit_mouse.gd shows it while the core reports the control unavailable.
 func _make_blank_caps() -> void:
@@ -149,6 +213,7 @@ func _make_blank_caps() -> void:
 		var cap := spare.duplicate() as Node3D
 		cap.name = "blank_" + id
 		cap.transform = part.transform
+		if mount.has("legend"): enlarge_legend(cap,"spare",_layout["legends"][mount["legend"]])
 		cap.visible = false
 		part.get_parent().add_child(cap)
 		_blanks[id] = cap
