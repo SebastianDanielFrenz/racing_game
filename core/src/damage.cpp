@@ -76,7 +76,7 @@ std::optional<DamageConfig> parse_damage_config(const std::string& text, const s
         return std::nullopt;
     }
     const json& j = *doc;
-    if (!known_keys(j, {"format", "source", "report_below", "save_interval_s", "parts", "rules"}, "top level", origin, err)) return std::nullopt;
+    if (!known_keys(j, {"format", "source", "report_below", "save_interval_s", "check_engine", "parts", "rules"}, "top level", origin, err)) return std::nullopt;
     std::string format;
     if (!detail::get_string(j, "format", format) || format != "rg.damage/2") {
         fail(err, origin, "\"format\" must be \"rg.damage/2\"");
@@ -85,6 +85,17 @@ std::optional<DamageConfig> parse_damage_config(const std::string& text, const s
     DamageConfig c;
     if (!number_in(j, "report_below", 0.0, 1.0, c.report_below, "top level", origin, err, false)) return std::nullopt;
     if (!number_in(j, "save_interval_s", 0.1, 3600.0, c.save_interval_s, "top level", origin, err, false)) return std::nullopt;
+    if (const auto ce = j.find("check_engine"); ce != j.end()) {
+        if (!ce->is_object()) { fail(err, origin, "check_engine: not an object"); return std::nullopt; }
+        if (!known_keys(*ce, {"friction_above", "radiator_ua_below", "fan_flow_below", "on_seized", "source"}, "check_engine", origin, err)) return std::nullopt;
+        if (!number_in(*ce, "friction_above", 1.0, 100.0, c.check_engine.friction_above, "check_engine", origin, err, false)) return std::nullopt;
+        if (!number_in(*ce, "radiator_ua_below", 0.0, 1.0, c.check_engine.radiator_ua_below, "check_engine", origin, err, false)) return std::nullopt;
+        if (!number_in(*ce, "fan_flow_below", 0.0, 1.0, c.check_engine.fan_flow_below, "check_engine", origin, err, false)) return std::nullopt;
+        if (ce->contains("on_seized")) {
+            if (!(*ce)["on_seized"].is_boolean()) { fail(err, origin, "check_engine: \"on_seized\" must be true or false"); return std::nullopt; }
+            c.check_engine.on_seized = (*ce)["on_seized"].get<bool>();
+        }
+    }
 
     const auto parts = j.find("parts");
     if (parts == j.end() || !parts->is_array() || parts->empty()) {
@@ -313,6 +324,10 @@ DamageScales damage_scales(const DamageConfig& config, const DamageState& state)
         else if (p.effect == DamageEffect::Friction) s.friction *= f;
     }
     return s;
+}
+
+bool check_engine_lit(const CheckEngineConfig& c, const DamageScales& a, bool seized) {
+    return (seized && c.on_seized) || a.friction > c.friction_above || a.radiator_ua < c.radiator_ua_below || a.fan_flow < c.fan_flow_below;
 }
 
 const DamagePartConfig* seized_part(const DamageConfig& config, const DamageState& state) {

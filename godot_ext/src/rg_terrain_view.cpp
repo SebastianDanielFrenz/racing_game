@@ -322,9 +322,26 @@ godot::Dictionary RgTerrainView::get_road_visual_tile(int x,int y,double lift,do
     // (width, fade), NORMAL is a constant up vector the shader reads as geometry. Encoded tier + 1, so a surface built
     // without the array (a debug script) reads 0 = no tier, the same as RoadRibbonVertex::road_tier 255 (g2m::kNoRoadTier).
     godot::PackedFloat32Array tiers;
-    for(const auto& v:mesh.vertices){tiers.append(v.road_tier>=0.f&&v.road_tier<6.f?v.road_tier+1.f:0.f);}
-    for(const auto& v:mesh.vertices){points.append({-v.y,v.z+static_cast<float>(lift),-v.x});normals.append({0,1,0});uv.append({v.u,v.v});uv2.append({v.width,v.fade});const int flags=static_cast<int>(v.flags)|(v.verge>.5f?256:0);colours.append({v.lanes/32,v.forward/32,static_cast<float>(flags&255)/255,static_cast<float>(flags>>8)/255});}
-    for(auto i:mesh.indices)indices.append(i);
+    // One resize per array, then direct writes: per-element append() was a GDExtension call plus a possible
+    // reallocation per vertex and per array (about 300 ms per tile, and the one stage that slowed with more road threads).
+    const std::int64_t vertex_count=static_cast<std::int64_t>(mesh.vertices.size());
+    tiers.resize(vertex_count);points.resize(vertex_count);normals.resize(vertex_count);uv.resize(vertex_count);uv2.resize(vertex_count);colours.resize(vertex_count);
+    indices.resize(static_cast<std::int64_t>(mesh.indices.size()));
+    {
+        float* tier_out=tiers.ptrw();godot::Vector3* point_out=points.ptrw();godot::Vector3* normal_out=normals.ptrw();
+        godot::Vector2* uv_out=uv.ptrw();godot::Vector2* uv2_out=uv2.ptrw();godot::Color* colour_out=colours.ptrw();
+        const float lift_f=static_cast<float>(lift);
+        for(std::int64_t i=0;i<vertex_count;++i){
+            const auto& v=mesh.vertices[static_cast<std::size_t>(i)];
+            tier_out[i]=v.road_tier>=0.f&&v.road_tier<6.f?v.road_tier+1.f:0.f;
+            point_out[i]=godot::Vector3(-v.y,v.z+lift_f,-v.x);normal_out[i]=godot::Vector3(0,1,0);
+            uv_out[i]=godot::Vector2(v.u,v.v);uv2_out[i]=godot::Vector2(v.width,v.fade);
+            const int flags=static_cast<int>(v.flags)|(v.verge>.5f?256:0);
+            colour_out[i]=godot::Color(v.lanes/32,v.forward/32,static_cast<float>(flags&255)/255,static_cast<float>(flags>>8)/255);
+        }
+        std::int32_t* index_out=indices.ptrw();
+        for(std::size_t i=0;i<mesh.indices.size();++i)index_out[i]=static_cast<std::int32_t>(mesh.indices[i]);
+    }
     out["vertices"]=points;out["normals"]=normals;out["uv"]=uv;out["uv2"]=uv2;out["colours"]=colours;out["indices"]=indices;out["tiers"]=tiers;
     out["t_convert_us"]=static_cast<int64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-convert_started).count());
     out["origin_session"]=godot::Vector3(static_cast<double>(x)*1024-terrain_->frame().e0_m(),static_cast<double>(y)*1024-terrain_->frame().n0_m(),0);return out;

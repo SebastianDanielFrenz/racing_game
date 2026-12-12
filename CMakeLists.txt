@@ -210,6 +210,31 @@ endif()
 add_subdirectory(external/geo2map_engine EXCLUDE_FROM_ALL)
 
 # ---------------------------------------------------------------------------
+# libogg v1.3.5 + libopus v1.5.2 (BSD-3-Clause, static): the radio decodes Ogg Opus (rg/opus_stream.h); the music service's
+# library is ~95 % Ogg Opus and Godot has no Opus decoder. Pinned tags; built PIC so the shared GDExtension (Windows DLL, Linux .so)
+# can link them. Notices: data/credits.json (libopus, libogg).
+# ---------------------------------------------------------------------------
+set(_rg_saved_shared ${BUILD_SHARED_LIBS})
+set(BUILD_SHARED_LIBS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(INSTALL_DOCS OFF CACHE BOOL "" FORCE)
+set(INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+set(INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+# clang-cl without /arch:SSE4.1 cannot compile libopus's SSE4.1 files; plain C decoding is far faster than real time anyway
+set(OPUS_DISABLE_INTRINSICS ON CACHE BOOL "" FORCE)
+set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(rg_ogg GIT_REPOSITORY https://github.com/xiph/ogg.git GIT_TAG v1.3.5)
+FetchContent_MakeAvailable(rg_ogg)
+FetchContent_Declare(rg_opus GIT_REPOSITORY https://github.com/xiph/opus.git GIT_TAG v1.5.2)
+FetchContent_MakeAvailable(rg_opus)
+set(BUILD_SHARED_LIBS ${_rg_saved_shared})
+
+# ---------------------------------------------------------------------------
 # godot-cpp (branch 4.5, same pin as physics_sim's own adapter - PLAN.md
 # 10.2: "the game fetches godot-cpp itself, same pin as physics_sim").
 # ---------------------------------------------------------------------------
@@ -269,6 +294,7 @@ add_subdirectory(tools/lod_measure)
 add_subdirectory(tools/route_check)
 add_subdirectory(tools/rg_route_gen)
 add_subdirectory(tools/prefetch_probe)
+add_subdirectory(tools/ribbon_bench)
 add_subdirectory(tools/traffic_probe)
 
 if(RG_BUILD_GODOT_EXTENSION)

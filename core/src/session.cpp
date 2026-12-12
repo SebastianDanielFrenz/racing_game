@@ -1,4 +1,5 @@
 #include "rg/session.h"
+#include "rg/floor_catch.h"
 #include "rg/startup_watch.h"
 #include "rg/aero_map_selection.h"
 #include "rg/engine_thermal_info.h"
@@ -15,6 +16,7 @@
 #include "g2m/ps_bridge/g2m_terrain_source.h"
 #include "rg/road_tiers.h"
 #include "g2m/world/surface_id_table.h"
+#include "g2m/world/height_sampler.h"
 
 #include "ps/backend/shape_desc.h"
 #include "ps/io/chassis_hull_io.h"
@@ -23,6 +25,11 @@
 #include "ps/vehicle/vehicle_reset.h"
 #include "ps/vehicle/tyre_model.h"
 
+#include "rg/smoke_collision.h"
+#include "rg/smoke_runtime.h"
+#include "rg/telemetry_model.h"
+#include "rg/tyre_smoke.h"
+
 // ps_godot::FallDetector, reused BY PATH from physics_sim's adapter (see
 // session.h's top comment) - Godot-free.
 #include "fall_detector.h"
@@ -30,6 +37,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -40,6 +48,32 @@
 #include <utility>
 
 namespace rg {
+
+// Tyre smoke S2 state (session.h forward declares this): everything that needs rg/smoke_runtime.h, kept out of the public
+// header so the engine-neutral Session API does not drag the smoke types into every consumer.
+struct SmokeHost {
+    std::mutex pending_mutex;
+    std::unique_ptr<TyreSmokeConfig> pending_cfg; // load_tyre_smoke() stores, the stepping thread applies
+    std::unique_ptr<SmokeRuntime> runtime;
+    std::unique_ptr<TyreSmokeConfig> cfg;
+    std::unique_ptr<TelemetryStatic> telemetry;
+    std::unique_ptr<PhysicsStaticSource> physics;
+    std::unique_ptr<CompositeStaticSource> composite;
+    ISmokeStaticSource* composite_external = nullptr;
+    SmokeGround ground{};
+    std::unique_ptr<SmokeHull> hull;
+    SmokeCarCollider player;
+    std::vector<SmokeWheelInput> wheels;
+    std::vector<SmokeGridRequest> grids;
+    std::vector<SmokeCarCollider> cars;
+    std::vector<TyreSmokeInput> law_inputs;
+    std::mutex cabin_mutex;
+    bool has_custom_cabin = false;
+    double cabin_centre[3] = {0, 0, 0};
+    double cabin_half[3] = {0, 0, 0};
+    mutable std::mutex stats_mutex;
+    SmokeRuntimeStats stats;
+};
 
 // Mirrors external/physics_sim/adapters/godot/demo/scripts/main.gd's own
 // control-channel set (see that file for the assist.* semantics) so a
@@ -100,6 +134,7 @@ struct Session::Terrain {
           streamer(grid, *resident, loader, streamer_config(cfg)),
           source(std::make_shared<g2m::ps_bridge::G2mTerrainSource>(grid, resident, surface)) {
         interest_points.reserve(4);
+        floor_catch = FloorCatch(cfg.physics.floor_catch);
     }
 
     // Road mode (G2.5a-grip R-c): grip comes from per-cell OSM road classes
@@ -117,6 +152,7 @@ struct Session::Terrain {
           streamer(grid, *resident, loader, streamer_config(cfg)),
           source(std::make_shared<g2m::ps_bridge::G2mTerrainSource>(grid, resident, std::move(road))) {
         interest_points.reserve(4);
+        floor_catch = FloorCatch(cfg.physics.floor_catch);
     }
 
     // Served class mode: road grip and render colour resolve the same terrain.class cell, which is built from the
@@ -130,6 +166,7 @@ struct Session::Terrain {
           streamer(grid, *resident, loader, streamer_config(cfg)),
           source(std::make_shared<g2m::ps_bridge::G2mTerrainSource>(grid, resident, std::move(classes))) {
         interest_points.reserve(4);
+        floor_catch = FloorCatch(cfg.physics.floor_catch);
     }
 
     // physics.lookahead_s / lookahead_cap_m; env RG_STREAM_LOOKAHEAD_S / RG_STREAM_LOOKAHEAD_CAP_M override them
@@ -161,6 +198,7 @@ struct Session::Terrain {
     std::shared_ptr<g2m::ps_bridge::G2mTerrainSource> source;
     std::unique_ptr<GateTrace> trace; // RG_STREAM_TRACE only
     ps_godot::FallDetector fall_detector;
+    FloorCatch floor_catch;
     std::vector<g2m::phys::InterestPoint> interest_points; // Session::physics_interest_points' buffer
 };
 
@@ -182,6 +220,22 @@ std::string env_or_empty(const char* name) {
     const char* value = std::getenv(name);
     return value != nullptr ? std::string(value) : std::string();
 #endif
+}
+
+// RG_LOG_CHEAT_SOAK=1: one stderr line per weather-cheat / engine-soak event (owner tries 8-13: a respawn under a cheat soaked
+// at the natural air). Cheap when off (one cached flag).
+bool cheat_soak_log_on() {
+    static const bool on = !env_or_empty("RG_LOG_CHEAT_SOAK").empty();
+    return on;
+}
+void cheat_soak_log(const char* fmt, ...) {
+    if (!cheat_soak_log_on()) return;
+    char buf[400];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    std::fprintf(stderr, "RG_CHEAT_SOAK %s\n", buf);
 }
 
 double ms_since(Clock::time_point t0) {
@@ -252,6 +306,7 @@ std::unique_ptr<ps::World> Session::make_world(const SessionConfig& config) {
 
 Session::Session(const SessionConfig& config)
     : config_(config), world_(make_world(config)), loop_(config.tick_rate_hz) {
+    smoke_host_ = std::make_unique<SmokeHost>();
     build_world_contents(config);
 
     control_channels_.reserve(kControlChannelCount);
@@ -397,6 +452,18 @@ void Session::build_world_contents(const SessionConfig& config) {
                 static_cast<int>(ps::vehicle::traction_default_channel_value(vehicle_desc_.traction_control,vehicle_desc_.assist_unit)),
                 ps::vehicle::find_aero_control_surface(vehicle_desc_.aero,vehicle_desc_.assist_unit)?"fitted":"no");
     apply_aero_map_selection(config.aero_map_selection_path,vehicle_desc_);
+    // Spawn: cold soak at the air temperature of the first tick (physics_sim EngineThermal::begin_tick consumes it).
+    if (!config.engine_soak_path.empty()) {
+        std::string soak_error;
+        if (!load_engine_soak_settings(config.engine_soak_path, soak_settings_, &soak_error)) throw std::invalid_argument("Session: " + soak_error);
+    }
+    if (!config.drive_power_path.empty()) {
+        std::string dp_error;
+        if (!load_drive_power_settings(config.drive_power_path, drive_power_settings_, &dp_error)) throw std::invalid_argument("Session: " + dp_error);
+    }
+    drive_power_filter_ = DrivePowerFilter(drive_power_settings_.filter_tau_s);
+    if (config.engine_cold_start && vehicle_desc_.powertrain.thermal)
+        vehicle_desc_.powertrain.thermal->start = ps::drivetrain::ThermalStartKind::Ambient;
     vehicle_id_ = world_->create_vehicle(vehicle_desc_, chassis_body_);
     have_vehicle_ = true;
     if (!config.soil_bearing_path.empty()) {
@@ -704,6 +771,15 @@ void Session::finish_relocation() {
     if(truck_state_.active)world_->backend().set_motion(truck_body_,ps::Motion{});
     const RelocateTarget target = *relocation_;
     relocation_.reset();
+    // A relocation's priming ticks step the World (terrain mode) before the normal tick path reaches apply_weather_requests:
+    // a weather cheat queued by a Change car / garage respawn must be in force first, or the new engine soaks at the natural
+    // air during those ticks (owner try 12: respawn at -30 C came up at 4 C).
+    apply_weather_requests();
+    if (cheat_soak_log_on() && have_vehicle_) {
+        double coolant = -999.0;
+        try { coolant = world_->engine_thermal_state(vehicle_id_).coolant_c; } catch (...) {}
+        cheat_soak_log("relocation start tick=%llu coolant=%.1f cheat_active=%d terrain=%d", static_cast<unsigned long long>(world_->tick()), coolant, cheat_active_.load() ? 1 : 0, terrain_ ? 1 : 0);
+    }
     // The speed hint steers the streaming after the gate (physics_interest_points) until the player is that fast.
     hint_until_s_ = -1.0;
     if (target.speed_mps > 0.0 && terrain_) {
@@ -1085,6 +1161,19 @@ bool Session::step_once(bool from_loop) {
     update_soil_source();
     if (trailer_rig_ && have_vehicle_) trailer_rig_->before_step(*world_, trailer_car());
     world_->step();
+    if (cheat_soak_log_on() && have_vehicle_ && drive_tick() < 3) {
+        const ps::environment::VehicleAir air = world_->vehicle_air(vehicle_id_);
+        double coolant = -999.0, oil = -999.0;
+        try {
+            const ps::drivetrain::EngineThermalState st = world_->engine_thermal_state(vehicle_id_);
+            coolant = st.coolant_c;
+            oil = st.oil_c;
+        } catch (...) {}
+        cheat_soak_log("tick %llu (drive tick %llu) air_valid=%d air=%.1f C coolant=%.1f oil=%.1f cheat_active=%d weather=%d",
+                       static_cast<unsigned long long>(world_->tick()), static_cast<unsigned long long>(drive_tick()),
+                       air.valid ? 1 : 0, air.temperature_k - 273.15, coolant, oil, cheat_active_.load() ? 1 : 0, weather_installed_ ? 1 : 0);
+    }
+    follow_cheat_air_change();
     if (trailer_rig_ && have_vehicle_) trailer_rig_->after_step(*world_, trailer_car(), 1.0 / config_.tick_rate_hz);
     adopt_physics_channel_writes();
     if (have_vehicle_) update_damage();
@@ -1119,6 +1208,7 @@ void Session::publish_damage_locked() {
     const DamagePartConfig* seized = damage_->seized();
     damage_report_.seized = damage_seized_;
     damage_report_.seized_part = damage_seized_ && seized != nullptr ? seized->id : std::string();
+    damage_report_.check_engine = damage_enabled_applied_ && check_engine_lit(config_.damage->config.check_engine, damage_applied_, damage_seized_);
 }
 
 void Session::apply_damage_scales(const DamageScales& scales) {
@@ -1131,6 +1221,7 @@ void Session::apply_damage_scales(const DamageScales& scales) {
     damage_applied_ = scales;
     std::lock_guard<std::mutex> lock(damage_mutex_);
     damage_report_.applied = scales;
+    damage_report_.check_engine = damage_enabled_applied_ && check_engine_lit(config_.damage->config.check_engine, damage_applied_, damage_seized_);
 }
 
 void Session::apply_damage_controls() {
@@ -1349,6 +1440,9 @@ void Session::post_step(bool from_loop) {
         }
         const std::uint64_t published_tick = frame.tick;
         snapshot_buffer_.publish();
+        // Tyre smoke S2: one tick on this (sim) thread, reading the just-published frame. The renderer only uploads the
+        // finished grids (tyre_smoke_grid_view), so a smoke tick can never delay or tear a physics snapshot.
+        if (have_vehicle_) update_tyre_smoke(frame);
         // Nominal-clock pose history (session.h sample_render_poses). Only on the
         // real-time loop thread: tick_nominal_time() is meaningless for a plain
         // try_step() call from a test.
@@ -1371,6 +1465,30 @@ void Session::post_step(bool from_loop) {
             const std::string report = t.fall_detector.format_report(vehicle_desc_.name, *world_, vehicle_id_,
                                                                      chassis_body_, t.source.get(), surface_table_.get());
             std::fprintf(stderr, "%s\n", report.c_str());
+        }
+    }
+    if (have_vehicle_) {
+        // Floor catch (RACE-18): the FallDetector above cannot judge a drop over a NoData hole (its terrain height is
+        // FLT_MAX there, filtered by kHoleHeightThreshold), so a car that left the data fell for ever. This guard
+        // needs no terrain height: no wheel contact for a while and far below the last grounded z -> relocate to
+        // the pose it had a moment before it last touched ground (the recovery path: zero velocity, upright).
+        const ps::Pose cp = world_->get_pose(chassis_body_);
+        bool contact = false;
+        const std::size_t wheels = world_->vehicle_wheel_count(vehicle_id_);
+        for (std::size_t w = 0; w < wheels && !contact; ++w) contact = world_->wheel_state(vehicle_id_, w).load > 0.0;
+        if (!relocation_ && !relocate_pending_.load(std::memory_order_acquire)) {
+            const auto pick = t.floor_catch.update(world_->sim_time(), cp.position.x, cp.position.y, cp.position.z,
+                                                   flip_upright_yaw(cp.orientation), contact,
+                                                   world_->get_motion(chassis_body_).linear.length());
+            if (pick) {
+                status_.floor_catches.fetch_add(1, std::memory_order_relaxed);
+                std::fprintf(stderr,
+                             "RG_FLOOR_CATCH reason=%s tick=%llu sim_time=%.2f chassis=(%.1f, %.1f, %.1f) last_grounded_z=%.1f -> relocate to (%.1f, %.1f) yaw=%.1f deg\n",
+                             floor_catch_reason_name(pick->reason), static_cast<unsigned long long>(world_->tick()),
+                             world_->sim_time(), cp.position.x, cp.position.y,
+                             cp.position.z, t.floor_catch.last_grounded_z(), pick->x, pick->y, pick->yaw_rad * 57.29577951308232);
+                request_relocate(pick->x, pick->y, pick->yaw_rad);
+            }
         }
     }
     status_.fill_misses.store(t.source->fill_miss_count(), std::memory_order_relaxed);
@@ -1469,6 +1587,7 @@ StreamingStatus Session::streaming_status() const {
     s.fill_misses = status_.fill_misses.load(std::memory_order_relaxed);
     s.nodata_fills = status_.nodata_fills.load(std::memory_order_relaxed);
     s.falls = status_.falls.load(std::memory_order_relaxed);
+    s.floor_catches = status_.floor_catches.load(std::memory_order_relaxed);
     s.resident_tiles = status_.resident_tiles.load(std::memory_order_relaxed);
     s.starved_tiles = status_.starved_tiles.load(std::memory_order_relaxed);
     s.relief_overflow = status_.relief_overflow.load(std::memory_order_relaxed);
@@ -1531,6 +1650,15 @@ FrameSnapshot Session::capture_frame_snapshot() const {
     snap.chassis_pose = world_->get_pose(chassis_body_);
     snap.chassis_motion = world_->get_motion(chassis_body_);
     snap.powertrain = world_->powertrain_state(vehicle_id_);
+    snap.energy = world_->powertrain_energy(vehicle_id_);
+    {   // HUD drive power: the tick mean of the ledger, low-passed; the physics value (last substep clutch power) stays as "instant".
+        snap.drive_power_instant_w = snap.powertrain.drive_power_w;
+        if (drive_power_tick_ != snap.tick) {
+            drive_power_tick_ = snap.tick;
+            drive_power_filter_.update(snap.energy.engine_out, snap.energy.electric_out, snap.sim_time);
+        }
+        if (snap.powertrain.electric_fitted || !snap.powertrain.engines.empty()) snap.powertrain.drive_power_w = drive_power_filter_.filtered_w();
+    }
     {   // The chassis g comes from the tick the world just published (the stepping thread is the snapshot buffer's only reader).
         const ps::WorldSnapshot& published = world_->snapshots().read();
         if (static_cast<std::size_t>(vehicle_id_.index) < published.vehicles.size())
@@ -1546,6 +1674,14 @@ FrameSnapshot Session::capture_frame_snapshot() const {
     snap.traffic.config=traffic_config_;snap.traffic.target=traffic_population_target_;snap.traffic.queued=static_cast<int>(traffic_ready_.trips.size());snap.traffic.loading=traffic_loading_;snap.traffic.message=traffic_message_;
     for(const auto& actor:traffic_actors_)snap.traffic.actors.push_back({actor.id,actor.trip.truck,world_->get_pose(actor.body),actor.speed,actor.trip.destination});
     snap.truck=truck_state_;
+    // The wake sources of this tick for the tyre smoke (rg/wake_trail.h): the player's car, then the truck and the traffic sources
+    // the world was given. Copied, so the render thread never reads sim state.
+    snap.wakes.clear();
+    {
+        const auto pose=world_->get_pose(chassis_body_);
+        snap.wakes.push_back(ps::aero::WakeSource{chassis_body_,pose.position,world_->get_motion(chassis_body_).linear,vehicle_desc_.aero.wake});
+        snap.wakes.insert(snap.wakes.end(),published_wakes_.begin(),published_wakes_.end());
+    }
     if(truck_state_.active)snap.truck.pose=world_->get_pose(truck_body_);
     if(trailer_rig_)snap.trailer=trailer_rig_->snapshot(*world_,trailer_car());
     if(walker_&&walker_->active()) {
@@ -1599,6 +1735,7 @@ FrameSnapshot Session::capture_frame_snapshot() const {
         const g2m::geom::PointMm point{std::llround(frame.grid_easting(position.x) * 1000.0),
                                       std::llround(frame.grid_northing(position.y) * 1000.0)};
         const bool want_road_ahead = road_ahead_wanted_.load(std::memory_order_relaxed);
+        std::shared_ptr<const std::vector<g2m::RoadSegment>> best_roads;
         std::vector<std::shared_ptr<const std::vector<g2m::RoadSegment>>> road_tiles; // kept alive for the trace
         if (key) {
             if (want_road_ahead) road_tiles.reserve(9);
@@ -1616,7 +1753,17 @@ FrameSnapshot Session::capture_frame_snapshot() const {
                 if (candidate.distance_mm < snap.road_speed_limit.distance_mm ||
                     (candidate.distance_mm == snap.road_speed_limit.distance_mm && candidate.way_id < snap.road_speed_limit.way_id)) {
                     snap.road_speed_limit = candidate;
+                    best_roads = roads;
                 }
+            }
+            // The matched way's highway tier (looked up once per way, not per tick).
+            if (snap.road_speed_limit.way_id != 0 && best_roads) {
+                if (snap.road_speed_limit.way_id != road_rank_way_) {
+                    road_rank_way_ = snap.road_speed_limit.way_id;
+                    road_rank_value_ = -1;
+                    for (const auto& seg : *best_roads) if (seg.way_id == road_rank_way_) { road_rank_value_ = seg.rank; break; }
+                }
+                snap.road_highway_rank = road_rank_value_;
             }
         }
         // Road ahead for the cinematic camera: re-traced every 12th tick
@@ -1687,7 +1834,7 @@ void Session::update_npc_truck() {
  const int request=truck_request_.exchange(0);
  if(request) {
   if(truck_state_.active){world_->destroy_body(truck_body_);truck_state_.active=false;}
-  world_->set_aero_wakes({});truck_cancel_.store(true);truck_state_.message="Truck removed";
+  world_->set_aero_wakes({});published_wakes_.clear();truck_cancel_.store(true);truck_state_.message="Truck removed";
   if(request>0) {
    if(truck_worker_.joinable()&&!truck_done_.load()){truck_request_.store(request);return;}
    if(truck_worker_.joinable())truck_worker_.join();
@@ -1753,7 +1900,8 @@ void Session::update_npc_truck() {
  const double sine=axis.length();
  if(sine>1e-12)motion.angular=axis*(2*std::atan2(sine,delta_rotation.w)/(sine*dt));
  world_->backend().set_motion(truck_body_,motion);
- world_->set_aero_wakes({ps::aero::WakeSource{truck_body_,pose.position,motion.linear,{60,2,.15,.45,.2}}});
+ published_wakes_.assign(1,ps::aero::WakeSource{truck_body_,pose.position,motion.linear,{60,2,.15,.45,.2}});
+ world_->set_aero_wakes(published_wakes_);
  truck_station_=next_station;truck_state_.speed_m_s=truck_speed_;
 }
 }
@@ -2198,6 +2346,7 @@ void Session::update_traffic(bool clear){
   world_->backend().set_motion(a.body,motion);if((pose.position-anchor).length()<200)wakes.push_back({a.body,pose.position,motion.linear,a.trip.truck?ps::aero::WakeDesc{60,2,.15,.45,.2}:ps::aero::WakeDesc{25,1.2,.12,.3,.12}});
   ++it;
  }
+ published_wakes_=wakes;
  world_->set_aero_wakes(std::move(wakes));
  traffic_stuck_.set_active(stuck_active);
  note_stuck_events(stuck_declared,now);
@@ -2277,6 +2426,7 @@ void Session::install_weather() {
     world_->install_environment(std::make_shared<ps::environment::Environment>(config_.weather->climate, cfg));
     weather_installed_ = true;
     weather_day_ = cfg.fixed_day_of_year;
+    cheat_soak_log("install_weather terrain=%d tick=%llu", config_.terrain ? 1 : 0, static_cast<unsigned long long>(world_->tick()));
 }
 
 void Session::set_weather(const ps::environment::WeatherPresetDesc& preset, double ramp_s) {
@@ -2297,6 +2447,8 @@ void Session::set_custom_weather(const ps::environment::WeatherPresetDesc& prese
     if (!weather_installed_) return;
     std::lock_guard<std::mutex> lock(weather_mutex_);
     weather_requests_.cheat = preset;
+    held_cheat_.preset = preset;
+    cheat_soak_log("cheat queued (air %.1f C) tick=%llu", preset.temp_is_override ? static_cast<double>(preset.temp_override_c) : -999.0, static_cast<unsigned long long>(world_->tick()));
     weather_requests_.normal = false;
     weather_pending_.store(true, std::memory_order_release);
 }
@@ -2305,6 +2457,7 @@ void Session::set_snow_depth_m(double depth_m) {
     if (!weather_installed_ || !std::isfinite(depth_m) || depth_m < 0) return;
     std::lock_guard<std::mutex> lock(weather_mutex_);
     weather_requests_.snow_depth_m = depth_m;
+    held_cheat_.snow_depth_m = depth_m;
     weather_requests_.normal = false;
     weather_pending_.store(true, std::memory_order_release);
 }
@@ -2314,8 +2467,51 @@ void Session::restore_normal_weather() {
     std::lock_guard<std::mutex> lock(weather_mutex_);
     weather_requests_.cheat.reset();
     weather_requests_.snow_depth_m.reset();
+    held_cheat_ = {};
+    cheat_soak_log("normal weather queued tick=%llu", static_cast<unsigned long long>(world_->tick()));
     weather_requests_.normal = true;
     weather_pending_.store(true, std::memory_order_release);
+}
+
+Session::WeatherCheatCarry Session::weather_cheat_carry() const {
+    std::lock_guard<std::mutex> lock(weather_mutex_);
+    return held_cheat_;
+}
+
+void Session::restore_weather_cheat(const WeatherCheatCarry& carry) {
+    cheat_soak_log("restore_weather_cheat preset=%d snow=%d tick=%llu", carry.preset ? 1 : 0, carry.snow_depth_m ? 1 : 0, static_cast<unsigned long long>(world_->tick()));
+    if (carry.preset) set_custom_weather(*carry.preset);
+    if (carry.snow_depth_m) set_snow_depth_m(*carry.snow_depth_m);
+}
+
+// The air temperature the engine thermal model uses is the vehicle's own air sample (VehicleAir::temperature_k).
+void Session::note_air_before_cheat() {
+    if (soak_old_air_c_ || !have_vehicle_) return; // a second request before the next step keeps the first "before"
+    const ps::environment::VehicleAir air = world_->vehicle_air(vehicle_id_);
+    if (air.valid) soak_old_air_c_ = air.temperature_k - 273.15;
+}
+
+void Session::follow_cheat_air_change() {
+    if (!soak_old_air_c_) return;
+    const double old_c = *soak_old_air_c_;
+    const bool keep_following = world_->tick() < soak_follow_until_tick_;
+    if (!keep_following) soak_old_air_c_.reset();
+    if (!have_vehicle_) return;
+    const ps::environment::VehicleAir air = world_->vehicle_air(vehicle_id_);
+    if (!air.valid) return;
+    const double new_c = air.temperature_k - 273.15;
+    if (new_c == old_c) return;
+    if (keep_following) soak_old_air_c_ = new_c;
+    try {
+        ps::drivetrain::EngineThermalState st = world_->engine_thermal_state(vehicle_id_);
+        const double band = soak_settings_.cheat_follow_band_k;
+        const ps::drivetrain::EngineThermalState moved{follow_air_change(st.coolant_c, old_c, new_c, band),
+                                                       follow_air_change(st.oil_c, old_c, new_c, band)};
+        if (moved.coolant_c != st.coolant_c || moved.oil_c != st.oil_c) {
+            cheat_soak_log("shift soaked engine: air %.1f -> %.1f C, coolant %.1f -> %.1f oil %.1f -> %.1f", old_c, new_c, st.coolant_c, moved.coolant_c, st.oil_c, moved.oil_c);
+            world_->set_engine_thermal_state(vehicle_id_, moved);
+        }
+    } catch (const std::exception&) {} // a vehicle without engine thermal: nothing to move
 }
 
 void Session::apply_weather_requests() {
@@ -2338,6 +2534,8 @@ void Session::apply_weather_requests() {
             world_->set_environment_time_scale(scale);
         }
         if (req.preset) natural_weather_ = req.preset->first;
+        cheat_soak_log("apply requests tick=%llu cheat=%d normal=%d preset=%d snow=%d", static_cast<unsigned long long>(world_->tick()), req.cheat ? 1 : 0, req.normal ? 1 : 0, req.preset ? 1 : 0, req.snow_depth_m ? 1 : 0);
+        if (req.normal || req.cheat) note_air_before_cheat();
         if (req.normal) {
             world_->clear_weather_overrides();
             weather_overrides_.clear();
@@ -2367,6 +2565,11 @@ void Session::apply_weather_requests() {
         }
         if (req.preset && !req.normal && !cheat_active_.load(std::memory_order_relaxed)) {
             const double ramp = req.preset->second;
+            // The menu's temperature slider (and every other user-driven weather change) arrives here: an engine at ambient
+            // follows the air while it ramps, then the follow ends.
+            note_air_before_cheat();
+            soak_follow_until_tick_ = world_->tick() + static_cast<std::uint64_t>((ramp + 1.5) * config_.tick_rate_hz) + 1;
+            cheat_soak_log("preset request: follow air until tick %llu (ramp %.1f s)", static_cast<unsigned long long>(soak_follow_until_tick_), ramp);
             double now = 0;
             if (req.clock) now = std::get<0>(*req.clock);
             else if (const auto* e = world_->environment_snapshot()) now = e->t_env_s;
@@ -2402,7 +2605,16 @@ WeatherSnapshot Session::capture_weather() const {
     w.lightning_per_min = e->lightning_per_min;
     w.visibility_m = e->visibility_m;
     // Road clearing tiers: the snow pack of each tier's own physics class (what the road shader shows per ribbon).
-    if (road_tier_ids_) w.road_tier_snow_mm = road_tier_snow_mm(e, *road_tier_ids_);
+    if (road_tier_ids_) {
+        w.road_tier_snow_mm = road_tier_snow_mm(e, *road_tier_ids_);
+        w.road_tier_water_mm = road_tier_water_mm(e, *road_tier_ids_);
+    }
+    // The ground's own class (the land off the roads), independent of where the car is.
+    if (surface_table_) {
+        const ps::SurfaceId ground = surface_table_->id_for(config_.terrain ? config_.terrain->physics.road_surfaces.off_road : std::string("grass"));
+        w.ground_snow_mm = surface_snow_mm(e, ground);
+        w.ground_water_mm = surface_water_mm(e, ground);
+    }
     if (have_vehicle_ && world_->vehicle_wheel_count(vehicle_id_) > 0) {
         const ps::SurfaceId id = world_->wheel_telemetry(vehicle_id_, 0).surface;
         if (id != ps::kInvalidSurfaceId && e->has_surfaces && static_cast<std::int32_t>(id) < e->surface_count) {
@@ -2416,6 +2628,266 @@ WeatherSnapshot Session::capture_weather() const {
             if (sc.snow_mm > 0 && sc.snow_density_kg_m3 > 0) w.wheel_snow_depth_mm = sc.snow_mm * 1000.0 / sc.snow_density_kg_m3;
         }
     }
+    if (have_vehicle_ && e->has_surfaces) {
+        const int n = std::min<int>(world_->vehicle_wheel_count(vehicle_id_), kMaxConditionWheels);
+        for (int i = 0; i < n; ++i) {
+            const ps::SurfaceId id = world_->wheel_telemetry(vehicle_id_, i).surface;
+            if (id == ps::kInvalidSurfaceId || static_cast<std::int32_t>(id) >= e->surface_count) continue;
+            const auto& sc = e->surfaces[id];
+            WheelSurfaceCondition& wc = w.wheel_conditions[static_cast<std::size_t>(i)];
+            wc.water_mm = sc.water_mm;
+            wc.ice_mm = sc.ice_mm;
+            if (sc.snow_mm > 0 && sc.snow_density_kg_m3 > 0) wc.snow_depth_mm = sc.snow_mm * 1000.0 / sc.snow_density_kg_m3;
+        }
+    }
     return w;
 }
+
+// ---- tyre smoke S2 (rg/smoke_runtime.h) -------------------------------------------------------------------------------
+
+std::string Session::load_tyre_smoke(const std::string& path) {
+    std::string err;
+    auto cfg = load_tyre_smoke_config(path, &err);
+    if (!cfg) return err.empty() ? std::string("tyre_smoke: cannot load ") + path : err;
+    if (!smoke_host_) smoke_host_ = std::make_unique<SmokeHost>();
+    std::lock_guard<std::mutex> lock(smoke_host_->pending_mutex);
+    smoke_host_->pending_cfg = std::make_unique<TyreSmokeConfig>(std::move(*cfg));
+    return {};
+}
+
+void Session::set_tyre_smoke_external_source(ISmokeStaticSource* source) { smoke_external_source_.store(source, std::memory_order_release); }
+
+void Session::set_tyre_smoke_wetness(double wetness) { smoke_wetness_.store(std::clamp(wetness, 0.0, 1.0), std::memory_order_relaxed); }
+
+void Session::set_tyre_smoke_camera_distance(double distance_m) {
+    smoke_camera_distance_.store(std::max(distance_m, 0.0), std::memory_order_relaxed);
+}
+
+void Session::clear_tyre_smoke() {
+    if (smoke_host_ && smoke_host_->runtime) smoke_host_->runtime->clear();
+}
+
+void Session::set_tyre_smoke_player_cabin(const double centre[3], const double half[3]) {
+    if (!smoke_host_) return;
+    std::lock_guard<std::mutex> lock(smoke_host_->cabin_mutex);
+    smoke_host_->has_custom_cabin = true;
+    for (int i = 0; i < 3; ++i) {
+        smoke_host_->cabin_centre[i] = centre[i];
+        smoke_host_->cabin_half[i] = half[i];
+    }
+}
+
+bool Session::tyre_smoke_ready() const { return smoke_host_ && smoke_host_->runtime; }
+
+TyreSmokeCost Session::tyre_smoke_cost() const {
+    TyreSmokeCost out;
+    if (!smoke_host_) return out;
+    std::lock_guard<std::mutex> lock(smoke_host_->stats_mutex);
+    const SmokeRuntimeStats& s = smoke_host_->stats;
+    out.sim_ms = s.sim_ms;
+    out.splat_ms = s.splat_ms;
+    out.sdf_ms = s.sdf_ms;
+    out.alive = s.alive;
+    out.emitted = s.emitted;
+    out.sdf_valid = s.sdf_valid;
+    out.sdf_building = s.sdf_building;
+    return out;
+}
+
+int Session::tyre_smoke_grid_count() {
+    if (!smoke_host_ || !smoke_host_->runtime) return 0;
+    return smoke_host_->runtime->frame().count;
+}
+
+void Session::tyre_smoke_grid_view(int index, SmokeGridView& out) {
+    out = {};
+    if (!smoke_host_ || !smoke_host_->runtime) return;
+    const SmokeGridFrame& f = smoke_host_->runtime->frame();
+    if (index < 0 || index >= f.count) return;
+    const SmokeGridSlot& s = f.grids[static_cast<std::size_t>(index)];
+    out.valid = s.valid;
+    out.empty = s.empty;
+    out.car = s.car;
+    out.origin[0] = s.tf.origin.x;
+    out.origin[1] = s.tf.origin.y;
+    out.origin[2] = s.tf.origin.z;
+    out.cos_yaw = s.tf.cos_yaw;
+    out.sin_yaw = s.tf.sin_yaw;
+    out.cell_m = s.tf.cell_m;
+    out.nx = s.tf.nx;
+    out.ny = s.tf.ny;
+    out.nz = s.tf.nz;
+    out.rgba = s.rgba.empty() ? nullptr : s.rgba.data();
+    out.bytes = s.rgba.size();
+}
+
+double Session::sample_ground_height(double x, double y) const {
+    if (!terrain_) return 0.0;
+    const std::shared_ptr<WorldTerrain> terrain = world_terrain();
+    if (!terrain) return 0.0;
+    const auto height = g2m::world::sample_height_bilinear(
+        [&terrain](const auto& key) { return terrain->cached_height_tile(key); }, terrain->frame().zone(), terrain->frame().e0_m(),
+        terrain->frame().n0_m(), x, y);
+    return height.value_or(0.0);
+}
+
+double Session::smoke_ground_height_cb(const void* ctx, double x, double y) {
+    return static_cast<const Session*>(ctx)->sample_ground_height(x, y);
+}
+
+void Session::update_tyre_smoke(const FrameSnapshot& frame) {
+    if (!smoke_host_) return;
+    SmokeHost& h = *smoke_host_;
+
+    // Apply a config loaded on another thread, on this (stepping) thread only.
+    std::unique_ptr<TyreSmokeConfig> pending;
+    {
+        std::lock_guard<std::mutex> lock(h.pending_mutex);
+        pending = std::move(h.pending_cfg);
+    }
+    if (pending) {
+        h.cfg = std::move(pending);
+        const TyreSmokeConfig& cfg = *h.cfg;
+        if (!h.telemetry) h.telemetry = std::make_unique<TelemetryStatic>(telemetry_static(vehicle_desc_, surface_table_.get()));
+        h.ground = SmokeGround{&Session::smoke_ground_height_cb, this};
+        h.physics = std::make_unique<PhysicsStaticSource>(world_->backend(), h.ground, cfg.sdf_ground_tolerance_m);
+        h.hull.reset();
+        if (!config_.chassis_collision_path.empty()) {
+            std::string err;
+            auto hull = load_smoke_hull_json(config_.chassis_collision_path, static_cast<int>(cfg.hull_directions), &err);
+            if (hull) h.hull = std::make_unique<SmokeHull>(std::move(*hull));
+        }
+        // The player's collider: chassis hull where the car has one, else the authored body box; the cabin (no smoke in a
+        // cockpit) from the JSON, mapped from the model axes (x across, y up, z forward) to the body frame (x forward, y left,
+        // z up).
+        h.player = SmokeCarCollider{};
+        ps::Vec3 lo{-config_.chassis_half_extents.x, -config_.chassis_half_extents.y, -config_.chassis_half_extents.z};
+        ps::Vec3 hi{config_.chassis_half_extents.x, config_.chassis_half_extents.y, config_.chassis_half_extents.z};
+        h.player.body.centre = (lo + hi) * 0.5;
+        h.player.body.half = (hi - lo) * 0.5;
+        if (h.hull) {
+            h.player.hull = h.hull.get();
+            if (!h.hull->pieces.empty()) {
+                lo = h.hull->pieces.front().lo;
+                hi = h.hull->pieces.front().hi;
+                for (const auto& piece : h.hull->pieces) {
+                    lo = {std::min(lo.x, piece.lo.x), std::min(lo.y, piece.lo.y), std::min(lo.z, piece.lo.z)};
+                    hi = {std::max(hi.x, piece.hi.x), std::max(hi.y, piece.hi.y), std::max(hi.z, piece.hi.z)};
+                }
+            }
+        }
+        const TyreSmokeCabin cabin = tyre_smoke_cabin(cfg, "");
+        const double y0 = lo.y + (hi.y - lo.y) * cabin.x_from, y1 = lo.y + (hi.y - lo.y) * cabin.x_to;
+        const double z0 = lo.z + (hi.z - lo.z) * cabin.y_from, z1 = lo.z + (hi.z - lo.z) * cabin.y_to;
+        const double x0 = lo.x + (hi.x - lo.x) * cabin.z_from, x1 = lo.x + (hi.x - lo.x) * cabin.z_to;
+        h.player.cabin.centre = {(x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5};
+        h.player.cabin.half = {(x1 - x0) * 0.5, (y1 - y0) * 0.5, (z1 - z0) * 0.5};
+        h.player.has_cabin = true;
+        h.player.finalize();
+        h.wheels.assign(frame.wheels.size(), SmokeWheelInput{});
+        h.law_inputs.assign(frame.wheels.size(), TyreSmokeInput{});
+        h.grids.assign(1, SmokeGridRequest{});
+        h.cars.assign(1, SmokeCarCollider{});
+        h.composite.reset();
+        h.composite_external = nullptr;
+        h.runtime = std::make_unique<SmokeRuntime>();
+        h.runtime->configure(cfg);
+        h.runtime->set_static_source(h.physics.get());
+    }
+    if (!h.runtime || !h.cfg || !have_vehicle_ || frame.wheels.empty()) {
+        if (h.runtime) h.runtime->publish_empty(frame.tick);
+        return;
+    }
+
+    // The static SDF source: physics plus (when the game has loaded them) the building footprints.
+    ISmokeStaticSource* external = smoke_external_source_.load(std::memory_order_acquire);
+    if (external != h.composite_external) {
+        if (external && h.physics) {
+            h.composite = std::make_unique<CompositeStaticSource>(*h.physics, *external);
+            h.runtime->set_static_source(h.composite.get());
+        } else {
+            h.composite.reset();
+            h.runtime->set_static_source(h.physics.get());
+        }
+        h.composite_external = external;
+    }
+
+    const TyreSmokeConfig& cfg = *h.cfg;
+    const double wet = smoke_wetness_.load(std::memory_order_relaxed);
+    const ps::Quat& q = frame.chassis_pose.orientation;
+    const ps::Vec3 lateral = q.rotate(ps::Vec3::unit_y());
+    const ps::Vec3 up = q.rotate(ps::Vec3::unit_z());
+    const std::size_t wheel_count = std::min(frame.wheels.size(), vehicle_desc_.wheels.size());
+    if (h.wheels.size() < wheel_count) h.wheels.resize(wheel_count);
+    if (h.law_inputs.size() < wheel_count) h.law_inputs.resize(wheel_count);
+    for (std::size_t i = 0; i < wheel_count; ++i) {
+        const ps::vehicle::WheelDesc& wd = vehicle_desc_.wheels[i];
+        ps::Vec3 local = wd.attachment_local;
+        local.z -= frame.wheels[i].state.suspension_travel;
+        const ps::Vec3 centre = frame.chassis_pose.position + q.rotate(local);
+        const ps::Vec3 patch{centre.x, centre.y, centre.z - wd.wheel_radius};
+        SmokeWheelInput& w = h.wheels[i];
+        w.car = 0;
+        w.position = patch;
+        w.lateral_axis = lateral;
+        w.tread_half_width_m = wd.wheel_width * 0.5;
+        w.velocity = frame.chassis_motion.linear + cross(frame.chassis_motion.angular, patch - frame.chassis_pose.position);
+        w.up = up;
+        TyreSmokeInput& law = h.law_inputs[i];
+        law = TyreSmokeInput{};
+        law.wetness = wet;
+        if (i < frame.tyres.size() && frame.tyres[i].valid) {
+            const ps::vehicle::TyreSnapshot& ty = frame.tyres[i];
+            const WheelSnapshot& ws = frame.wheels[i];
+            law.valid = true;
+            law.slip_power_w = ty.slip_power_w;
+            law.slip_fraction = tyre_smoke_slip_fraction(ws.state.slip_ratio, ws.state.slip_angle);
+            law.ground_speed_mps = ws.telemetry.vx_contact;
+            law.load_n = ws.state.load;
+            law.burst = ty.burst;
+            if (ws.state.surface != ps::kInvalidSurfaceId && static_cast<std::size_t>(ws.state.surface) < h.telemetry->surface_names.size())
+                law.surface = h.telemetry->surface_names[ws.state.surface];
+            law.has_zones = ty.surface_zone_count == 3;
+            for (int z = 0; z < 3; ++z) law.zone_c[z] = law.has_zones ? ty.surface_zone_c[z] : ty.surface_c;
+        }
+        w.law = law;
+    }
+
+    // Collision/cabin guard: the player's body. Traffic cars are not wired in yet (they have no tyre telemetry and no
+    // generic hull/box source in the session), a documented S2 gap.
+    {
+        std::lock_guard<std::mutex> lock(h.cabin_mutex);
+        if (h.has_custom_cabin) {
+            h.player.cabin.centre = {h.cabin_centre[0], h.cabin_centre[1], h.cabin_centre[2]};
+            h.player.cabin.half = {h.cabin_half[0], h.cabin_half[1], h.cabin_half[2]};
+            h.player.has_cabin = true;
+        }
+    }
+    h.player.pose = frame.chassis_pose;
+    h.cars[0] = h.player;
+
+    const ps::Vec3 fwd = q.rotate(ps::Vec3::unit_x());
+    h.grids[0].car = 0;
+    h.grids[0].yaw_rad = std::atan2(fwd.y, fwd.x);
+    h.grids[0].camera_distance_m = smoke_camera_distance_.load(std::memory_order_relaxed);
+    h.grids[0].focus = frame.chassis_pose.position;
+    h.grids[0].focus_radius_m = 12.0;
+
+    SmokeTickInput in;
+    in.tick = frame.tick;
+    in.time_s = frame.sim_time;
+    in.dt_s = tick_period_s();
+    in.wind = environment_sample_.wind_world_m_s;
+    in.wakes = std::span<const ps::aero::WakeSource>(frame.wakes);
+    in.cars = std::span<const SmokeCarCollider>(h.cars);
+    in.ground = h.ground;
+    in.wheels = std::span<const SmokeWheelInput>(h.wheels.data(), wheel_count);
+    in.grids = std::span<const SmokeGridRequest>(h.grids);
+    h.runtime->tick(in);
+    {
+        std::lock_guard<std::mutex> lock(h.stats_mutex);
+        h.stats = h.runtime->stats();
+    }
+}
+
 } // namespace rg

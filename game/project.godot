@@ -42,6 +42,74 @@ rg_snow={
 "type": "float",
 "value": 0.0
 }
+rg_snow_ga={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_gb={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_r1a={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_r1b={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_r2a={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_r2b={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_r3a={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_r3b={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_r4a={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_r4b={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_r5a={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_r5b={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_r6a={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_r6b={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_road_c={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_road_d={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rg_snow_road_e={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 rg_grass_dryness={
 "type": "float",
 "value": 0.0
@@ -69,6 +137,14 @@ rg_snow_t5={
 rg_snow_t6={
 "type": "float",
 "value": 0.0
+}
+rg_cabin_xf={
+"type": "transform",
+"value": Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+}
+rg_cabin_half={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
 }
 
 field_region_on={

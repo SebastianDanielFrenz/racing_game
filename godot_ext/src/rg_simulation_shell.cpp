@@ -192,6 +192,11 @@ Dictionary RgSimulation::update_cinematic(double delta) {
 void RgSimulation::reset_cinematic() { cinematic_.reset(); }
 
 void RgSimulation::release_cinematic_obstacles() {
+    if (session_) {
+        rg::ISmokeStaticSource* keep = smoke_test_source_ ? smoke_test_source_.get() : nullptr;
+        session_->set_tyre_smoke_external_source(keep);
+    }
+    smoke_buildings_source_.reset();
     cinematic_.set_obstacles(nullptr);
     cinematic_obstacles_.reset(); // joins the worker before the terrain it reads from can go
     cinematic_terrain_.reset();
@@ -219,6 +224,11 @@ void RgSimulation::sync_cinematic_obstacles(double car_x, double car_y) {
                 });
         }
         cinematic_.set_obstacles(cinematic_obstacles_.get());
+        // The same footprints block the tyre smoke (rg/smoke_collision.h, S2): the physics world has no buildings.
+        if (cinematic_obstacles_) {
+            smoke_buildings_source_ = std::make_unique<rg::BuildingsStaticSource>(*cinematic_obstacles_);
+            if (session_ && !smoke_test_source_) session_->set_tyre_smoke_external_source(smoke_buildings_source_.get());
+        }
     }
     if (cinematic_obstacles_) cinematic_obstacles_->request_around(car_x, car_y);
 }

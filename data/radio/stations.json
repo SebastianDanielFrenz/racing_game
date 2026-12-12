@@ -1,0 +1,25 @@
+{
+  "format": "rg.radio_stations/1",
+  "crossfade_s": 2.5, "hud_show_s": 4, "urgent_switch_s": 20,
+  "recent_window": 20, "max_consecutive_failures": 3, "backoff_s": [30, 120, 600], "seed": 0,
+  "duck_engine_db": 5, "duck_horn_db": 6, "duck_load_min": 0.8, "duck_rpm_min": 0.7, "duck_attack_s": 0.2, "duck_release_s": 1.5,
+  "pause_db": -10,
+  "outside_lowpass_hz": 800, "outside_loss_db": 14, "foot_ref_m": 3, "foot_db_per_doubling": 6,
+  "default_volume": 0.7,
+  "auto_name": "Auto", "no_signal_text": "No signal",
+  "hints": {"no_source": "Radio: set source in Settings", "no_key": "Radio: no key", "no_tracks": "Radio: no tracks", "loading": "Radio: loading",
+            "fetch_failed": "Radio: fetch failed", "auth": "Radio: key rejected", "format": "Radio: format", "no_audio": "Radio: no audio", "no_playable": "Radio: no playable files"},
+  "formats": ["mp3", "ogg", "wav", "opus", "mka"], "retry_gap_s": 1.5,
+  "logo": {"hold_s": 3, "fade_s": 0.4, "left_px": 28, "size_px": 88, "center_y": 0.5},
+  "mood_logos": {"drift": "mood_drift", "city_insane": "mood_city_insane", "autobahn_flat_out": "mood_autobahn", "night_cruise": "mood_night",
+                 "city_normal": "mood_city", "open_road": "mood_open_road", "spirited": "mood_spirited", "parked": "mood_parked"},
+  "stations": [
+    {"id": "apex",      "name": "Apex FM",      "mood": "spirited",          "intensity": 0.7},
+    {"id": "night",     "name": "Nightshift",   "mood": "night_cruise",      "intensity": 0.3},
+    {"id": "redline",   "name": "Redline 220",  "mood": "autobahn_flat_out", "intensity": 0.8},
+    {"id": "sideways",  "name": "Sideways",     "mood": "drift",             "intensity": 0.9},
+    {"id": "downtown",  "name": "Downtown",     "mood": "city_normal",       "intensity": 0.5},
+    {"id": "favourites","name": "Garage Mix",   "group": "favourites"}
+  ],
+  "source": "[AS] invented station names; each is bound to a mood (the mood query of mood_queries.json at the given intensity) or a playlist / folder name"
+}

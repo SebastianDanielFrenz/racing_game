@@ -145,6 +145,9 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
     wt->verge_drop_m_ = config.road_verge_drop_m;
     wt->separation_ = RoadSeparation{config.road_separation_clearance_m, config.road_separation_margin_m, config.road_separation_approach_reach_m};
     wt->carve_unpaved_ = config.road_carve_unpaved;
+    wt->terrain_source_carved_ = config.terrain_source_carved;
+    wt->deck_end_ = DeckEndFill{config.deck_end_fill_enabled, config.deck_end_fill_start_m, config.deck_end_fill_fade_m, config.deck_end_fill_reach_m, config.deck_end_fill_forward_cos,
+        config.deck_strip_fill_enabled, config.deck_strip_margin_m, config.deck_strip_clearance_m, config.deck_strip_shoulder_m};
 
     // --- the geo2map terrain service: stores, release, in-process server and ONE worker pool ---
     // (terrain migration plan phase 2). The layer opt-ins and the attribution are what the game's own
@@ -160,6 +163,11 @@ std::unique_ptr<WorldTerrain> WorldTerrain::open(const WorldConfig& config, std:
     }
     service_cfg.layers.roads = wt->road_profiles_enabled_;
     service_cfg.layers.geometry = wt->road_profiles_enabled_;
+    // RACE-18: the release ALWAYS holds g2m.terrain.carved when roads are on, so one bake serves terrain.source game_carve and carved.
+    // service height() then serves carved; the game_carve path reads the raw DEM through raw_dem() (raw_tile + decode).
+    service_cfg.layers.carved = wt->road_profiles_enabled_;
+    if (config.terrain_source_carved && !wt->road_profiles_enabled_)
+        return fail("WorldTerrain::open: terrain.source \"carved\" needs physics.road_surfaces.enabled (the carved layer comes with the road layers)");
     // Opt-in: g2m.terrain.class joins the release (and the carved layer with it; height() still serves the plain
     // terrain height, so physics and the carve fallbacks are unchanged). The release id changes: a store derived
     // for the default release is not reused. Off (the default) leaves the release id as it was.
@@ -339,9 +347,41 @@ bool WorldTerrain::wait_ticket(g2m::world::Ticket<T>& ticket) {
     return wait_for_ticket(ticket, *service_, waits_cancelled_);
 }
 
+std::shared_ptr<const g2m::HeightTile> WorldTerrain::raw_height_tile(const g2m::TileKey& key) {
+    if (service_->height_layer() == g2m::kTerrainHeightLayer) {
+        auto ticket = service_->height(key, g2m::world::Priority::Render);
+        if (!wait_ticket(ticket)) return nullptr;
+        return ticket.value();
+    }
+    auto ticket = service_->raw_tile(std::string(g2m::kTerrainHeightLayer), key, g2m::world::Priority::Render);
+    if (!wait_ticket(ticket)) return nullptr;
+    const auto raw = ticket.value();
+    if (!raw) return nullptr;
+    return g2m::world::decode_height_tile_container(raw->container, g2m::kTerrainHeightLayer, key).tile;
+}
+
+Outcome<g2m::HeightTile> WorldTerrain::raw_dem(ProductContext& ctx, const g2m::TileKey& key) {
+    if (ctx.service().height_layer() == g2m::kTerrainHeightLayer) return ctx.height(key);
+    Outcome<g2m::world::RawTile> raw = ctx.raw_tile(std::string(g2m::kTerrainHeightLayer), key);
+    if (raw.state != TileState::Ready || !raw.value) {
+        Outcome<g2m::HeightTile> o;
+        o.state = raw.state == TileState::Absent ? TileState::Absent : (raw.state == TileState::NotBaked ? TileState::NotBaked : TileState::Failed);
+        o.message = raw.message;
+        return o;
+    }
+    g2m::world::HeightTileFetchResult d = g2m::world::decode_height_tile_container(raw.value->container, g2m::kTerrainHeightLayer, key);
+    if (!d.tile) return Outcome<g2m::HeightTile>::failed("raw_dem: decode of g2m.terrain.height failed for " + g2m::to_string(key));
+    return Outcome<g2m::HeightTile>::ready(std::move(d.tile), raw.bytes);
+}
+
 Outcome<g2m::HeightTile> WorldTerrain::produce_height(ProductContext& ctx, const g2m::TileKey& key) {
+    // terrain.source "carved": the service's height() IS the pre-baked ground; nothing is derived or carved here. A missing tile is a missing tile.
+    if (terrain_source_carved_) {
+        stream_trace::Scope trace(stream_trace::RawHeight, key.level);
+        return ctx.height(key);
+    }
     // Raw DEM tile of this key (g2m.terrain.height): joined if running, derived here otherwise.
-    const Outcome<g2m::HeightTile> raw = [&] { stream_trace::Scope trace(stream_trace::RawHeight, key.level); return ctx.height(key); }();
+    const Outcome<g2m::HeightTile> raw = [&] { stream_trace::Scope trace(stream_trace::RawHeight, key.level); return raw_dem(ctx, key); }();
     {
         std::lock_guard<std::mutex> lk(stats_mutex_);
         if (raw.state == TileState::Ready) {
@@ -358,7 +398,7 @@ Outcome<g2m::HeightTile> WorldTerrain::produce_height(ProductContext& ctx, const
     std::shared_ptr<const g2m::HeightTile> tile = raw.value;
     if (smoothing_.enabled) {
         stream_trace::Scope trace(stream_trace::Smooth, key.level);
-        tile = smooth_terrain(*tile, smoothing_, [&ctx](const g2m::TileKey& k) { return ctx.height(k).value; });
+        tile = smooth_terrain(*tile, smoothing_, [this, &ctx](const g2m::TileKey& k) { return raw_dem(ctx, k).value; });
     }
     if (tile && road_profiles_enabled_ && has_road_layer_ && key.level <= carve_max_level_) {
         g2m::TileKey l2 = key;
@@ -510,7 +550,7 @@ Outcome<WorldTerrain::RoadSurface> WorldTerrain::produce_road_surface(ProductCon
     surface->geometry = std::make_shared<const g2m::RoadGeomTile>(*geometry);
     {
         stream_trace::Scope patch_trace(stream_trace::RoadPatch, key.level);
-        surface->patch = std::make_shared<RoadSurfacePatch>(*geometry, verge_drop_m_, separation_, carve_unpaved_, &levelled);
+        surface->patch = std::make_shared<RoadSurfacePatch>(*geometry, verge_drop_m_, separation_, carve_unpaved_, &levelled, deck_end_);
     }
     std::fprintf(stderr, "RG_ROAD_SURFACE key=%s accepted=%zu declined=%zu separated=%zu\n", g2m::to_string(key).c_str(), surface->patch->accepted, surface->patch->declined, surface->patch->separated);
     {
@@ -622,9 +662,21 @@ std::shared_ptr<const g2m::world::RoadRibbonTile> WorldTerrain::road_visual_tile
         const auto geometry = road_geometry_at(key.min_easting() + 512, key.min_northing() + 512);
         if (times) times->fetch_us = std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - fetch_started).count();
-        const auto ground = [this, key](double e, double n) {
+        // Per-build height tile memo: the build samples the ground hundreds of thousands of times over a handful of
+        // tiles, and every height_tile_shared() call takes the cache mutex and bumps a shared refcount - the one
+        // cache line all road worker threads fight over. The memo holds the tiles for this build (lock-free, local
+        // to this call; the shared_ptrs keep them alive, the sampler only ever needs their raw pointers).
+        std::vector<std::pair<g2m::TileKey, std::shared_ptr<const g2m::HeightTile>>> height_memo;
+        const auto ground = [this, key, &height_memo](double e, double n) {
             return g2m::world::sample_height_bilinear(
-                [this](const auto& height_key) { return height_tile_shared(height_key).tile.get(); },
+                [this, &height_memo](const auto& height_key) -> const g2m::HeightTile* {
+                    for (const auto& entry : height_memo)
+                        if (entry.first == height_key) return entry.second.get();
+                    auto tile = height_tile_shared(height_key).tile;
+                    const g2m::HeightTile* raw = tile.get();
+                    height_memo.emplace_back(height_key, std::move(tile));
+                    return raw;
+                },
                 key.zone, 0, 0, e, n);
         };
         const auto build_started = std::chrono::steady_clock::now();
@@ -705,9 +757,7 @@ std::vector<Building> WorldTerrain::buildings_tile(const g2m::TileKey& key,doubl
     std::vector<std::shared_ptr<const g2m::HeightTile>> keep;
     return extract_buildings(*osm,key,min_height,fallback,storey,[this,key,&keep](double e,double n){
         return g2m::world::sample_height_bilinear([this,&keep](const auto& k)->const g2m::HeightTile*{
-            auto ticket=service_->height(k,g2m::world::Priority::Render);
-            if(!wait_ticket(ticket))return nullptr;
-            auto tile=ticket.value();
+            auto tile=raw_height_tile(k);
             if(!tile)return nullptr;
             keep.push_back(std::move(tile));
             return keep.back().get();

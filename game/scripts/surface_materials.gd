@@ -56,6 +56,25 @@ static func set_wet(wetness: float, puddles: float, snow: float = 0.0) -> void:
 # Road clearing tiers (core rg/road_tiers.h): the snow cover 0..1 of the physics classes road_t1 .. road_t6 (the "tier_snow"
 # array of RgSimulation.get_wet_look), one shader global per tier (rg_snow_t1 .. rg_snow_t6, read by shaders/road.gdshader
 # for a ribbon of that tier; ribbons without a tier keep rg_snow). Fewer than six values leave the rest at 0.
+# Snow look (core rg/snow_look.h): 7 classes (ground, road tiers T1..T6) x 8 values from RgSimulation.get_wet_look "snow_look"
+# -> vec4 A (cover, tracks, relief_scale, soften) and vec4 B (albedo rgb, roughness) per class; globals rg_snow_g{a,b}, rg_snow_r<t>{a,b}.
+# Constant road parameters (snow_look_static): three vec4 globals rg_snow_road_c / _d / _e.
+static func set_snow_look_static(v: PackedFloat32Array) -> void:
+	if v.size() < 12:
+		return
+	RenderingServer.global_shader_parameter_set("rg_snow_road_c", Vector4(v[0], v[1], v[2], v[3]))
+	RenderingServer.global_shader_parameter_set("rg_snow_road_d", Vector4(v[4], v[5], v[6], v[7]))
+	RenderingServer.global_shader_parameter_set("rg_snow_road_e", Vector4(v[8], v[9], v[10], v[11]))
+
+const SNOW_LOOK_NAMES := ["g", "r1", "r2", "r3", "r4", "r5", "r6"]
+static func set_snow_look(v: PackedFloat32Array) -> void:
+	if v.size() < SNOW_LOOK_NAMES.size() * 8:
+		return
+	for i in SNOW_LOOK_NAMES.size():
+		var o := i * 8
+		RenderingServer.global_shader_parameter_set("rg_snow_%sa" % SNOW_LOOK_NAMES[i], Vector4(v[o], v[o + 1], v[o + 2], v[o + 3]))
+		RenderingServer.global_shader_parameter_set("rg_snow_%sb" % SNOW_LOOK_NAMES[i], Vector4(v[o + 4], v[o + 5], v[o + 6], v[o + 7]))
+
 const TIER_SNOW_GLOBALS := ["rg_snow_t1", "rg_snow_t2", "rg_snow_t3", "rg_snow_t4", "rg_snow_t5", "rg_snow_t6"]
 static func set_tier_snow(values: PackedFloat32Array) -> void:
 	for i in TIER_SNOW_GLOBALS.size():

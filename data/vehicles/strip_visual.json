@@ -189,6 +189,22 @@
         "seat_driver": "a swap for a lighter part of the same shape: no visual change by design (a bucket seat is not modelled separately)"
       }
     },
+    "car_city_hatch": {
+      "rules": [],
+      "not_separate": {
+        "seat_passenger": "the element is part of the single body mesh (shared materials with the rest of the cabin), no node of its own",
+        "rear_seats": "the element is part of the single body mesh (shared materials with the rest of the cabin), no node of its own",
+        "audio": "the element is part of the single body mesh (shared materials with the rest of the cabin), no node of its own",
+        "door_trim": "the element is part of the single body mesh (shared materials with the rest of the cabin), no node of its own",
+        "dashboard": "the element is part of the single body mesh (shared materials with the rest of the cabin), no node of its own",
+        "sound_deadening": "the element is part of the single body mesh (shared materials with the rest of the cabin), no node of its own",
+        "carpets": "the element is part of the single body mesh (shared materials with the rest of the cabin), no node of its own",
+        "spare_wheel": "the element is part of the single body mesh (shared materials with the rest of the cabin), no node of its own",
+        "fasteners": "a swap for a lighter part of the same shape: no visual change by design (bolt heads are not modelled)",
+        "hood": "a swap for a lighter part of the same shape: no visual change by design (the carbon weave is not modelled; a tint of the hood's paint surface is an open question)",
+        "seat_driver": "a swap for a lighter part of the same shape: no visual change by design (a bucket seat is not modelled separately)"
+      }
+    },
     "car_sedan": {
       "rules": [],
       "not_separate": {

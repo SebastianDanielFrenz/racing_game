@@ -53,7 +53,7 @@ std::optional<CameraContext> camera_context_from_string(const std::string& name)
 
 CameraContexts default_camera_contexts() {
     CameraContexts c;
-    c.driving.views = {DriveView::Chase, DriveView::Bumper, DriveView::Cockpit, DriveView::Orbit};
+    c.driving.views = {DriveView::Chase, DriveView::Bumper, DriveView::Cockpit}; // owner 2026-12-10: no orbit while driving
     c.driving.idle_drift = false;
     c.spectating.views = {DriveView::Chase, DriveView::Bumper, DriveView::Cockpit, DriveView::Orbit, DriveView::Cinematic};
     c.spectating.idle_drift = true;

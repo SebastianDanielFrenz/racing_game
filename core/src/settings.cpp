@@ -126,6 +126,8 @@ std::vector<SettingDef> build_schema() {
     s.push_back(make_float("graphics", "rain_density", "Rain drops",
                            "Density of the falling rain and snow around the camera. 0 = none (the road still gets wet).",
                            1.0, 0.0, 1.0, 0.1));
+    s.push_back(make_float("graphics", "smoke_density", "Tyre smoke",
+                           "How much tyre smoke is drawn (0 = none, 1 = the full particle budget).", 1.0, 0.0, 1.0, 0.1));
     s.push_back(make_float("camera", "fov_deg", "Field of view",
                            "Vertical field of view of the driving cameras, in degrees.", 70.0, 50.0, 110.0, 1.0));
     s.push_back(make_float("camera", "body_motion", "Driver body motion",
@@ -136,6 +138,8 @@ std::vector<SettingDef> build_schema() {
     s.push_back(make_float("audio", "engine_volume", "Engine volume", "Engine sound level, before the master volume.",
                            1.0, 0.0, 1.0, 0.05));
     s.push_back(make_float("audio", "tyre_volume", "Tyre volume", "Tyre noise level, before the master volume.", 1.0,
+                           0.0, 1.0, 0.05));
+    s.push_back(make_float("audio", "wind_volume", "Wind volume", "Wind noise level, before the master volume.", 1.0,
                            0.0, 1.0, 0.05));
     // Difficulty (owner on PR #33): the mechanical damage model (rg/damage.h) - parts that wear when the engine runs too
     // hot. Separate from any later collision damage, which gets its own switch here.
@@ -190,6 +194,41 @@ std::vector<SettingDef> build_schema() {
     server.type = SettingType::Path; server.default_value = std::string(); server.applies_live = false;
     s.push_back(std::move(server));
 
+    // In-car radio (docs/radio_plan.md; owner decisions 2026-12-10): the music source is chosen here and never while driving;
+    // a change applies at once (no world reload, owner 2026-12-11): the radio rebuilds its source in the background. The AtriHord API key is NOT a setting: it lives in radio_credentials.cfg.
+    {
+        SettingDef src = make_choice("radio", "source", "Music source",
+                                     "Where the radio gets its music: a folder on this PC, or a music service with the AtriHord "
+                                     "API (the key goes in radio_credentials.cfg). Applies at once.",
+                                     "off", {"off", "folder", "service"});
+        src.applies_live = true;
+        s.push_back(std::move(src));
+        SettingDef folder;
+        folder.section = "radio"; folder.key = "radio.folder"; folder.label = "Music folder";
+        folder.help = "Folder with music (mp3, ogg, wav). Subfolders named like a mood (night, fast, city, drift, ...) or like a "
+                      "station pick that music. Applies at once.";
+        folder.type = SettingType::Path; folder.default_value = std::string(); folder.applies_live = true;
+        s.push_back(std::move(folder));
+        SettingDef url;
+        url.section = "radio"; url.key = "radio.service_url"; url.label = "Music service URL";
+        url.help = "Address of the music service, e.g. https://music.example.org. Applies at once.";
+        url.type = SettingType::Path; url.default_value = std::string(); url.applies_live = true;
+        s.push_back(std::move(url));
+        // In the Audio section with the other volumes (owner 2026-12-10; was radio.volume, a same-day key, not migrated).
+        s.push_back(make_float("audio", "radio_volume", "Radio volume", "Radio level, before the master volume.", 0.7, 0.0, 1.0, 0.05));
+        // Owner 2026-12-11: optional speed-dependent radio volume. "Radio volume" is the level at speed; the ramp lowers it
+        // toward a standstill by up to 15 dB at full strength, so a fast car never pushes the radio past its own level (no clipping).
+        s.push_back(make_bool("audio", "radio_speed_volume", "Radio louder with speed", "The radio gets quieter when slow and back to its volume at speed (about 160 km/h).", false));
+        s.push_back(make_float("audio", "radio_speed_volume_amount", "Speed volume strength", "How much quieter the radio is when standing still, with the option above on. 1 = 15 dB.", 0.5, 0.0, 1.0, 0.05));
+        s.push_back(make_bool("audio", "radio_car_speakers", "Car speaker sound", "The radio inside the car sounds like the car's own speakers (a bass cut, a treble roll-off; some cars have none). Off: the radio is played flat inside. Outside the car it is always muffled.", true));
+        SettingDef st = make_int("radio", "station", "Radio station", "The radio's last station (0 = Auto).", 0, 0, 31, 1);
+        st.shown = false;
+        s.push_back(std::move(st));
+        SettingDef pw = make_bool("radio", "power", "Radio on", "The radio's power switch.", false);
+        pw.shown = false;
+        s.push_back(std::move(pw));
+    }
+
     // Car browser view state (R6c): persisted, not shown on the settings screen.
     const auto hidden = [](SettingDef d) {
         d.shown = false;
@@ -222,7 +261,7 @@ std::vector<SettingDef> build_schema() {
                           "switches it too; the tab keys change the page.",
                           false));
     {
-        SettingDef tab = make_int("graphics", "telemetry_tab", "Telemetry tab", "The telemetry overlay's last page.", 0, 0, 2, 1);
+        SettingDef tab = make_int("graphics", "telemetry_tab", "Telemetry tab", "The telemetry overlay's last page.", 0, 0, 3, 1);
         tab.shown = false;
         s.push_back(std::move(tab));
     }
@@ -381,6 +420,7 @@ std::string settings_section_title(const std::string& section) {
     if (section == "difficulty") return "Difficulty";
     if (section == "network") return "Network";
     if (section == "map_data") return "Map data";
+    if (section == "radio") return "Radio";
     if (const auto it = extension_titles().find(section); it != extension_titles().end()) return it->second;
     return section;
 }

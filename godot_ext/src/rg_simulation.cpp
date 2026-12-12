@@ -1,3 +1,4 @@
+#include <filesystem>
 #include <cstdio>
 #include "rg_simulation.h"
 
@@ -22,8 +23,10 @@
 #include <godot_cpp/variant/plane.hpp>
 #include <cmath>
 #include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 
 #include <chrono>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <utility>
@@ -171,6 +174,7 @@ void RgSimulation::teardown_current() {
     modes_.set_drone_target(std::nullopt);
     cancel_init();                   // R2.2 R9: cancel-then-join
     reap_init_thread(/*wait=*/true); // joins any in-flight worker first (see its own doc comment)
+    if (session_) cheat_carry_ = session_->weather_cheat_carry(); // a Change car keeps the cheat the player set
     if (session_) session_->stop();
     cancel_terrain_waits(); // before session_.reset() joins the loader threads
     save_damage(); // a world reload / Change car of the same car reloads it from this file
@@ -198,6 +202,8 @@ void RgSimulation::reap_init_thread(bool wait) {
         session_ = std::move(pending_session_);
         origin_rebase_ = &session_->origin_rebase();
         apply_shell_flags_to_session();
+        apply_tyre_smoke_to_session();
+        session_->restore_weather_cheat(cheat_carry_); // queued before the first step: the car soaks at the cheated air
         if (pending_flat_spawn_) {
             session_->request_relocate(pending_flat_spawn_->x, pending_flat_spawn_->y,
                                        pending_flat_spawn_->yaw_deg * (3.14159265358979323846 / 180.0));
@@ -332,6 +338,13 @@ void RgSimulation::run_terrain_init_worker(std::string world_config_path, std::s
     config.trailer_restore = trailer_restore_;
     config.rolling_resistance_model=rolling_resistance_model_;
     config.aero_map_selection_path=aero_map_selection_path_;
+    {   // data/settings/engine_soak.json sits beside data/surfaces/: a soaked engine follows a temperature cheat
+        const std::filesystem::path soak = std::filesystem::path(surface_table_path).parent_path().parent_path() / "settings" / "engine_soak.json";
+        std::error_code ec;
+        if (std::filesystem::exists(soak, ec)) config.engine_soak_path = soak.string();
+        const std::filesystem::path hp = std::filesystem::path(surface_table_path).parent_path().parent_path() / "settings" / "hud_power.json";
+        if (std::filesystem::exists(hp, ec)) config.drive_power_path = hp.string();
+    }
     config.surface_table_path = std::move(surface_table_path);
     config.weather = next_weather_;
     config.terrain = rg::make_terrain_mode(*world_config, terrain); // start-up blocks inside make_session below
@@ -388,6 +401,11 @@ void RgSimulation::run_flat_init_worker(std::string vehicle_json_path, std::stri
     config.trailer_restore = trailer_restore_;
     config.rolling_resistance_model = rolling_resistance_model_;
     config.aero_map_selection_path = aero_map_selection_path_;
+    {   // data/settings/hud_power.json: the HUD drive power low-pass
+        const std::filesystem::path hp = std::filesystem::path(surface_table_path).parent_path().parent_path() / "settings" / "hud_power.json";
+        std::error_code ec;
+        if (std::filesystem::exists(hp, ec)) config.drive_power_path = hp.string();
+    }
     config.surface_table_path = std::move(surface_table_path);
     config.weather = next_weather_;
     config.startup = progress;
@@ -538,6 +556,7 @@ godot::Dictionary RgSimulation::get_streaming_status() const {
     d["frozen_attempts"] = static_cast<std::int64_t>(s.frozen_attempts);
     d["freeze_count"] = static_cast<std::int64_t>(s.freeze_count);
     d["fill_misses"] = static_cast<std::int64_t>(s.fill_misses);
+    d["floor_catches"] = static_cast<std::int64_t>(s.floor_catches);
     d["nodata_fills"] = static_cast<std::int64_t>(s.nodata_fills);
     d["falls"] = static_cast<std::int64_t>(s.falls);
     d["resident_tiles"] = static_cast<std::int64_t>(s.resident_tiles);
@@ -782,17 +801,36 @@ godot::String RgSimulation::load_wet_look(const godot::String& path) {
     return godot::String();
 }
 
-godot::Dictionary RgSimulation::get_wet_look(double dt_s) {
-    double water = 0.0, precip = 0.0, temp = 15.0, snow = 0.0;
-    std::array<double, rg::kRoadTierCount> tier_snow_mm{};
-    if (session_) {
-        const rg::WeatherSnapshot& w = frame_snapshot().weather;
-        if (w.installed) {
-            water = w.wheel_water_mm; precip = w.precip_mm_h; temp = w.air_temp_c; snow = w.wheel_snow_mm;
-            tier_snow_mm = w.road_tier_snow_mm;
-        }
+godot::String RgSimulation::load_snow_look(const godot::String& path) {
+    std::string err;
+    auto cfg = rg::load_snow_look_config(std::string(path.utf8().get_data()), &err);
+    if (!cfg) return godot::String::utf8(err.c_str());
+    snow_look_cfg_ = *cfg;
+    return godot::String();
+}
+
+godot::PackedFloat32Array RgSimulation::get_snow_look_static() const {
+    godot::PackedFloat32Array out;
+    if (!snow_look_cfg_) return out;
+    for (const float f : rg::snow_look_static(snow_look_cfg_->road)) out.append(f);
+    return out;
+}
+
+godot::PackedFloat32Array RgSimulation::get_snow_look_at(double snow_mm, double water_mm, double air_temp_c) const {
+    godot::PackedFloat32Array look;
+    if (!snow_look_cfg_) return look;
+    for (int i = 0; i < 1 + rg::kRoadTierCount; ++i) {
+        const rg::SnowClassConfig& cls = i == 0 ? snow_look_cfg_->ground : snow_look_cfg_->road;
+        for (const float f : rg::snow_look_pack(rg::snow_look(cls, *snow_look_cfg_, snow_mm, water_mm, air_temp_c))) look.append(f);
     }
-    const rg::WetLook& v = wet_look_.update(water, precip, temp, dt_s, snow);
+    return look;
+}
+
+godot::Dictionary RgSimulation::get_wet_look(double dt_s) {
+    rg::SurfaceLookInput in;
+    if (session_) in = rg::surface_look_input(frame_snapshot().weather);
+    // The wet film / puddles follow the car; snow cover and the looks come from each class's own pack.
+    const rg::WetLook& v = wet_look_.update(in.wheel_water_mm, in.precip_mm_h, in.air_temp_c, dt_s, in.ground_snow_mm);
     godot::Dictionary d;
     d["wetness"] = v.wetness;
     d["puddles"] = v.puddles;
@@ -801,10 +839,19 @@ godot::Dictionary RgSimulation::get_wet_look(double dt_s) {
     d["snow"] = v.snow;
     // Road clearing tiers: snow_cover() (the same 0..1 normalisation as "snow") of the physics classes road_t1 .. road_t6,
     // the values of the shader globals rg_snow_t1 .. rg_snow_t6 (SurfaceMaterials.set_tier_snow). Six zeros without tiers.
-    const auto tier_cover = rg::road_tier_snow_cover(tier_snow_mm, wet_look_.config());
+    const auto tier_cover = rg::road_tier_snow_cover(in.tier_snow_mm, wet_look_.config());
     godot::PackedFloat32Array tiers;
     for (const double c : tier_cover) tiers.append(static_cast<float>(c));
     d["tier_snow"] = tiers;
+    if (snow_look_cfg_) {
+        godot::PackedFloat32Array look;
+        auto push = [&](const rg::SnowClassConfig& cls, double mm, double water) {
+            for (const float f : rg::snow_look_pack(rg::snow_look(cls, *snow_look_cfg_, mm, water, in.air_temp_c))) look.append(f);
+        };
+        push(snow_look_cfg_->ground, in.ground_snow_mm, in.ground_water_mm);
+        for (std::size_t t = 0; t < in.tier_snow_mm.size(); ++t) push(snow_look_cfg_->road, in.tier_snow_mm[t], in.tier_water_mm[t]);
+        d["snow_look"] = look;
+    }
     return d;
 }
 
@@ -820,6 +867,333 @@ double dict_number(const godot::Dictionary& d, const char* key, double fallback)
     return d.has(k) ? static_cast<double>(d[k]) : fallback;
 }
 } // namespace
+
+godot::Vector3 RgSimulation::get_wind_godot() const {
+    if (!session_) return godot::Vector3();
+    const ps::Vec3& w = frame_snapshot().aero.environment.wind_world_m_s;
+    return godot::Vector3(static_cast<float>(-w.y), static_cast<float>(w.z), static_cast<float>(-w.x));
+}
+
+godot::String RgSimulation::load_tyre_smoke(const godot::String& path) {
+    std::string err;
+    auto cfg = rg::load_tyre_smoke_config(std::string(path.utf8().get_data()), &err);
+    if (!cfg) return godot::String::utf8(err.c_str());
+    tyre_smoke_cfg_ = *cfg;
+    tyre_smoke_wheels_.clear();
+    tyre_smoke_path_ = std::string(path.utf8().get_data());
+    if (session_) {
+        const std::string e = session_->load_tyre_smoke(tyre_smoke_path_);
+        if (!e.empty()) return godot::String::utf8(e.c_str());
+    }
+    return godot::String();
+}
+
+void RgSimulation::apply_tyre_smoke_to_session() {
+    if (!session_) return;
+    if (!tyre_smoke_path_.empty()) {
+        const std::string e = session_->load_tyre_smoke(tyre_smoke_path_);
+        if (!e.empty()) godot::UtilityFunctions::push_warning(godot::String::utf8(e.c_str()));
+    }
+    rg::ISmokeStaticSource* src = smoke_test_source_ ? smoke_test_source_.get() : (smoke_buildings_source_ ? smoke_buildings_source_.get() : nullptr);
+    session_->set_tyre_smoke_external_source(src);
+}
+
+godot::Array RgSimulation::get_tyre_smoke_grids() {
+    godot::Array out;
+    if (!session_) return out;
+    const ps::Vec3 origin = origin_rebase_ ? origin_rebase_->origin() : ps::Vec3{};
+    const int count = session_->tyre_smoke_grid_count();
+    for (int i = 0; i < count; ++i) {
+        rg::SmokeGridView v;
+        session_->tyre_smoke_grid_view(i, v);
+        if (!v.valid) continue;
+        godot::Dictionary d;
+        d["empty"] = v.empty;
+        d["car"] = v.car;
+        const ps::Vec3 abs{v.origin[0], v.origin[1], v.origin[2]};
+        d["origin"] = rg_godot::iso_to_godot(abs, origin);
+        // The grid's own axes in Godot: iso (cos, sin, 0) and (-sin, cos, 0) through iso_to_godot_dir's map.
+        d["x_axis"] = godot::Vector3(static_cast<float>(-v.sin_yaw), 0.0f, static_cast<float>(-v.cos_yaw));
+        d["y_axis"] = godot::Vector3(static_cast<float>(-v.cos_yaw), 0.0f, static_cast<float>(v.sin_yaw));
+        d["cell_m"] = v.cell_m;
+        d["nx"] = v.nx;
+        d["ny"] = v.ny;
+        d["nz"] = v.nz;
+        godot::PackedByteArray bytes;
+        if (v.bytes && v.rgba) {
+            bytes.resize(static_cast<std::int64_t>(v.bytes));
+            std::memcpy(bytes.ptrw(), v.rgba, v.bytes);
+        }
+        d["rgba"] = bytes;
+        out.push_back(d);
+    }
+    return out;
+}
+
+godot::Dictionary RgSimulation::get_tyre_smoke_cost() const {
+    godot::Dictionary d;
+    if (!session_) return d;
+    const rg::TyreSmokeCost c = session_->tyre_smoke_cost();
+    d["sim_ms"] = c.sim_ms;
+    d["splat_ms"] = c.splat_ms;
+    d["sdf_ms"] = c.sdf_ms;
+    d["alive"] = static_cast<int>(c.alive);
+    d["emitted"] = static_cast<int>(c.emitted);
+    d["sdf_valid"] = c.sdf_valid;
+    d["sdf_building"] = c.sdf_building;
+    return d;
+}
+
+void RgSimulation::set_tyre_smoke_wetness(double wetness) {
+    if (session_) session_->set_tyre_smoke_wetness(wetness);
+}
+
+void RgSimulation::set_tyre_smoke_camera_distance(double distance_m) {
+    if (session_) session_->set_tyre_smoke_camera_distance(distance_m);
+}
+
+void RgSimulation::clear_tyre_smoke() {
+    if (session_) session_->clear_tyre_smoke();
+}
+
+void RgSimulation::set_tyre_smoke_player_cabin(const godot::Vector3& centre, const godot::Vector3& half) {
+    if (!session_) return;
+    const double c[3] = {centre.x, centre.y, centre.z};
+    const double h[3] = {half.x, half.y, half.z};
+    session_->set_tyre_smoke_player_cabin(c, h);
+}
+
+void RgSimulation::sync_tyre_smoke_world() {
+    if (!session_) return;
+    const rg::FrameSnapshot& f = frame_snapshot();
+    sync_cinematic_obstacles(f.chassis_pose.position.x, f.chassis_pose.position.y);
+}
+
+godot::Dictionary RgSimulation::add_tyre_smoke_test_building(double ahead_m, double half_width_m, double half_length_m, double height_m) {
+    godot::Dictionary out;
+    if (!session_) return out;
+    const rg::FrameSnapshot& f = frame_snapshot();
+    const ps::Vec3 fwd3 = f.chassis_pose.orientation.rotate(ps::Vec3::unit_x());
+    const double flat = std::sqrt(fwd3.x * fwd3.x + fwd3.y * fwd3.y);
+    const ps::Vec3 fwd = flat > 1e-6 ? ps::Vec3{fwd3.x / flat, fwd3.y / flat, 0.0} : ps::Vec3{1.0, 0.0, 0.0};
+    const ps::Vec3 car = f.chassis_pose.position;
+    const double cx = car.x + fwd.x * ahead_m, cy = car.y + fwd.y * ahead_m;
+    const double hw = std::max(half_width_m, 0.5), hl = std::max(half_length_m, 0.5), h = std::max(height_m, 1.0);
+    smoke_test_footprints_ = std::make_unique<rg::BuildingFootprints>();
+    smoke_test_footprints_->add({{cx - hw, cy - hl}, {cx + hw, cy - hl}, {cx + hw, cy + hl}, {cx - hw, cy + hl}}, car.z - 1.0, car.z - 1.0 + h);
+    smoke_test_source_ = std::make_unique<rg::BuildingsStaticSource>(*smoke_test_footprints_);
+    session_->set_tyre_smoke_external_source(smoke_test_source_.get());
+    const ps::Vec3 origin = origin_rebase_ ? origin_rebase_->origin() : ps::Vec3{};
+    const ps::Vec3 centre{cx, cy, car.z - 1.0 + h * 0.5};
+    out["centre"] = rg_godot::iso_to_godot(centre, origin);
+    // Godot axes: x = -session y, y = session z, z = -session x.
+    out["size"] = godot::Vector3(static_cast<float>(2.0 * hl), static_cast<float>(h), static_cast<float>(2.0 * hw));
+    return out;
+}
+
+void RgSimulation::clear_tyre_smoke_test_building() {
+    if (session_) session_->set_tyre_smoke_external_source(smoke_buildings_source_ ? smoke_buildings_source_.get() : nullptr);
+    smoke_test_source_.reset();
+    smoke_test_footprints_.reset();
+}
+
+godot::Dictionary RgSimulation::get_tyre_smoke_config() const {
+    godot::Dictionary d;
+    if (!tyre_smoke_cfg_) return d;
+    const rg::TyreSmokeConfig& c = *tyre_smoke_cfg_;
+    d["lifetime_s"] = c.lifetime_s;
+    d["pool"] = rg::tyre_smoke_pool(c);
+    d["max_rate_per_s"] = c.max_rate_per_s;
+    d["scene_particle_budget"] = c.scene_particle_budget;
+    d["size_start_m"] = c.size_start_m;
+    d["size_end_m"] = c.size_end_m;
+    d["rise_mps2"] = c.rise_mps2;
+    d["drag_per_s"] = c.drag_per_s;
+    d["exit_speed_max_mps"] = c.exit_speed_max_mps;
+    d["sigma_per_m"] = c.sigma_per_m;
+    d["g_forward"] = c.g_forward;
+    d["light_gain"] = c.light_gain;
+    d["light_ambient_min"] = c.light_ambient_min;
+    d["light_sun_iso"] = c.light_sun_iso;
+    d["soft_m"] = c.soft_m;
+    d["exit_spread_deg"] = c.exit_spread_deg;
+    d["fade_in_s"] = c.fade_in_s;
+    d["collision_bounce"] = c.collision_bounce;
+    d["collision_friction"] = c.collision_friction;
+    d["burst_particles"] = c.burst_particles;
+    d["burst_size_m"] = c.burst_size_m;
+    d["grid_max_grids"] = c.grid_max_grids;
+    d["grid_cells_x"] = c.grid_cells_x;
+    d["grid_cells_y"] = c.grid_cells_y;
+    d["grid_cells_z"] = c.grid_cells_z;
+    d["grid_density_full"] = c.grid_density_full;
+    d["grid_edge_fade_cells"] = c.grid_edge_fade_cells;
+    d["grid_noise_scale"] = c.grid_noise_scale;
+    d["grid_noise_strength"] = c.grid_noise_strength;
+    d["grid_noise_wind"] = c.grid_noise_wind;
+    d["grid_noise_rise_per_s"] = c.grid_noise_rise_per_s;
+    d["grid_detail_scale"] = c.grid_detail_scale;
+    d["grid_wisp_strength"] = c.grid_wisp_strength;
+    d["light_multi_scatter"] = c.light_multi_scatter;
+    d["grid_raymarch_steps_near"] = c.grid_raymarch_steps_near;
+    d["grid_raymarch_steps_far"] = c.grid_raymarch_steps_far;
+    d["grid_raymarch_far_distance_m"] = c.grid_raymarch_far_distance_m;
+    d["grid_shadow_steps"] = c.grid_shadow_steps;
+    d["grid_shadow_distance_m"] = c.grid_shadow_distance_m;
+    return d;
+}
+
+godot::Array RgSimulation::update_tyre_smoke(const String& vehicle_name, double wetness, double dt_s, double ratio_cap, double size_boost) {
+    godot::Array out;
+    if (!tyre_smoke_cfg_ || !has_vehicle(vehicle_name)) return out;
+    const std::string name = session_->vehicle_desc().name;
+    if (telemetry_static_owner_ != session_.get() || telemetry_static_vehicle_ != name) {
+        telemetry_static_ = rg::telemetry_static(session_->vehicle_desc(), &session_->surface_table());
+        telemetry_static_owner_ = session_.get();
+        telemetry_static_vehicle_ = name;
+    }
+    const rg::FrameSnapshot& snap = frame_snapshot();
+    const std::vector<rg::TyreSmokeInput> inputs = rg::tyre_smoke_inputs(snap, telemetry_static_, wetness);
+    if (tyre_smoke_owner_ != session_.get() || tyre_smoke_wheels_.size() != inputs.size()) {
+        tyre_smoke_wheels_.assign(inputs.size(), rg::TyreSmokeWheel{});
+        tyre_smoke_owner_ = session_.get();
+    }
+    const rg::TyreSmokeShare share{ratio_cap, size_boost};
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+        const rg::TyreSmokeOutput o = tyre_smoke_wheels_[i].update(inputs[i], *tyre_smoke_cfg_, share, dt_s);
+        godot::Dictionary e;
+        e["intensity"] = o.intensity;
+        e["rate_per_s"] = o.rate_per_s;
+        e["amount_ratio"] = o.amount_ratio;
+        e["opacity"] = o.opacity;
+        e["size_scale"] = o.size_scale;
+        e["rgb"] = godot::Color(static_cast<float>(o.rgb[0]), static_cast<float>(o.rgb[1]), static_cast<float>(o.rgb[2]));
+        e["exit_speed_mps"] = o.exit_speed_mps;
+        e["lateral_centre"] = o.lateral_centre;
+        e["lateral_half"] = o.lateral_half;
+        e["hottest_c"] = o.hottest_c;
+        e["slip_power_w"] = inputs[i].slip_power_w;
+        e["puff"] = o.puff;
+        e["puff_particles"] = o.puff_particles;
+        e["puff_size_m"] = o.puff_size_m;
+        e["puff_opacity"] = o.puff_opacity;
+        out.push_back(e);
+    }
+    return out;
+}
+
+godot::String RgSimulation::load_tyre_spray(const godot::String& path) {
+    std::string err;
+    auto cfg = rg::load_tyre_spray_config(std::string(path.utf8().get_data()), &err);
+    if (!cfg) return godot::String::utf8(err.c_str());
+    tyre_spray_cfg_ = *cfg;
+    tyre_spray_wheels_.clear();
+    return {};
+}
+
+void RgSimulation::set_tyre_spray_override(double water_film_mm, double snow_depth_mm) {
+    tyre_spray_override_water_mm_ = water_film_mm;
+    tyre_spray_override_snow_mm_ = snow_depth_mm;
+}
+
+godot::Dictionary RgSimulation::get_tyre_spray_config() const {
+    godot::Dictionary d;
+    if (!tyre_spray_cfg_) return d;
+    godot::Array pools;
+    for (int m = 0; m < rg::kSprayMaterialCount; ++m) pools.push_back(rg::tyre_spray_pool(*tyre_spray_cfg_, static_cast<rg::SprayMaterial>(m)));
+    d["pools"] = pools;
+    d["scene_particle_budget"] = tyre_spray_cfg_->scene_particle_budget;
+    return d;
+}
+
+godot::Array RgSimulation::update_tyre_spray(double dt_s) {
+    godot::Array out;
+    if (!tyre_spray_cfg_ || !session_) return out;
+    const std::string name = session_->vehicle_desc().name;
+    if (telemetry_static_owner_ != session_.get() || telemetry_static_vehicle_ != name) {
+        telemetry_static_ = rg::telemetry_static(session_->vehicle_desc(), &session_->surface_table());
+        telemetry_static_owner_ = session_.get();
+        telemetry_static_vehicle_ = name;
+    }
+    const rg::FrameSnapshot& snap = frame_snapshot();
+    if (tyre_spray_owner_ != session_.get() || tyre_spray_wheels_.size() != snap.wheels.size()) {
+        tyre_spray_wheels_.assign(snap.wheels.size(), rg::TyreSprayWheel{});
+        std::vector<double> xs;
+        for (const auto& w : session_->vehicle_desc().wheels) xs.push_back(static_cast<double>(w.attachment_local.x));
+        tyre_spray_rear_ = rg::tyre_spray_rear_flags(xs);
+        tyre_spray_owner_ = session_.get();
+    }
+    std::vector<rg::TyreSprayInput> inputs = rg::tyre_spray_inputs(snap, telemetry_static_, tyre_spray_rear_);
+    for (rg::TyreSprayInput& in : inputs) {
+        if (tyre_spray_override_water_mm_ >= 0.0) in.water_film_mm = tyre_spray_override_water_mm_;
+        if (tyre_spray_override_snow_mm_ >= 0.0) in.snow_depth_mm = tyre_spray_override_snow_mm_;
+    }
+    for (std::size_t i = 0; i < inputs.size() && i < tyre_spray_wheels_.size(); ++i) {
+        const rg::TyreSprayOutput o = tyre_spray_wheels_[i].update(inputs[i], *tyre_spray_cfg_, dt_s);
+        godot::Dictionary e;
+        e["rear"] = inputs[i].rear;
+        e["surface"] = godot::String::utf8(inputs[i].surface.c_str());
+        godot::Array chans;
+        for (int m = 0; m < rg::kSprayMaterialCount; ++m) {
+            const rg::SprayChannel& c = o.ch[static_cast<std::size_t>(m)];
+            godot::Dictionary cd;
+            cd["name"] = godot::String(rg::spray_material_name(static_cast<rg::SprayMaterial>(m)));
+            cd["amount"] = c.amount;
+            cd["rate_per_s"] = c.rate_per_s;
+            cd["ratio"] = c.ratio;
+            cd["size_m"] = c.size_m;
+            cd["size_end_m"] = c.size_end_m;
+            cd["exit_speed_mps"] = c.exit_speed_mps;
+            cd["carry"] = c.carry;
+            cd["elevation_deg"] = c.elevation_deg;
+            cd["spread_deg"] = c.spread_deg;
+            cd["side"] = c.side;
+            cd["lifetime_s"] = c.lifetime_s;
+            cd["opacity"] = c.opacity;
+            cd["gravity_scale"] = c.gravity_scale;
+            cd["drag_per_s"] = c.drag_per_s;
+            cd["rgb"] = godot::Color(static_cast<float>(c.rgb[0]), static_cast<float>(c.rgb[1]), static_cast<float>(c.rgb[2]));
+            cd["pool"] = rg::tyre_spray_pool(*tyre_spray_cfg_, static_cast<rg::SprayMaterial>(m));
+            chans.push_back(cd);
+        }
+        e["channels"] = chans;
+        out.push_back(e);
+    }
+    return out;
+}
+
+godot::Array RgSimulation::allocate_tyre_smoke_budget(const godot::Array& cars) const {
+    godot::Array out;
+    if (!tyre_smoke_cfg_) return out;
+    std::vector<rg::TyreSmokeCar> in;
+    for (int i = 0; i < cars.size(); ++i) {
+        const godot::Dictionary c = cars[i];
+        rg::TyreSmokeCar car;
+        car.emitters = static_cast<int>(dict_number(c, "emitters", 4.0));
+        car.distance_m = dict_number(c, "distance_m", 0.0);
+        car.visible = c.has("visible") ? static_cast<bool>(c["visible"]) : true;
+        car.player = c.has("player") ? static_cast<bool>(c["player"]) : false;
+        in.push_back(car);
+    }
+    for (const rg::TyreSmokeShare& s : rg::allocate_tyre_smoke_budget(*tyre_smoke_cfg_, in)) {
+        godot::Dictionary e;
+        e["ratio_cap"] = s.ratio_cap;
+        e["size_boost"] = s.size_boost;
+        out.push_back(e);
+    }
+    return out;
+}
+
+godot::Dictionary RgSimulation::get_tyre_smoke_cabin(const godot::String& model_id, const godot::Vector3& lo, const godot::Vector3& hi) const {
+    godot::Dictionary d;
+    if (!tyre_smoke_cfg_) return d;
+    const double a[3] = {lo.x, lo.y, lo.z};
+    const double b[3] = {hi.x, hi.y, hi.z};
+    const rg::TyreSmokeBox box = rg::cabin_volume(a, b, rg::tyre_smoke_cabin(*tyre_smoke_cfg_, std::string(model_id.utf8().get_data())));
+    d["centre"] = godot::Vector3(static_cast<float>(box.centre[0]), static_cast<float>(box.centre[1]), static_cast<float>(box.centre[2]));
+    d["half"] = godot::Vector3(static_cast<float>(box.half[0]), static_cast<float>(box.half[1]), static_cast<float>(box.half[2]));
+    return d;
+}
 
 godot::String RgSimulation::apply_weather_cheat(const godot::Dictionary& v) {
     if (const godot::String why = cheat_blocked(session_.get(), weather_sky_); !why.is_empty()) return why;
@@ -1078,12 +1452,18 @@ godot::Dictionary RgSimulation::get_vehicle_powertrain(const String& vehicle_nam
     d["fuel_flow_g_s"] = static_cast<double>(p.fuel_flow_g_s);
     d["fuel_mass_kg"] = static_cast<double>(p.fuel_mass_kg);
     d["boost_bar"] = p.engines.empty()?0.0:static_cast<double>(p.engines[0].boost_bar);
-    d["drive_power_kw"] = static_cast<double>(p.drive_power_w / 1000.0);
+    d["drive_power_kw"] = static_cast<double>(p.drive_power_w / 1000.0); // tick mean of the ledger, low-passed (rg/drive_power.h)
+    d["drive_power_instant_kw"] = static_cast<double>(frame_snapshot().drive_power_instant_w / 1000.0);
     bool park_fitted = false;
     for (const auto& component : session_->vehicle_desc().powertrain.components)
         park_fitted = park_fitted || std::holds_alternative<ps::drivetrain::ParkLockDesc>(component.params);
     d["park_lock_fitted"] = park_fitted;
     d["park_lock_engaged"] = p.park_lock_engaged != 0;
+    {   // Check-engine lamp (damage model on a car with the thermal engine): lit while the damage changes what the physics does.
+        const rg::DamageReport dr = session_->damage_report();
+        d["check_engine_fitted"] = dr.present && dr.thermal && dr.enabled;
+        d["check_engine"] = dr.check_engine;
+    }
     // Automatic gearbox plan A1 (physics automatic_tcu): 0 manual, 1 automatic, 2 dual-clutch.
     d["transmission_kind"] = static_cast<int>(p.transmission_kind);
     d["transmission_selector"] = static_cast<int>(p.transmission_selector);
@@ -1244,6 +1624,11 @@ godot::Dictionary RgSimulation::get_vehicle_speed_limit(const String& vehicle_na
     d["kph"] = limit.kph;
     d["conditional"] = limit.conditional;
     d["osm_way_id"] = match.way_id;
+    const int rank = frame_snapshot().road_highway_rank;
+    d["highway_rank"] = rank;
+    // The class name the geo2map tier stands for (a *_link shares its parent's tier; the tiers below tertiary are single classes).
+    static const char* const kNames[] = {"track", "service", "living_street", "residential", "unclassified", "tertiary", "secondary", "primary", "trunk", "motorway"};
+    d["highway"] = String(rank >= 0 && rank <= 9 ? kNames[rank] : "");
     d["road_found"] = match.way_id != 0;
     return d;
 }
@@ -1294,6 +1679,7 @@ godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const 
     put(d, "rpm", m.rpm);
     put(d, "gear", m.gear);
     put(d, "crank_power_w", m.crank_power_w);
+    put(d, "crank_power_instant_w", m.crank_power_instant_w);
     put(d, "crank_torque_nm", m.crank_torque_nm);
     put(d, "boost_bar", m.boost_bar);
     put(d, "fuel_flow_g_s", m.fuel_flow_g_s);
@@ -1342,6 +1728,7 @@ godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const 
         put(e, "live_multiplier", w.live_multiplier);
         put(e, "visual_scale", w.visual_scale);
         put(e, "slip_speed_mps", w.slip_speed_mps);
+        put(e, "slip_power_w", w.slip_power_w);
         put(e, "burst", w.burst);
         put(e, "surface_c", w.surface_c);
         put(e, "bulk_c", w.bulk_c);
@@ -1353,6 +1740,38 @@ godot::Dictionary RgSimulation::get_telemetry(const String& vehicle_name) const 
         wheels.push_back(e);
     }
     d["wheels"] = wheels;
+    if (m.engine.present) {
+        const rg::TelemetryEngine& g = m.engine;
+        godot::Dictionary e;
+        e["sim_time_s"] = g.sim_time_s;
+        godot::Array ledger;
+        for (const rg::TelemetryLoss& l : g.ledger) {
+            godot::Dictionary row;
+            row["id"] = String(l.id.c_str());
+            row["group"] = String(l.group.c_str());
+            row["label"] = String(l.label.c_str());
+            row["energy_j"] = l.energy_j;
+            ledger.push_back(row);
+        }
+        e["ledger"] = ledger;
+        put(e, "drag_power_w", g.drag_power_w);
+        put(e, "metal_c", g.metal_c);
+        put(e, "thermostat_opening", g.thermostat_opening);
+        put(e, "fan_on", g.fan_on);
+        put(e, "fan_power_w", g.fan_power_w);
+        put(e, "radiator_heat_w", g.radiator_heat_w);
+        put(e, "wall_heat_w", g.wall_heat_w);
+        put(e, "friction_heat_w", g.friction_heat_w);
+        put(e, "coolant_flow_l_min", g.coolant_flow_l_min);
+        put(e, "charge_c", g.charge_c);
+        put(e, "exhaust_port_c", g.exhaust_port_c);
+        put(e, "turbine_inlet_c", g.turbine_inlet_c);
+        put(e, "exhaust_wall_c", g.exhaust_wall_c);
+        put(e, "wear_friction_scale", g.wear_friction_scale);
+        put(e, "radiator_ua_scale", g.radiator_ua_scale);
+        put(e, "fan_flow_scale", g.fan_flow_scale);
+        d["engine"] = e;
+    }
     return d;
 }
 
@@ -1750,7 +2169,29 @@ void RgSimulation::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("set_snow_depth_cm", "depth_cm"), &RgSimulation::set_snow_depth_cm);
     godot::ClassDB::bind_method(D_METHOD("normal_weather"), &RgSimulation::normal_weather);
     godot::ClassDB::bind_method(D_METHOD("load_wet_look", "path"), &RgSimulation::load_wet_look);
+    godot::ClassDB::bind_method(D_METHOD("load_snow_look", "path"), &RgSimulation::load_snow_look);
+    godot::ClassDB::bind_method(D_METHOD("get_snow_look_static"), &RgSimulation::get_snow_look_static);
+    godot::ClassDB::bind_method(D_METHOD("get_snow_look_at", "snow_mm", "water_mm", "air_temp_c"), &RgSimulation::get_snow_look_at);
     godot::ClassDB::bind_method(D_METHOD("get_wet_look", "dt_s"), &RgSimulation::get_wet_look);
+    godot::ClassDB::bind_method(D_METHOD("get_wind_godot"), &RgSimulation::get_wind_godot);
+    godot::ClassDB::bind_method(D_METHOD("load_tyre_smoke", "path"), &RgSimulation::load_tyre_smoke);
+    godot::ClassDB::bind_method(D_METHOD("get_tyre_smoke_config"), &RgSimulation::get_tyre_smoke_config);
+    godot::ClassDB::bind_method(D_METHOD("load_tyre_spray", "path"), &RgSimulation::load_tyre_spray);
+    godot::ClassDB::bind_method(D_METHOD("get_tyre_spray_config"), &RgSimulation::get_tyre_spray_config);
+    godot::ClassDB::bind_method(D_METHOD("update_tyre_spray", "dt_s"), &RgSimulation::update_tyre_spray);
+    godot::ClassDB::bind_method(D_METHOD("set_tyre_spray_override", "water_film_mm", "snow_depth_mm"), &RgSimulation::set_tyre_spray_override);
+    godot::ClassDB::bind_method(D_METHOD("update_tyre_smoke", "vehicle_name", "wetness", "dt_s", "ratio_cap", "size_boost"), &RgSimulation::update_tyre_smoke);
+    godot::ClassDB::bind_method(D_METHOD("allocate_tyre_smoke_budget", "cars"), &RgSimulation::allocate_tyre_smoke_budget);
+    godot::ClassDB::bind_method(D_METHOD("get_tyre_smoke_cabin", "model_id", "aabb_min", "aabb_max"), &RgSimulation::get_tyre_smoke_cabin);
+    godot::ClassDB::bind_method(D_METHOD("get_tyre_smoke_grids"), &RgSimulation::get_tyre_smoke_grids);
+    godot::ClassDB::bind_method(D_METHOD("get_tyre_smoke_cost"), &RgSimulation::get_tyre_smoke_cost);
+    godot::ClassDB::bind_method(D_METHOD("set_tyre_smoke_wetness", "wetness"), &RgSimulation::set_tyre_smoke_wetness);
+    godot::ClassDB::bind_method(D_METHOD("set_tyre_smoke_camera_distance", "distance_m"), &RgSimulation::set_tyre_smoke_camera_distance);
+    godot::ClassDB::bind_method(D_METHOD("set_tyre_smoke_player_cabin", "centre", "half"), &RgSimulation::set_tyre_smoke_player_cabin);
+    godot::ClassDB::bind_method(D_METHOD("clear_tyre_smoke"), &RgSimulation::clear_tyre_smoke);
+    godot::ClassDB::bind_method(D_METHOD("sync_tyre_smoke_world"), &RgSimulation::sync_tyre_smoke_world);
+    godot::ClassDB::bind_method(D_METHOD("add_tyre_smoke_test_building", "ahead_m", "half_width_m", "half_length_m", "height_m"), &RgSimulation::add_tyre_smoke_test_building);
+    godot::ClassDB::bind_method(D_METHOD("clear_tyre_smoke_test_building"), &RgSimulation::clear_tyre_smoke_test_building);
     godot::ClassDB::bind_method(D_METHOD("configure_traffic","density","radius","minimum","grip","maximum"), &RgSimulation::configure_traffic);
     godot::ClassDB::bind_method(D_METHOD("set_visible_traffic","ids"), &RgSimulation::set_visible_traffic);
     godot::ClassDB::bind_method(D_METHOD("update_traffic_render", "cars", "trucks", "planes", "report_visibility"), &RgSimulation::update_traffic_render);

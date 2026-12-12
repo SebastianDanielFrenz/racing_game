@@ -3,6 +3,18 @@
   "_comment": "Attribution list (PLAN.md R5). Data entries: attribution_text is the exact text the licence requires, from geo2map_engine docs/pipeline/README.md (section 5 table) and geo2map_data/SOURCES.md; the ASCII (c) of those files is written as the copyright sign. geo2map_datasets lists the exact 'Dataset' cells of that table an entry covers; tests/unit/test_credits.cpp fails when a table row is missing here. in_game=false: downloaded for a planned feature, shown in its own section.",
   "entries": [
     {
+      "id": "libopus_libogg",
+      "kind": "software",
+      "name": "libopus 1.5.2 and libogg 1.3.5 (Opus audio decoding for the radio)",
+      "provider": "Xiph.Org Foundation / Opus contributors",
+      "licence": "BSD-3-Clause",
+      "licence_url": "https://github.com/xiph/opus/blob/v1.5.2/COPYING",
+      "attribution_text": "Copyright (c) Xiph.Org Foundation, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Microsoft Corporation, Broadcom Corporation; libogg (c) Xiph.Org Foundation. BSD 3-clause licences, statically linked.",
+      "attribution_required": true,
+      "in_game": true,
+      "on_attribution_line": false
+    },
+    {
       "id": "beamng_earth_algorithms",
       "kind": "software",
       "name": "BeamNG.Earth procedural terrain algorithms",
@@ -53,6 +65,20 @@
       "on_attribution_line": true,
       "geo2map_datasets": ["DGM1, 1 m terrain heights (Mannheim/Viernheim strip)"],
       "note": "Corridor region; merged with the Hessen DGM1 at the state border."
+    },
+    {
+      "id": "dgm1_rlp",
+      "kind": "data",
+      "name": "DGM1 terrain heights (1 m), Rhine west bank (Ludwigshafen, Mainz side)",
+      "provider": "Landesamt für Vermessung und Geobasisinformation Rheinland-Pfalz (LVermGeoRP)",
+      "licence": "Datenlizenz Deutschland – Namensnennung – Version 2.0 (dl-de/by-2.0)",
+      "licence_url": "https://www.govdata.de/dl-de/by-2-0",
+      "attribution_text": "GeoBasis-DE / LVermGeoRP2023, GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]",
+      "attribution_required": true,
+      "in_game": true,
+      "on_attribution_line": true,
+      "geo2map_datasets": ["DGM1, 1 m terrain heights (Rhine west bank: Ludwigshafen, Mainz side)"],
+      "note": "Required text quoted from https://lvermgeo.rlp.de/geodaten-geoshop/open-data; the year is the data year of each file (2023 and 2026 editions are used), [Daten bearbeitet] because geo2map processes the heights. Used from the home r3 store on."
     },
     {
       "id": "osm",

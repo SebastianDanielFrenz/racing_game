@@ -48,6 +48,7 @@ CLASS_RULES = {
 # What a file cannot say about looks: block casting and cam-cover colour [AS].
 LOOKS = {
     "pico_i3_1l0_na": dict(block="aluminium", cover=(0.08, 0.08, 0.09)),
+    "city_i3_1l": dict(block="aluminium", cover=(0.14, 0.14, 0.15)),
     "ventura_v8_5l0_na": dict(block="cast_iron", cover=(0.12, 0.25, 0.55)),
     "runabout_i4_2l9_sv": dict(block="cast_iron", cover=(0.10, 0.10, 0.10)),
     "hyper_v8_one1_audio": dict(block="aluminium", cover=(0.55, 0.06, 0.05)),

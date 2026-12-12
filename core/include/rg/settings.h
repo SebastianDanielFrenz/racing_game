@@ -7,7 +7,7 @@
 //
 // Rule (owner, R5): no placebo controls. A key is in the schema only when the
 // game acts on it. Today: graphics.window_mode / vsync / max_fps,
-// camera.fov_deg, audio.master_volume / engine_volume / tyre_volume,
+// camera.fov_deg, audio.master_volume / engine_volume / tyre_volume / wind_volume,
 // map_data.store_dir and network.server_url. (Not here yet:
 // pin region, cache size; resolution
 // scale / FSR - the project renders with the Compatibility renderer, which has

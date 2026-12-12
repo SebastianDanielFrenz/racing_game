@@ -610,6 +610,26 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
         if(carving.contains("unpaved")&&!get_bool(carving,"unpaved",path,"road_carving",&cfg.road_carve_unpaved,err))return std::nullopt;
     }
 
+    if(root.contains("deck_end_fill")) {
+        const auto& de=root.at("deck_end_fill");
+        if(!require_object(de,path,"deck_end_fill",err))return std::nullopt;
+        if(de.contains("enabled")&&!get_bool(de,"enabled",path,"deck_end_fill",&cfg.deck_end_fill_enabled,err))return std::nullopt;
+        if(de.contains("fill_start_m")&&!get_number(de,"fill_start_m",path,"deck_end_fill",&cfg.deck_end_fill_start_m,err))return std::nullopt;
+        if(de.contains("fill_fade_m")&&!get_number(de,"fill_fade_m",path,"deck_end_fill",&cfg.deck_end_fill_fade_m,err))return std::nullopt;
+        if(de.contains("reach_m")&&!get_number(de,"reach_m",path,"deck_end_fill",&cfg.deck_end_fill_reach_m,err))return std::nullopt;
+        if(de.contains("forward_cos")&&!get_number(de,"forward_cos",path,"deck_end_fill",&cfg.deck_end_fill_forward_cos,err))return std::nullopt;
+        if(de.contains("strip_enabled")&&!get_bool(de,"strip_enabled",path,"deck_end_fill",&cfg.deck_strip_fill_enabled,err))return std::nullopt;
+        if(de.contains("strip_margin_m")&&!get_number(de,"strip_margin_m",path,"deck_end_fill",&cfg.deck_strip_margin_m,err))return std::nullopt;
+        if(de.contains("clearance_m")&&!get_number(de,"clearance_m",path,"deck_end_fill",&cfg.deck_strip_clearance_m,err))return std::nullopt;
+        if(de.contains("shoulder_m")&&!get_number(de,"shoulder_m",path,"deck_end_fill",&cfg.deck_strip_shoulder_m,err))return std::nullopt;
+        if(!(cfg.deck_strip_margin_m>=0&&cfg.deck_strip_margin_m<=10)){fail(err,path,"deck_end_fill.strip_margin_m must be in [0,10]");return std::nullopt;}
+        if(!(cfg.deck_strip_clearance_m>=0&&cfg.deck_strip_clearance_m<=20)){fail(err,path,"deck_end_fill.clearance_m must be in [0,20]");return std::nullopt;}
+        if(!(cfg.deck_strip_shoulder_m>=0&&cfg.deck_strip_shoulder_m<=10)){fail(err,path,"deck_end_fill.shoulder_m must be in [0,10]");return std::nullopt;}
+        if(!(cfg.deck_end_fill_start_m>=0&&cfg.deck_end_fill_start_m<=10)){fail(err,path,"deck_end_fill.fill_start_m must be in [0,10]");return std::nullopt;}
+        if(!(cfg.deck_end_fill_fade_m>=.1&&cfg.deck_end_fill_fade_m<=10)){fail(err,path,"deck_end_fill.fill_fade_m must be in [0.1,10]");return std::nullopt;}
+        if(!(cfg.deck_end_fill_reach_m>=0&&cfg.deck_end_fill_reach_m<=200)){fail(err,path,"deck_end_fill.reach_m must be in [0,200]");return std::nullopt;}
+        if(!(cfg.deck_end_fill_forward_cos>=-1&&cfg.deck_end_fill_forward_cos<=1)){fail(err,path,"deck_end_fill.forward_cos must be in [-1,1]");return std::nullopt;}
+    }
     if(root.contains("road_separation")) {
         const auto& sep=root.at("road_separation");
         if(!require_object(sep,path,"road_separation",err))return std::nullopt;
@@ -622,6 +642,17 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
     }
 
     // Optional terrain smoothing is validated before any tile work begins.
+    if(root.contains("terrain")) {
+        const auto& terrain=root.at("terrain");
+        if(!require_object(terrain,path,"\"terrain\"",err)) return std::nullopt;
+        if(terrain.contains("source")) {
+            std::string source;
+            if(!get_string(terrain,"source",path,"\"terrain\"",&source,err)) return std::nullopt;
+            if(source=="carved") cfg.terrain_source_carved=true;
+            else if(source=="game_carve") cfg.terrain_source_carved=false;
+            else {fail(err,path,"\"terrain\".\"source\" must be \"game_carve\" or \"carved\" (got \""+source+"\")");return std::nullopt;}
+        }
+    }
     if(root.contains("terrain_smoothing")) {
         const auto& smoothing=root.at("terrain_smoothing");
         if(!require_object(smoothing,path,"\"terrain_smoothing\"",err)) return std::nullopt;
@@ -735,6 +766,37 @@ std::optional<WorldConfig> load_world_config(const std::string& path, std::strin
             !get_bool(physics, "rank_by_time_to_reach", path, "\"physics\"", &cfg.physics.rank_by_time_to_reach,
                       err)) {
             return std::nullopt;
+        }
+        if (physics.contains("floor_catch")) {
+            const json& fc = physics["floor_catch"];
+            if (!fc.is_object()) {
+                fail(err, path, "\"physics.floor_catch\" must be an object");
+                return std::nullopt;
+            }
+            for (auto it = fc.begin(); it != fc.end(); ++it) {
+                const std::string& k = it.key();
+                if (k != "enabled" && k != "drop_m" && k != "no_contact_s" && k != "rewind_s" &&
+                    k != "stuck_no_contact_s" && k != "stuck_speed_mps") {
+                    fail(err, path, "unknown key \"physics.floor_catch." + k + "\"");
+                    return std::nullopt;
+                }
+            }
+            if (fc.contains("enabled") && !get_bool(fc, "enabled", path, "\"physics.floor_catch\"", &cfg.physics.floor_catch.enabled, err))
+                return std::nullopt;
+            struct F { const char* name; double* v; double lo, hi; };
+            for (const F& f : {F{"drop_m", &cfg.physics.floor_catch.drop_m, 1.0, 100000.0},
+                               F{"no_contact_s", &cfg.physics.floor_catch.no_contact_s, 0.0, 120.0},
+                               F{"rewind_s", &cfg.physics.floor_catch.rewind_s, 0.0, 15.0},
+                               F{"stuck_no_contact_s", &cfg.physics.floor_catch.stuck_no_contact_s, 0.0, 600.0},
+                               F{"stuck_speed_mps", &cfg.physics.floor_catch.stuck_speed_mps, 0.0, 50.0}}) {
+                if (!fc.contains(f.name)) continue;
+                if (!get_number(fc, f.name, path, "\"physics.floor_catch\"", f.v, err)) return std::nullopt;
+                if (!(*f.v >= f.lo) || *f.v > f.hi) {
+                    fail(err, path, std::string("\"physics.floor_catch.") + f.name + "\" must be in [" + std::to_string(f.lo) + ", " +
+                                        std::to_string(f.hi) + "] (got " + std::to_string(*f.v) + ")");
+                    return std::nullopt;
+                }
+            }
         }
         if (physics.contains("spawn_clearance_m")) {
             if (!get_number(physics, "spawn_clearance_m", path, "\"physics\"", &cfg.physics.spawn_clearance_m,

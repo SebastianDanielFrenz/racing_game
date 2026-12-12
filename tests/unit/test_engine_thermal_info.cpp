@@ -22,6 +22,7 @@ const std::string kRepo = RG_SOURCE_DIR;
 rg::SessionConfig config_for(const std::string& vehicle_path) {
     rg::SessionConfig config;
     config.vehicle_json_path = vehicle_path;
+    config.engine_cold_start = false; // the file's warm start is what these checks read
     config.surface_table_path = kRepo + "/external/physics_sim/data/surfaces/surfaces.json";
     return config;
 }

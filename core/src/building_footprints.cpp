@@ -146,6 +146,14 @@ bool BuildingFootprints::blocks_segment(double ax, double ay, double az, double 
     return false;
 }
 
+bool BuildingFootprints::region_empty(const double lo[3], const double hi[3]) const {
+    for (const Prism& p : prisms_) {
+        if (p.max_x < lo[0] || p.min_x > hi[0] || p.max_y < lo[1] || p.min_y > hi[1] || p.z_max < lo[2] || p.z_min > hi[2]) continue;
+        return false;
+    }
+    return true;
+}
+
 // -------------------------------------------------------- BuildingObstacles --
 
 namespace {
@@ -287,6 +295,20 @@ bool BuildingObstacles::ready(double x, double y) const {
     const auto key = tile_of(x, y);
     std::lock_guard<std::mutex> lock(mutex_);
     return tiles_.count(key) != 0;
+}
+
+bool BuildingObstacles::region_empty(const double lo[3], const double hi[3]) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& t : tiles_)
+        if (!t.second->region_empty(lo, hi)) return false;
+    return true;
+}
+
+bool BuildingObstacles::solid_at(double x, double y, double z, double probe_radius) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& t : tiles_)
+        if (t.second->near_point(x, y, z, probe_radius)) return true;
+    return false;
 }
 
 } // namespace rg

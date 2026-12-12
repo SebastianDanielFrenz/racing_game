@@ -29,6 +29,9 @@ add_executable(rg_unit_tests
   test_terrain_colours.cpp
   test_served_terrain_class.cpp
   test_road_surface.cpp
+  test_deck_end_fill.cpp
+  test_terrain_source.cpp
+  test_floor_catch.cpp
   test_soil_session.cpp
   test_road_tiers.cpp
   test_underpass_decks.cpp
@@ -78,10 +81,15 @@ add_executable(rg_unit_tests
   test_exposure.cpp
   test_climate.cpp
   test_wet_look.cpp
+  test_snow_look.cpp
+  test_tyre_smoke.cpp
+  test_tyre_spray.cpp
+  test_smoke_sim.cpp
   test_rail_meshes.cpp
   test_session_weather.cpp
   test_weather_authority.cpp
   test_weather_cheat.cpp
+  test_engine_cheat_soak.cpp
   test_crops.cpp
   test_field_index.cpp
   test_field_looks.cpp
@@ -142,10 +150,13 @@ add_executable(rg_unit_tests
   test_tc_owner_repro.cpp
   test_engine_thermal_info.cpp
   test_game_car_thermal.cpp
+  test_cold_start.cpp
   test_assist_info.cpp
   test_regen_info.cpp
   test_dashboard_info.cpp
   test_telemetry_model.cpp
+  test_drive_power.cpp
+  test_flat_ground_extent.cpp
   test_channel_mirror.cpp
   test_hyper_rear_travel.cpp
   test_hyper_power_jumps.cpp
@@ -159,6 +170,9 @@ add_executable(rg_unit_tests
   test_hybrid_selector.cpp
   test_hybrid_shift.cpp
   test_electric_mode.cpp
+  test_radio.cpp
+  test_opus_stream.cpp
+  test_loudness.cpp
 )
 
 target_link_libraries(rg_unit_tests

@@ -113,6 +113,10 @@ func _make_vehicle_visual() -> void:
 	_vehicle_visual.set("hidden_nodes", _hidden_nodes)
 	_chassis_root.add_child(_vehicle_visual)
 
+# The car's VehicleVisual (vehicle_visual.gd) or null: tyre_smoke.gd reads its wheel nodes and model.
+func get_vehicle_visual() -> Node3D:
+	return _vehicle_visual
+
 # The clickable cockpit of the shown car (cockpit_controls.gd), or null.
 func get_cockpit() -> Node3D:
 	return _vehicle_visual.get_cockpit() if _vehicle_visual != null else null

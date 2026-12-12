@@ -520,3 +520,38 @@ TEST_CASE("D1 cabin level table of every catalog car", "[.][diag][cabin_acoustic
         std::printf("%-22s wind %+6.2f dB (x%.3f)  tyre %+6.2f dB (x%.3f)\n", e.id.c_str(), l.wind_db, l.wind_gain, l.tyre_db, l.tyre_gain);
     }
 }
+
+TEST_CASE("G4 the garage hands each car the profile of its fitted audio system", "[cabin_acoustics][garage][car_speakers]") {
+    TempDirs d;
+    std::string err;
+    auto g = rg::Garage::open(config_for(d), &err);
+    INFO(err);
+    REQUIRE(g != nullptr);
+    const auto hyper = g->prepare_drive("car_hyper"); // stock audio_basic
+    REQUIRE(hyper.ok);
+    REQUIRE(hyper.speakers.has_value());
+    CHECK_FALSE(hyper.speakers->muted);
+    CHECK_FALSE(hyper.speakers->is_flat());
+    const double basic_hp = hyper.speakers->highpass_hz;
+    g->cleanup();
+    const auto sedan = g->prepare_drive("car_sedan"); // stock audio_system
+    REQUIRE(sedan.speakers.has_value());
+    CHECK(sedan.speakers->highpass_hz < basic_hp);
+    g->cleanup();
+    // the profile follows the FITTED part (G4a: sabotage = the catalog's stock part is used instead)
+    REQUIRE(g->begin_edit("car_sedan", &err));
+    REQUIRE(g->set_option("trim_audio", std::string("audio_hifi")).accepted);
+    REQUIRE(g->save(&err));
+    const auto hifi = g->prepare_drive("car_sedan");
+    REQUIRE(hifi.ok);
+    REQUIRE(hifi.speakers.has_value());
+    CHECK(hifi.speakers->is_flat());
+    g->cleanup();
+    REQUIRE(g->begin_edit("car_sedan", &err));
+    REQUIRE(g->set_option("trim_audio", std::string("removed")).accepted);
+    REQUIRE(g->save(&err));
+    const auto none = g->prepare_drive("car_sedan");
+    REQUIRE(none.speakers.has_value());
+    CHECK(none.speakers->muted);
+    g->cleanup();
+}

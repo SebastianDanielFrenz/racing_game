@@ -3,6 +3,13 @@
   "source": "Car damage model (2026-10-16; owner on PR #33: 'pushing far in excess of safe values should ruin a part quicker; getting oil up to 170 C within 3 minutes should not be possible because the engine breaks first', and 'an engine without a real working cooling solution should keep running, but then other parts will start failing and that might cause the engine to shut off'). Every number here is [AS] (chosen for play, not measured on a real engine). Each part has one health-to-function translation (effect, factor = scale_at_zero + (1 - scale_at_zero) x health): the cooling parts cost radiator conductance or fan air, the engine internals raise the engine's friction (more heat into the oil, less power) and seize below seize_below, which shuts the engine off until the car is repaired. Each rule wears its part at a rate read off its curve over the excess past the safe value ([excess K, health lost per second], linear between points and on along the last segment beyond the table): a few kelvin past the safe value cost a part over many minutes, far past it ruins the part in seconds. The coolant rules count from the car's own overheat warning (cooling_system warnings.overheat_c, 118 C for the class defaults and the hypercar), the oil rules from absolute oil temperatures: 135 C is the setup check's oil limit (data/cooling_systems/cooling_upgrades.json oil_limit_c: an engine oil keeps its film to about 130-140 C), so a car the setup check passes never wears its internals; the stock hypercar's full-throttle run settles at 110.8 C oil on a 35 C day. Rules apply in file order every simulation tick; a dwell timer resets as soon as its signal drops below the safe value. The calibration against the owner's 2 MW / 11 bar hypercar run is in docs/damage_model.md (tests/unit/test_damage_engine.cpp [.][damage][long]).",
   "report_below": 0.995,
   "save_interval_s": 5.0,
+  "check_engine": {
+    "friction_above": 1.05,
+    "radiator_ua_below": 0.9,
+    "fan_flow_below": 0.9,
+    "on_seized": true,
+    "source": "[AS] The check-engine lamp lights when the damage actually changes what the physics does: the engine friction factor past x1.05 (5 % more drag), the radiator conductance or the fan air below 0.9 of new (10 % less cooling), or a seized part. A part that has only started to wear (every factor still within those margins) does not light it; the damage warning text line is separate and unchanged."
+  },
   "parts": [
     {
       "id": "radiator",

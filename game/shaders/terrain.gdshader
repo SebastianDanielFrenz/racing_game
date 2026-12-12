@@ -24,7 +24,10 @@ global uniform int rg_surface_detail;   // 0 off (plain colours), 1 colour textu
 global uniform vec2 rg_origin_mod;      // render origin (session east, north) modulo 1024 m
 global uniform float rg_wetness;        // 0..1 (rg/wet_look.h)
 global uniform float rg_puddles;        // 0..1
-global uniform float rg_snow;           // 0..1 snow lying (rg/wet_look.h)
+global uniform float rg_snow;           // 0..1 snow lying (rg/wet_look.h, legacy linear cover)
+// Snow look of the ground class (rg/snow_look.h, data/world/snow_look.json): A = (cover, tracks, relief_scale, soften), B = (albedo rgb, roughness).
+global uniform vec4 rg_snow_ga;
+global uniform vec4 rg_snow_gb;
 global uniform float rg_grass_dryness;  // 0..1 the 30-day weather trend's dryness (fields plan F3b, rg/field_weather_trend.h)
 
 // A small ambient floor so the unlit side of a slope does not go black (no GI here).
@@ -202,20 +205,21 @@ void fragment() {
 		ALBEDO = albedo;
 		ROUGHNESS = rough;
 		SPECULAR = mix(0.0, mix(ground_wet_specular, wet_specular, max(wr, puddle)), max(wet, puddle));
-		// Snow lying (rg_snow, the physics snow pack under the car): patchy at first (the low spots of a coarse
+		// Snow lying (the physics snow pack of the ground class, grass; not the surface under the car): patchy at first (the low spots of a coarse
 		// noise), full white towards rg_snow 1; less on steep faces.
-		if (rg_snow > 0.0) {
-			float cover = rg_snow;
+		if (rg_snow_ga.x > 0.0) {
+			float cover = rg_snow_ga.x;
 			if (rg_surface_detail > 1) {
 				float sn = texture(surface_albedo, vec3(p / puddle_tile_m + vec2(0.11, 0.53), float(layer_macro)), 3.0).r;
-				float st = mean_colour(layer_macro).r + puddle_spread * (2.4 * rg_snow - 1.0);
-				cover = max(smoothstep(st + 0.03, st - 0.03, sn), smoothstep(0.8, 1.0, rg_snow));
+				float st = mean_colour(layer_macro).r + puddle_spread * (2.4 * rg_snow_ga.x - 1.0);
+				cover = max(smoothstep(st + 0.03, st - 0.03, sn), smoothstep(0.8, 1.0, rg_snow_ga.x));
 			}
 			cover *= smoothstep(0.55, 0.85, world_n.y);
-			ALBEDO = mix(ALBEDO, vec3(0.86, 0.88, 0.92), cover);
-			ROUGHNESS = mix(ROUGHNESS, 0.8, cover);
-			SPECULAR = mix(SPECULAR, 0.3, cover);
-			relief *= 1.0 - 0.7 * cover;
+			ALBEDO = mix(ALBEDO, rg_snow_gb.rgb, cover);
+			ROUGHNESS = mix(ROUGHNESS, rg_snow_gb.a, cover);
+			SPECULAR = mix(SPECULAR, mix(0.3, 0.5, step(rg_snow_gb.a, 0.4)), cover);
+			// Deep snow: a smooth raised surface (little texture relief, normals pulled to the geometric ones).
+			relief *= mix(1.0, rg_snow_ga.z, cover) * (1.0 - rg_snow_ga.w * cover);
 		}
 		if (local_uv && grid_spacing_m > 0.0) {
 			vec2 g = abs(mod(p + grid_spacing_m * 0.5, grid_spacing_m) - grid_spacing_m * 0.5);

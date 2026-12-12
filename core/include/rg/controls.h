@@ -240,7 +240,7 @@ private:
     [[nodiscard]] bool binding_suits(const Record& r, const ActionDef& a, const Binding& b, std::string* err) const;
     void make_custom(Record& r);
     void changed();
-    void evaluate_record(const Record& r, const PadSnapshot* pad, const InputSnapshot& in, ActionState& out) const;
+    void evaluate_record(const Record& r, const PadSnapshot* pad, const InputSnapshot& in, ActionState& out, bool advance_chords) const;
     ControlsLoadReport load_document(const std::string& json_text);
     void reset_records();
 
@@ -255,6 +255,10 @@ private:
     // Not thread-safe (the input layer runs on the main thread).
     mutable std::map<std::string, std::vector<std::vector<Binding>>> eff_cache_;
     mutable std::uint64_t eff_cache_revision_ = 0;
+    // Pad chords (Binding::modifier): per device record, per modifier button, whether it was down at the previous
+    // evaluate() and whether a chord used that hold (tap vs chord). Advanced by evaluate() only.
+    struct ChordHold { bool down = false; bool used = false; };
+    mutable std::map<std::string, std::map<int, ChordHold>> chord_state_;
 };
 
 } // namespace rg

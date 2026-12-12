@@ -30,6 +30,9 @@
 //    g2m::phys::PhysicsTerrainStreamer fills from TerrainModeConfig::fetch,
 //    and every tick attempt passes the clock-freeze gate first (try_step()).
 #pragma once
+
+#include "rg/drive_power.h"
+#include "rg/engine_soak.h"
 #include <array>
 #include <set>
 #include <tuple>
@@ -57,6 +60,7 @@
 #include "rg/walker.h"
 
 #include "ps/drivetrain/powertrain_state.h"
+#include "ps/drivetrain/energy_ledger.h"
 #include "ps/environment/surface_condition.h"
 #include "ps/io/surface_table.h"
 #include "ps/vehicle/vehicle_desc.h"
@@ -129,6 +133,11 @@ public:
 
 struct SessionConfig {
     std::string rolling_resistance_model = "quadratic";
+    // data/settings/engine_soak.json: how close to the air temperature an engine lump must be to follow a temperature cheat.
+    // Empty = the compiled default (25 K, [AS]).
+    std::string engine_soak_path;
+    // data/settings/hud_power.json: low-pass time constant of the HUD drive power (tick mean of the energy ledger). Empty = the compiled default (0.25 s).
+    std::string drive_power_path;
     std::string aero_map_selection_path; // startup-only game-owned CFD map selection
 
     double tick_rate_hz = 240.0;
@@ -186,6 +195,11 @@ struct SessionConfig {
     // Optional immutable, already-loaded definition for rebuilding a world.
     // Engine maps remain shared/const; each world creates fresh runtime state.
     std::shared_ptr<const ps::vehicle::VehicleDesc> vehicle_definition;
+    // A fresh Session is a fresh spawn: the engine thermal model (coolant, oil, block metal) starts cold-soaked at the
+    // environment's air temperature at the first tick, whatever the vehicle file's engine_thermal_start says (the files stay
+    // "warm" for the cooling-upgrade analysis and physics tests). false keeps the file's own start. A relocation, reset to
+    // spawn or flip of the same Session never resets the thermal state (World::reset_vehicle leaves it alone).
+    bool engine_cold_start = true;
     bool engine_map_cache_enabled = true; // Persistent simulated-engine maps, matching the physics demo.
     // Non-empty: the .psmaps cache directory to use (R6: a materialised garage setup lives outside
     // physics_sim's tree, so the path-derived default would put its cache in the work directory).
@@ -247,9 +261,16 @@ struct DamageReport {
     bool enabled = true;       // difficulty.mechanical_damage (Session::set_damage_enabled)
     bool seized = false;       // a part has seized the engine: ignition and starter held at 0 until a repair
     std::string seized_part;   // its id
+    bool check_engine = false; // the check-engine lamp: the damage changes what the physics does (check_engine_lit, damage.json "check_engine")
     DamageState state;
     DamageScales applied;      // what the physics was last given (1, 1, 1 = never called)
 };
+
+// The surface condition under one wheel (tyre spray): the water film, the snow pack's depth and the ice of its surface class.
+struct WheelSurfaceCondition {
+    double water_mm = 0, snow_depth_mm = 0, ice_mm = 0;
+};
+inline constexpr int kMaxConditionWheels = 8;
 
 // V8: the physics weather as of the last tick (WeatherSnapshot::installed false = no environment).
 struct WeatherSnapshot {
@@ -264,8 +285,34 @@ struct WeatherSnapshot {
     // Road clearing tiers (rg/road_tiers.h): the snow pack (mm water equivalent) of the physics classes road_t1 .. road_t6,
     // zeros unless the session runs road mode with physics.road_surfaces.tiers. The road shader's per-tier snow.
     std::array<double, 6> road_tier_snow_mm{};
+    std::array<double, 6> road_tier_water_mm{}; // the water film of the same classes (slush)
+    // The snow pack and water film of the ground class: the physics surface class of the land off the roads
+    // (physics.road_surfaces.off_road, "grass"). What the terrain shows - never the surface under the car.
+    double ground_snow_mm = 0, ground_water_mm = 0;
     int wheel_condition = 0;        // 0 dry, 1 damp, 2 wet, 3 snow
+    // Per wheel (first kMaxConditionWheels wheels, WheelDesc order): the condition of the surface under each tyre.
+    std::array<WheelSurfaceCondition, kMaxConditionWheels> wheel_conditions{};
 };
+
+// What the ground and road looks are drawn from (godot_ext get_wet_look; data/world/snow_look.json). The snow lying on the
+// ground and on each road tier comes from that class's own pack; only the wet film / puddle look follows the car.
+struct SurfaceLookInput {
+    double wheel_water_mm = 0, precip_mm_h = 0, air_temp_c = 15;
+    double ground_snow_mm = 0, ground_water_mm = 0;
+    std::array<double, 6> tier_snow_mm{}, tier_water_mm{};
+};
+inline SurfaceLookInput surface_look_input(const WeatherSnapshot& w) {
+    SurfaceLookInput in;
+    if (!w.installed) return in;
+    in.wheel_water_mm = w.wheel_water_mm;
+    in.precip_mm_h = w.precip_mm_h;
+    in.air_temp_c = w.air_temp_c;
+    in.ground_snow_mm = w.ground_snow_mm;
+    in.ground_water_mm = w.ground_water_mm;
+    in.tier_snow_mm = w.road_tier_snow_mm;
+    in.tier_water_mm = w.road_tier_water_mm;
+    return in;
+}
 
 struct WheelSnapshot {
     std::string name;
@@ -322,6 +369,11 @@ struct FrameSnapshot {
     ps::Motion chassis_motion{};
     std::vector<WheelSnapshot> wheels;
     ps::drivetrain::PowertrainSnapshot powertrain{};
+    // The powertrain energy ledger (cumulative J since the vehicle was created; telemetry Engine tab). Unhashed copy.
+    ps::drivetrain::PowertrainEnergy energy{};
+    // powertrain.drive_power_w in this snapshot is the HUD figure: the tick mean of the ledger (engine_out + electric_out), low-passed
+    // (rg/drive_power.h). The physics value (last substep clutch power, spikes in shifts) is kept here for the telemetry tab.
+    double drive_power_instant_w = 0.0;
     // Car-frame acceleration in g (physics_sim VehicleSnapshot::chassis, unhashed telemetry).
     ps::vehicle::ChassisTelemetry chassis{};
     // Tyre wear (parallel to `wheels`; empty with wear off, valid == false for a wheel without a wear model) and the
@@ -332,7 +384,13 @@ struct FrameSnapshot {
     WeatherSnapshot weather;
     TruckSnapshot truck;
     TrafficSnapshot traffic;
+    // Wake sources (position, velocity, WakeDesc) of this tick: the player's car first, then the sources handed to
+    // World::set_aero_wakes (truck, traffic within 200 m). The tyre smoke's wake trails (rg/wake_trail.h) read this.
+    std::vector<ps::aero::WakeSource> wakes;
     g2m::RoadSpeedMatch road_speed_limit{};
+    // OSM highway tier of the matched way (geo2map RoadSegment::rank: track 0, service 1, living_street 2, residential 3, unclassified 4,
+    // tertiary 5, secondary 6, primary 7, trunk 8, motorway 9; a *_link shares its parent's tier); -1 = no road matched.
+    int road_highway_rank = -1;
     WalkerSnapshot walker;
     // The FPV drone (state.active false = none). Positions session metres.
     FpvDroneState fpv;
@@ -343,6 +401,27 @@ struct FrameSnapshot {
     // set_road_ahead_wanted(true). Empty when not wanted, in the flat world,
     // or when the car is not on a road. Feeds the cinematic camera.
     std::vector<RoadPoint> road_ahead;
+};
+
+// One finished density grid handed to the renderer (tyre smoke S2, rg/smoke_runtime.h). The bytes live in the Session's
+// triple-buffered smoke frame and stay valid until the next read of the buffer; a caller must copy them before it reads
+// again. `origin` is in session coordinates; the renderer subtracts its floating origin.
+struct SmokeGridView {
+    bool valid = false, empty = true;
+    int car = 0;
+    double origin[3] = {0, 0, 0};
+    double cos_yaw = 1, sin_yaw = 0;
+    double cell_m = 0;
+    int nx = 0, ny = 0, nz = 0;
+    const std::uint8_t* rgba = nullptr; // nx*ny*nz*4, x fastest, then y, then z
+    std::size_t bytes = 0;
+};
+
+// Sim-thread cost of the last smoke tick (tyre smoke S2): the step, the splat/copy, and the SDF advance.
+struct TyreSmokeCost {
+    double sim_ms = 0, splat_ms = 0, sdf_ms = 0;
+    unsigned alive = 0, emitted = 0;
+    bool sdf_valid = false, sdf_building = false;
 };
 
 // Terrain streaming state (R2.2 R4), plain values. Each field is its own
@@ -370,6 +449,7 @@ struct StreamingStatus {
     std::uint64_t fill_misses = 0;
     std::uint64_t nodata_fills = 0;
     std::uint64_t falls = 0;
+    std::uint64_t floor_catches = 0; // FloorCatch relocations (rg/floor_catch.h)
 
     // ps::World's TileManager, after the last stepped tick.
     std::uint64_t resident_tiles = 0;
@@ -416,6 +496,9 @@ struct StreamingStatus {
 // matters).
 extern const char* const kControlChannelNames[];
 extern const std::size_t kControlChannelCount;
+
+class ISmokeStaticSource;
+struct SmokeHost;
 
 class Session {
 public:
@@ -487,6 +570,16 @@ public:
     void set_snow_depth_m(double depth_m);
     void restore_normal_weather();
     [[nodiscard]] bool weather_cheat_active() const { return cheat_active_.load(std::memory_order_relaxed); }
+    // A "Change car" builds a new Session; the cheat the player set belongs to the game, not to the old Session. The holder
+    // takes the carry from the old Session (any thread) and gives it to the new one before its first step, so a car spawned
+    // under an active cheat soaks at the cheated air. restore_weather_cheat queues the same requests the panel would.
+    struct WeatherCheatCarry {
+        std::optional<ps::environment::WeatherPresetDesc> preset;
+        std::optional<double> snow_depth_m;
+        [[nodiscard]] bool empty() const { return !preset && !snow_depth_m; }
+    };
+    [[nodiscard]] WeatherCheatCarry weather_cheat_carry() const;
+    void restore_weather_cheat(const WeatherCheatCarry& carry);
     bool weather_installed() const { return weather_installed_; }
     // The weather now, read on the caller's thread: only while the real-time loop is NOT running (tests); the loop
     // publishes the same in FrameSnapshot::weather.
@@ -839,6 +932,27 @@ public:
     [[nodiscard]] const ps::vehicle::VehicleDesc& vehicle_desc() const { return vehicle_desc_; }
     [[nodiscard]] const ps::io::SurfaceTable& surface_table() const { return *surface_table_; }
 
+    // --- Tyre smoke (RACE-17, S2): the puff simulation and the splat run on the stepping thread, one render frame behind.
+    // load_tyre_smoke(data/world/tyre_smoke.json) loads the strict config and (re)builds the runtime; it returns "" or the
+    // loader error. set_tyre_smoke_external_source adds a static-world SDF source next to the physics world (the game's
+    // building footprints); any thread, consumed at the next smoke tick. set_tyre_smoke_wetness is the visual wetness the
+    // law suppresses smoke with (0..1). The renderer reads the finished grids through tyre_smoke_grid_count/view; those
+    // read the lock-free triple buffer and never block the stepping thread.
+    std::string load_tyre_smoke(const std::string& path);
+    void set_tyre_smoke_external_source(ISmokeStaticSource* source);
+    void set_tyre_smoke_wetness(double wetness);
+    // Camera distance to the smoking car, for the grid cell LOD (any thread; consumed at the next smoke tick).
+    void set_tyre_smoke_camera_distance(double distance_m);
+    // The car's cabin box in its body frame (x forward, y left, z up), measured by the renderer from the body's mesh
+    // bounds. Overrides the default cabin (the collision hull is lower than the roof, so it is not a safe substitute).
+    void set_tyre_smoke_player_cabin(const double centre[3], const double half[3]);
+    // Clears the puff pool and publishes an empty grid (a respawn / scenario change must not keep old smoke).
+    void clear_tyre_smoke();
+    [[nodiscard]] bool tyre_smoke_ready() const;
+    [[nodiscard]] TyreSmokeCost tyre_smoke_cost() const;
+    [[nodiscard]] int tyre_smoke_grid_count();
+    void tyre_smoke_grid_view(int index, SmokeGridView& out);
+
     // Owned by Session so godot_ext's chase-camera wrapper has somewhere to
     // keep it (PLAN.md 11.3: "only the active camera rebases") without
     // needing its own copy of the threshold/state logic - the camera script
@@ -904,6 +1018,11 @@ private:
     void finish_relocation();     // stepping thread, gate ready at the target
     void post_step(bool from_loop);
     [[nodiscard]] FrameSnapshot capture_frame_snapshot() const;
+    // Tyre smoke S2: one smoke tick on the stepping thread, using the just-captured frame. No-op without a configured
+    // runtime or vehicle. Presentation only: reads the snapshot, never writes physics.
+    void update_tyre_smoke(const FrameSnapshot& frame);
+    [[nodiscard]] double sample_ground_height(double x, double y) const;
+    static double smoke_ground_height_cb(const void* ctx, double x, double y);
 
     void update_traffic(bool clear=false);
     // follow_id/obstacle_* record WHAT the cached caps came from (stuck detector, traffic_stuck.h); route_cap is the
@@ -916,6 +1035,7 @@ private:
     double traffic_stuck_summary_time_=0;
     void note_stuck_events(const std::vector<std::uint64_t>& declared,double now);
     std::vector<TrafficActor> traffic_actors_;
+    std::vector<ps::aero::WakeSource> published_wakes_; // what set_aero_wakes was last given (sim thread), copied into the snapshot
     std::thread traffic_worker_;
     std::atomic<bool> traffic_cancel_{false},traffic_done_{false};
     std::mutex traffic_mutex_;
@@ -960,9 +1080,23 @@ private:
     std::optional<ps::environment::WeatherPresetDesc> natural_weather_; // the last set_weather preset (stepping thread)
     std::optional<ps::environment::ConditionCheckpoint> cheat_checkpoint_; // stepping thread
     std::atomic<bool> cheat_active_{false};
+    // A soaked engine follows a temperature cheat (engine_soak.h): the air temperature before the cheat took effect, kept until
+    // the next step has produced the new one (stepping thread).
+    EngineSoakSettings soak_settings_;
+    // HUD drive power (rg/drive_power.h): updated once per tick by capture_frame_snapshot (stepping thread).
+    mutable DrivePowerFilter drive_power_filter_;
+    mutable std::uint64_t drive_power_tick_ = ~std::uint64_t{0};
+    DrivePowerSettings drive_power_settings_;
+    std::optional<double> soak_old_air_c_;
+    // A user-driven temperature change also arrives as a plain weather PRESET (the menu's temperature slider -> WeatherSync ->
+    // set_weather, ramped over seconds): the air is followed tick by tick until this tick, not only once.
+    std::uint64_t soak_follow_until_tick_ = 0;
+    void note_air_before_cheat();
+    void follow_cheat_air_change();
     // Live physics weather overrides (stepping thread): id and the environment time it is fully ramped in.
     std::vector<std::pair<int, double>> weather_overrides_;
-    std::mutex weather_mutex_;
+    mutable std::mutex weather_mutex_;
+    WeatherCheatCarry held_cheat_; // what the player's cheat holds now (weather_mutex_)
     WeatherRequests weather_requests_;
     std::atomic<bool> weather_pending_{false};
     // Damage model (stepping thread), its published report (mutex) and a pending repair.
@@ -1021,6 +1155,8 @@ private:
     std::atomic<std::uint64_t> fpv_spawned_{0}, fpv_despawned_{0}, fpv_spawn_failed_{0};
     std::atomic<std::uint64_t> walker_spawned_{0}, walker_entered_{0}, walker_enter_refused_{0}, walker_despawned_{0},
         walker_spawn_failed_{0};
+    mutable std::int64_t road_rank_way_ = 0;       // cache of the highway tier lookup for the matched way (stepping thread)
+    mutable int road_rank_value_ = -1;
     OrientedRect walker_footprint_{};      // latest own-car footprint (stepping thread)
     bool walker_can_enter_ = false;
     double walker_enter_distance_m_ = 0.0;
@@ -1042,6 +1178,7 @@ private:
         std::atomic<std::uint64_t> fill_misses{0};
         std::atomic<std::uint64_t> nodata_fills{0};
         std::atomic<std::uint64_t> falls{0};
+        std::atomic<std::uint64_t> floor_catches{0};
         std::atomic<std::uint64_t> resident_tiles{0};
         std::atomic<std::uint64_t> starved_tiles{0};
         std::atomic<std::uint64_t> relief_overflow{0};
@@ -1075,6 +1212,11 @@ private:
     bool in_freeze_ = false; // stepping thread only
 
     ps_godot::TripleBuffer<FrameSnapshot> snapshot_buffer_;
+    // Tyre smoke S2 (rg/smoke_runtime.h inside SmokeHost, session.cpp): the sim and splat run on this stepping thread.
+    std::unique_ptr<SmokeHost> smoke_host_;
+    std::atomic<ISmokeStaticSource*> smoke_external_source_{nullptr};
+    std::atomic<double> smoke_wetness_{0.0};
+    std::atomic<double> smoke_camera_distance_{0.0};
     ps_godot::PoseHistory pose_history_; // pushed by the loop thread (post_step), sampled by the render thread
     std::vector<ps::Pose> pose_history_scratch_{1};           // loop thread only
     std::vector<std::uint8_t> pose_history_teleport_{0};     // loop thread only

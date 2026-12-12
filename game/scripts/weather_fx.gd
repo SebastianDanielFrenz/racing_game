@@ -18,6 +18,8 @@ var _snow: GPUParticles3D
 var _cfg: Dictionary = {}
 var _ok := false
 var _last_origin := Vector3.ZERO
+var _snow_look := PackedFloat32Array()
+const SNOW_LOOK_RESPONSE_S := 2.0
 
 func _ready() -> void:
 	process_priority = 50
@@ -28,6 +30,12 @@ func _ready() -> void:
 	if err != "":
 		push_warning("weather_fx: " + err)
 		return
+	if simulation.has_method("load_snow_look"):
+		var serr: String = simulation.load_snow_look(SurfaceMaterials.data_dir().path_join("world/snow_look.json"))
+		if serr != "":
+			push_warning("weather_fx: " + serr)
+		else:
+			SurfaceMaterials.set_snow_look_static(simulation.get_snow_look_static())
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
 	_cfg = parsed.get("particles", {}) if parsed is Dictionary else {}
 	_rain = _make_particles(false)
@@ -70,23 +78,21 @@ func _make_particles(snow: bool) -> GPUParticles3D:
 		m.particle_flag_align_y = true
 	p.process_material = m
 	var mesh := QuadMesh.new()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.vertex_color_use_as_albedo = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# A shader (shaders/rain_snow.gdshader) instead of a StandardMaterial3D: the same unshaded billboards plus the car's cabin
+	# cull (cabin_cull.gdshaderinc), so rain and snow never fall into the interior (RACE-17).
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/rain_snow.gdshader")
 	var col: Array = _vec("flake_color" if snow else "drop_color", [1.0, 1.0, 1.0, 0.5])
-	mat.albedo_color = Color(col[0], col[1], col[2], col[3])
+	mat.set_shader_parameter("albedo", Color(col[0], col[1], col[2], col[3]))
 	if snow:
 		var s := float(_cfg.get("flake_size_m", 0.035))
 		mesh.size = Vector2(s, s)
-		mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		mat.set_shader_parameter("fixed_y", false)
 	else:
 		var size: Array = _vec("drop_size_m", [0.012, 0.55])
 		mesh.size = Vector2(size[0], size[1])
 		# Streak faces the camera about its own (velocity-aligned) axis.
-		mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
-		mat.billboard_keep_scale = true
+		mat.set_shader_parameter("fixed_y", true)
 	mesh.material = mat
 	p.draw_pass_1 = mesh
 	add_child(p)
@@ -98,6 +104,16 @@ func _process(delta: float) -> void:
 	wet_look = simulation.get_wet_look(delta)
 	SurfaceMaterials.set_wet(float(wet_look.get("wetness", 0.0)), float(wet_look.get("puddles", 0.0)), float(wet_look.get("snow", 0.0)))
 	SurfaceMaterials.set_tier_snow(wet_look.get("tier_snow", PackedFloat32Array()))
+	# Snow look: smoothed with the wet look's time constant (the film under wheel 0 jumps when it leaves the ground).
+	var target: PackedFloat32Array = wet_look.get("snow_look", PackedFloat32Array())
+	if target.size() > 0:
+		if _snow_look.size() != target.size():
+			_snow_look = target.duplicate()
+		else:
+			var a := 1.0 - exp(-delta / SNOW_LOOK_RESPONSE_S)
+			for i in target.size():
+				_snow_look[i] += (target[i] - _snow_look[i]) * a
+		SurfaceMaterials.set_snow_look(_snow_look)
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null:
 		return

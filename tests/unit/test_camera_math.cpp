@@ -41,18 +41,19 @@ rg::CarKinematics car_at(double x, double y, double speed, double heading_rad) {
 
 TEST_CASE("camera math: the view cycle", "[camera_math]") {
     using rg::DriveView;
-    // The default (driving) cycle: chase -> bumper -> cockpit -> orbit -> chase; the cinematic view is not reachable.
+    // The default (driving) cycle: chase -> bumper -> cockpit -> chase; neither the orbit (owner 2026-12-10) nor the cinematic view is reachable.
     std::set<int> seen;
     DriveView v = DriveView::Chase;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 3; ++i) {
         seen.insert(static_cast<int>(v));
         v = rg::next_drive_view(v);
     }
-    CHECK(seen.size() == 4);
+    CHECK(seen.size() == 3);
     CHECK_FALSE(seen.count(static_cast<int>(DriveView::Cinematic)));
+    CHECK_FALSE(seen.count(static_cast<int>(DriveView::Orbit)));
     CHECK(v == DriveView::Chase);
     CHECK(rg::next_drive_view(DriveView::Chase) == DriveView::Bumper);
-    CHECK(rg::next_drive_view(DriveView::Orbit) == DriveView::Chase);
+    CHECK(rg::next_drive_view(DriveView::Orbit) == DriveView::Bumper); // a remembered orbit view counts as chase
     CHECK(rg::next_drive_view(DriveView::Cinematic) == DriveView::Bumper); // a remembered cinematic view counts as chase
 
     // The Tab key.
@@ -79,8 +80,8 @@ TEST_CASE("camera math: camera contexts", "[camera_math]") {
     using rg::DriveView;
     const rg::CameraContexts c = rg::default_camera_contexts();
 
-    // driving: four views, no cinematic, no drift
-    CHECK(c.driving.views.size() == 4);
+    // driving: three views, no orbit, no cinematic, no drift
+    CHECK(c.driving.views.size() == 3);
     CHECK_FALSE(c.driving.idle_drift);
     DriveView v = DriveView::Chase;
     for (int i = 0; i < 12; ++i) {
@@ -88,7 +89,7 @@ TEST_CASE("camera math: camera contexts", "[camera_math]") {
         CHECK(v != DriveView::Cinematic);
     }
     CHECK(rg::allowed_drive_view(DriveView::Cinematic, c.driving) == DriveView::Chase);
-    CHECK(rg::allowed_drive_view(DriveView::Orbit, c.driving) == DriveView::Orbit);
+    CHECK(rg::allowed_drive_view(DriveView::Orbit, c.driving) == DriveView::Chase);
 
     // spectating: all five, cinematic reachable, drift on
     CHECK(c.spectating.views.size() == 5);

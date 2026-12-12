@@ -1,0 +1,20 @@
+{
+  "format": "rg.radio_logos/1",
+  "source": "Generated vector logos for the radio's stations and Auto moods (no real brands): the glyph is drawn by game/scripts/radio_logo.gd from primitives. id = the logo id of data/radio/stations.json; label = the short word under the glyph (<= 11 characters); frame: circle for a mood (Auto), square for a station.",
+  "logos": {
+    "apex":             {"glyph": "chevron",  "label": "APEX FM",     "frame": "square"},
+    "night":            {"glyph": "crescent", "label": "NIGHTSHIFT",  "frame": "square"},
+    "redline":          {"glyph": "gauge",    "label": "REDLINE 220", "frame": "square"},
+    "sideways":         {"glyph": "skid",     "label": "SIDEWAYS",    "frame": "square"},
+    "downtown":         {"glyph": "skyline",  "label": "DOWNTOWN",    "frame": "square"},
+    "favourites":       {"glyph": "star",     "label": "GARAGE MIX",  "frame": "square"},
+    "mood_drift":       {"glyph": "skid",     "label": "AUTO DRIFT",  "frame": "circle"},
+    "mood_city_insane": {"glyph": "burst",    "label": "AUTO RUSH",   "frame": "circle"},
+    "mood_autobahn":    {"glyph": "arrows",   "label": "AUTO FAST",   "frame": "circle"},
+    "mood_night":       {"glyph": "crescent", "label": "AUTO NIGHT",  "frame": "circle"},
+    "mood_city":        {"glyph": "skyline",  "label": "AUTO CITY",   "frame": "circle"},
+    "mood_open_road":   {"glyph": "road",     "label": "AUTO ROAD",   "frame": "circle"},
+    "mood_spirited":    {"glyph": "hairpin",  "label": "AUTO SPORT",  "frame": "circle"},
+    "mood_parked":      {"glyph": "park",     "label": "AUTO PARKED", "frame": "circle"}
+  }
+}

@@ -1,7 +1,7 @@
 {
   "format": "rg.camera_views/1",
   "note": "Which views the view key cycles through, per camera context (rg::CameraContext, core/include/rg/camera_math.h). DRIVING is the default: the player sits in a vehicle, the cinematic roadside camera is not offered and the orbit view holds still. SPECTATING (watching a helper at work, a replay) offers every view and the orbit view drifts as a turntable after 2.5 s without input. The cycle follows the order of the views in the engine (chase, bumper, cockpit, orbit, cinematic), not the order written here.",
-  "driving": { "views": ["chase", "bumper", "cockpit", "orbit"], "idle_drift": false },
+  "driving": { "views": ["chase", "bumper", "cockpit"], "idle_drift": false },
   "spectating": { "views": ["chase", "bumper", "cockpit", "orbit", "cinematic"], "idle_drift": true },
-  "sources": { "all": "AS: owner 2026-11-02 (planner brief): no rotating cinematic camera and no orbit idle drift while driving; both stay for a spectating context" }
+  "sources": { "all": "AS: owner 2026-11-02 (planner brief): no rotating cinematic camera and no orbit idle drift while driving; both stay for a spectating context; owner 2026-12-10: the orbit view is removed from the driving cycle (stays for spectating)" }
 }

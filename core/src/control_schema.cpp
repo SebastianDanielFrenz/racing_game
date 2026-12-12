@@ -156,6 +156,14 @@ std::optional<ActionSchema> ActionSchema::parse(const std::string& json_text, co
                 return std::nullopt;
             }
             a.button_mode = mode == "edge" ? ButtonMode::Edge : ButtonMode::Held;
+            const auto hold = e.find("hold_s");
+            if (hold != e.end()) {
+                if (!hold->is_number() || !(hold->get<double>() >= 0.0) || hold->get<double>() > 10.0) {
+                    fail(err, origin, where + " (" + a.id + "): \"hold_s\" must be a number in 0..10");
+                    return std::nullopt;
+                }
+                a.hold_s = hold->get<double>();
+            }
         } else {
             std::string range;
             if (!detail::get_string(e, "range", range) || (range != "signed" && range != "unit" && range != "delta")) {

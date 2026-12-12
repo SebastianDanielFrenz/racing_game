@@ -53,6 +53,11 @@ bool DriverActions::submit(ActionEvent event) {
         const bool down = event.value != 0;
         const bool edge = down && !held_[static_cast<std::size_t>(index)];
         held_[static_cast<std::size_t>(index)] = down;
+        if (hold_need_s_[static_cast<std::size_t>(index)] > 0) {
+            // Timed in advance(): the press fires when the level has been down long enough.
+            if (!down) { hold_time_s_[static_cast<std::size_t>(index)] = 0; hold_fired_[static_cast<std::size_t>(index)] = false; }
+            return true;
+        }
         if (!edge) return true;
         event.kind = DriverActionKind::Press;
     }
@@ -312,8 +317,28 @@ void DriverActions::configure_cabin(const CabinConfig& c) {
     cabin_configured_ = true;
 }
 
+void DriverActions::set_hold_requirement(std::string_view id, double seconds) {
+    const int index = slot(id);
+    if (index < 0) return;
+    hold_need_s_[static_cast<std::size_t>(index)] = std::isfinite(seconds) && seconds > 0 ? seconds : 0;
+    hold_time_s_[static_cast<std::size_t>(index)] = 0;
+    hold_fired_[static_cast<std::size_t>(index)] = false;
+}
+
 void DriverActions::advance(const VehicleContext& context, ChannelSink& sink, double dt) {
     if (!std::isfinite(dt) || dt < 0) dt = 0;
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        if (hold_need_s_[i] <= 0) continue;
+        if (!held_[i] || !context.driving_enabled) { hold_time_s_[i] = 0; hold_fired_[i] = false; continue; }
+        hold_time_s_[i] += dt;
+        if (!hold_fired_[i] && hold_time_s_[i] >= hold_need_s_[i]) {
+            hold_fired_[i] = true;
+            ActionEvent press;
+            press.id = std::string(ids[i]);
+            press.kind = DriverActionKind::Press;
+            pending_.push_back(std::move(press));
+        }
+    }
     if (manual_exit_pending_) {
         // Second half of the hybrid manual-mode exit; anything else touching gear_request in the meantime cancels it.
         manual_exit_elapsed_s_ += dt;
@@ -458,6 +483,15 @@ ControlState DriverActions::state(std::string_view id, const DriverSnapshot& sna
         out.label = selector_display(snapshot);
         out.lamp_state = snapshot.transmission_kind;
         out.colour_role = !out.fitted ? "off" : snapshot.transmission_sport ? "sport" : "normal";
+    } else if (id == "check_engine") {
+        // Lit while the damage actually changes the physics (DamageReport::check_engine); amber like the other warnings.
+        out.fitted = snapshot.check_engine_fitted;
+        out.enabled = out.fitted;
+        out.active = out.fitted && snapshot.check_engine;
+        out.value = out.active ? 1 : 0;
+        out.lamp_segments = out.active ? 1 : 0;
+        out.label = out.active ? "CHECK ENGINE" : "";
+        out.colour_role = out.active ? "warning" : "off";
     } else if (id == "epb") {
         out.fitted = snapshot.epb_fitted;
         out.enabled = out.fitted;

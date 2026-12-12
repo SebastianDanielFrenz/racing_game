@@ -83,6 +83,13 @@ func get_cockpit_mouse() -> Node:
 	var mouse = common.get("mouse") if common != null else null
 	return mouse if mouse != null and is_instance_valid(mouse) else null
 
+# Wheel nodes (entries {susp, steer, wheel, ...}) and the model root, for tyre_smoke.gd.
+func get_wheel_entries() -> Array:
+	return _wheel_nodes
+
+func get_model_root() -> Node3D:
+	return _model_root
+
 func model_loaded() -> bool:
 	return _load_ok
 
@@ -196,6 +203,10 @@ func _load_model() -> void:
 		print("rg_godot vehicle_visual.gd: merged %d static surfaces into %d, kept %d, %d small cockpit parts without shadow, %d shadow surfaces in %d proxies" % [
 			merged["merged_surfaces"], merged["merged_into"], merged["kept_surfaces"], merged["small_parts_shadow_off"],
 			merged["shadow_surfaces_proxied"], merged["shadow_proxies"]])
+	# Live rear-view mirror for a model with a rear_mirror_glass surface and a socket_rear_mirror (rear_mirror.gd).
+	var mirror: Node = preload("res://scripts/rear_mirror.gd").attach_to(_model_root, vehicle_name)
+	if mirror != null:
+		print("rg_godot vehicle_visual.gd: live rear mirror attached")
 	print("rg_godot vehicle_visual.gd: loaded model ", model_absolute_path)
 
 # Paints the model's `paint` and `rim_*` materials with the setup's colours and styles paint,

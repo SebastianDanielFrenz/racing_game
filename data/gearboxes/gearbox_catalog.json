@@ -16,6 +16,19 @@
       "description": "Long gearing and a tall overdrive fifth for low engine speed at motorway pace. Light and efficient, built for everyday engines."
     },
     {
+      "id": "city_5mt",
+      "name": "City 5-speed manual",
+      "kind": "manual",
+      "focus": "economy",
+      "gear_type": "helical",
+      "synchro": "cone",
+      "rating_nm": 130,
+      "mass_kg": 28,
+      "mass_source": "[AS] a very small transverse 5-speed manual without its differential weighs about 26-32 kg (city cars, recalled, no citation fetched); 28 kg used.",
+      "file": "external/physics_sim/data/gearboxes/city_5mt.json",
+      "description": "A small, light five-speed for city-car engines up to 130 N·m."
+    },
+    {
       "id": "econ_6mt_overdrive",
       "name": "Economy 6-speed overdrive manual",
       "kind": "manual",

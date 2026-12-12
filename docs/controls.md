@@ -47,7 +47,7 @@ Assists (physics_sim assist unit): the action `traction_control` (key F4) steps 
 
 Launch control (physics_sim assists I4/I7b): the action `toggle_launch_control` (key L) flips the `assist.launch_control` channel from its CURRENT value (`rg::toggled_launch_control`; a car without launch control ignores it). A drive-mode change also writes the mode's defaults into `assist.traction_control` and `assist.launch_control` itself (assists I7c; car_hyper_n2o: launch control on in SPORT, off in ECO and NORMAL), and the Session adopts those writes after the tick (`rg/channel_mirror.h`), so the HUD lamps follow without a key press and a key press made meanwhile wins.
 
-ABS and ESC (assists I5 part 2 / I6, 2026-10-18): the action `toggle_abs` (key F2) flips `assist.abs` from its current value (`rg::toggled_abs`) and `cycle_esc` (key F3) steps `assist.esc` through the ESC modes the unit offers (Off, On, Sport; `rg::next_esc_mode`). A car without the block (1970s and older cars have neither, the 1990s ones ABS only) ignores the key; no pad default exists (every free paddle button is taken). The dash/HUD lamps read the channel state, so a switched-off ABS shows `ABS OFF` and ESC shows `ESC OFF` / `ESC ON` / `ESC SPORT`.
+ABS and ESC (assists I5 part 2 / I6, 2026-10-18): the action `toggle_abs` (key F2) flips `assist.abs` from its current value (`rg::toggled_abs`) and `cycle_esc` (key F3) steps `assist.esc` through the ESC modes the unit offers (Off, On, Sport; `rg::next_esc_mode`). Holding: `toggle_abs` carries `"hold_s": 0.6` in actions.json (a generic per-action option for buttons, any binding, keyboard or pad): the key must stay down 0.6 s, a tap does nothing, one hold toggles once however long it is held (`DriverActions::set_hold_requirement`, timed in `advance`). A car without the block (1970s and older cars have neither, the 1990s ones ABS only) ignores the key; no pad default exists (every free paddle button is taken). The dash/HUD lamps read the channel state, so a switched-off ABS shows `ABS OFF` and ESC shows `ESC OFF` / `ESC ON` / `ESC SPORT`.
 
 Electric mode and B (owner request 2026-10-21): the drive-mode part of a hybrid conversion (`data/electronics/drive_modes_hybrid.json`, modes eco / normal / sport / racing / electric) offers drive mode 4, ELECTRIC (`kDriveModeElectric`): combustion engine off and disconnected, traction motors only, the pedal scaled linearly (no ECO bend), a pack at or below `low_soc` leaves it for the part's default mode. The `drive_mode` cycle reaches it like any offered mode; the action `electric_mode` (label "Electric (E) mode on / off", key U, no pad default) switches it on and, pressed again, returns to the drive mode that was requested before (`DriverActions::electric_return_mode_`; Normal when there was none), and does nothing on a car whose part does not offer it. It writes only `assist.drive_mode`. B is physics_sim's one-pedal regeneration position of the EV selector (docs/electric_drive.md "B mode"): pedal 0 is full regeneration, pedal 1 full drive power, the car stops itself below the regeneration fade. Pure EVs and a hybrid in Electric mode have it. The shift keys step it: shift up from D forwards the shift counter and physics selects B, shift down from B returns to D (`rg::selector_shift`: no `gear_request` is written for that step, `kGearRequestB` = 98 exists for scripts), the gear display shows `B`, a hybrid in Electric mode shows `E` in D. The HUD readout adds a B line (regeneration capacity, drive capacity, the pedal position that coasts) from the physics snapshot (`b_mode_*` fields of `RgSimulation.get_vehicle_powertrain`).
 
@@ -55,9 +55,7 @@ Drive modes (physics_sim assists I7): the action `drive_mode` (key M, pad button
 
 ## Gamepad coverage (B7, 2026-10-14)
 
-Every keyboard default now has a pad default except the list below. The schema has no chords or held
-modifiers (an action's bindings are alternatives, not combinations; `combine` only joins two axes into
-pedals), so B7 used only buttons that no other action uses in the same mode. Two shared buttons are
+Every keyboard default now has a pad default except the list below. B7 had no chords (since 2026-12-10 a pad button binding can carry a `modifier`, see "Pad chords" below), so B7 used only buttons that no other action uses in the same mode. Two shared buttons are
 shared only across modes that never overlap: D-pad right (14: `cycle_drone_target`, drone follow) and
 L3 (7: `cam_fast`, free cam / on foot). A press in another mode is consumed and ignored by `main.gd`.
 
@@ -71,8 +69,8 @@ L3 (7: `cam_fast`, free cam / on foot). A press in another mode is consumed and 
 | ABS on / off | F2 | - | - | keyboard only |
 | ESC mode (cycle) | F3 | - | - | keyboard only |
 | hazard lights | F12 | touchpad click | 20 | |
-| left indicator | Z | MISC1 (Xbox share) | 15 | |
-| right indicator | X | D-pad right | 14 | shared with drone target (other mode) |
+| left indicator | Z | RB + D-pad left | 10 + 13 | chord (2026-12-10) |
+| right indicator | X | RB + D-pad right | 10 + 14 | chord; plain D-pad right = radio next station (not in drone follow, where it is the drone target) |
 | horn (hold) | J | L3 | 7 | shared with free cam fast (other modes) |
 
 Paddles, the touchpad and MISC1 are the back grips of Xbox Elite / Steam Deck / DualSense Edge pads and
@@ -139,3 +137,19 @@ sensitivity (see `core/include/rg/control_binding.h`).
 - The raw axis bars show half fill at 0.
 - Real devices (wheel, pedals, two identical pads, hot-plug, mouse look) could only be simulated headless;
   see the report's hand-check list.
+
+## Pad chords (2026-12-10)
+
+A `joy_button` binding may carry `"modifier": <pad button>` (0..63, not the button itself; JSON `rg.controls/1` and
+`rg.control_profile/1`). It is active while both buttons are held. Rules (`Controls::evaluate_record`):
+- While a modifier is held, the plain binding of every button that has a chord with it stays quiet.
+- A plain **edge** action on the modifier button itself fires on **release**, and only if no chord used that hold
+  (tap vs chord). Held/analogue actions on the modifier (clutch, throttle...) are not delayed, so pick a modifier whose
+  plain action is an edge action.
+- Default modifier: **RB (10)**; it has no plain drive-mode action (the view cycle moved to View/Back, 4; owner 2026-12-10); in free cam it stays
+  `cam_move_y` (held, immediate). RB + View (4) = `cycle_mode` (was plain View).
+- Shipped chords: RB + D-pad right = right indicator, RB + D-pad left = left indicator (frees MISC1). Plain D-pad right =
+  `radio_next_station` (drive, free cam, on foot, FPV; not drone follow).
+- The controls screen shows a chord as "Pad RB + D-pad right". Capturing a new chord in the screen is not built yet;
+  chords are set by the defaults or the profile file. Tests `[controls][chord]` (sabotage: plain action not suppressed
+  during the chord fails two checks).

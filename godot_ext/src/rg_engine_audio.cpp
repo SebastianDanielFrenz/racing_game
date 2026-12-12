@@ -2,6 +2,9 @@
 #include "ps/drivetrain/powertrain_desc.h"
 #include "spatial_audio.h"
 #include <algorithm>
+#include <exception>
+#include <string>
+#include <variant>
 #include <vector>
 
 namespace rg_godot {
@@ -9,8 +12,27 @@ godot::Dictionary RgSimulation::start_engine_audio() {
     stop_engine_audio();
     godot::Dictionary result;
     std::string reason = "no running session";
-    if (session_ && session_->running())
-        engine_voice_ = ps_godot::VehicleVoice::try_create(session_->vehicle_desc(), reason);
+    if (session_ && session_->running()) {
+        // The live voice needs a pipe-network engine (intake and exhaust pipe blocks): a lumped cycle engine
+        // (e.g. toyota_a25a_fks_gen) makes ps_audio's EngineCore throw "the desc has no intake/exhaust pipe
+        // blocks", and an exception escaping a bound method kills the game (owner crash, Pico Big Bay 2026-12-09).
+        const ps::drivetrain::SimulatedEngineDesc* sim = nullptr;
+        for (const auto& c : session_->vehicle_desc().powertrain.components)
+            if (const auto* s = std::get_if<ps::drivetrain::SimulatedEngineDesc>(&c.params)) { sim = s; break; }
+        if (sim != nullptr && sim->cycle.has_value() && (!sim->cycle->intake.has_value() || !sim->cycle->exhaust.has_value())) {
+            reason = "the simulated engine has no intake/exhaust pipe blocks (lumped cycle model) - no live voice";
+        } else {
+            try {
+                engine_voice_ = ps_godot::VehicleVoice::try_create(session_->vehicle_desc(), reason);
+            } catch (const std::exception& e) {
+                engine_voice_.reset();
+                reason = std::string("engine voice failed: ") + e.what();
+            } catch (...) {
+                engine_voice_.reset();
+                reason = "engine voice failed (unknown exception)";
+            }
+        }
+    }
     result["reason"] = godot::String(reason.c_str());
     result["active"] = bool(engine_voice_);
     if (engine_voice_) {

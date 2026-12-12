@@ -64,6 +64,7 @@ godot::Dictionary RgControls::binding_to_dict(const rg::Binding& b) const {
     d["analogue"] = b.is_analogue();
     d["key"] = from_std(b.key);
     d["index"] = b.index;
+    d["modifier"] = b.modifier;
     d["span"] = String(rg::to_string(b.span));
     d["sign"] = static_cast<double>(b.sign);
     d["deadzone"] = static_cast<double>(b.tuning.deadzone);
@@ -87,6 +88,7 @@ rg::Binding RgControls::dict_to_binding(const godot::Dictionary& d) const {
     else b.type = rg::BindingType::Key;
     b.key = to_std(String(d.get("key", "")));
     b.index = static_cast<int>(d.get("index", 0));
+    b.modifier = static_cast<int>(d.get("modifier", -1));
     const std::string span = to_std(String(d.get("span", "full")));
     b.span = span == "positive" ? rg::AxisSpan::Positive : (span == "negative" ? rg::AxisSpan::Negative : rg::AxisSpan::Full);
     b.sign = static_cast<float>(static_cast<double>(d.get("sign", 1.0)));

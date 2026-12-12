@@ -802,8 +802,41 @@ ActionState Controls::empty_state() const {
     return s;
 }
 
-void Controls::evaluate_record(const Record& r, const PadSnapshot* pad, const InputSnapshot& in, ActionState& out) const {
+void Controls::evaluate_record(const Record& r, const PadSnapshot* pad, const InputSnapshot& in, ActionState& out, bool advance_chords) const {
     const std::vector<std::vector<Binding>>& all = effective_all(r);
+    // Pad chords: which buttons act as modifiers in this profile, which plain buttons a held modifier takes away, and which
+    // modifier buttons were tapped (pressed and released with no chord used) this frame.
+    std::set<int> modifiers;
+    std::set<int> suppressed;
+    std::set<int> tapped;
+    if (pad != nullptr) {
+        std::vector<std::pair<int, int>> chords; // (modifier, button)
+        for (const std::vector<Binding>& list : all) {
+            for (const Binding& b : list) {
+                if (b.is_chord()) {
+                    modifiers.insert(b.modifier);
+                    chords.emplace_back(b.modifier, b.index);
+                }
+            }
+        }
+        std::map<int, ChordHold> local;
+        std::map<int, ChordHold>& holds = advance_chords ? chord_state_[r.key] : local;
+        for (const int m : modifiers) {
+            const bool down = has_int(pad->buttons, m);
+            ChordHold& h = holds[m];
+            bool used_now = false;
+            for (const auto& [cm, cb] : chords) {
+                if (cm == m && down && has_int(pad->buttons, cb)) {
+                    used_now = true;
+                    suppressed.insert(cb);
+                }
+            }
+            if (down && !h.down) h.used = false;
+            if (used_now) h.used = true;
+            if (advance_chords && h.down && !down && !h.used) tapped.insert(m);
+            h.down = down;
+        }
+    }
     for (std::size_t i = 0; i < all.size(); ++i) {
         const ActionDef& a = schema_.actions()[i];
         const AxisRange range = target_range(a);
@@ -833,7 +866,17 @@ void Controls::evaluate_record(const Record& r, const PadSnapshot* pad, const In
                     if (a.range == AxisRange::Delta) c = evaluate_axis_binding(b, b.index == 0 ? in.mouse_dx : in.mouse_dy, AxisRange::Delta, &rw);
                     break;
                 case BindingType::JoyButton:
-                    if (pad != nullptr && has_int(pad->buttons, b.index)) c = rw = digital_contribution(b, range);
+                    if (pad == nullptr) break;
+                    if (b.is_chord()) {
+                        if (has_int(pad->buttons, b.modifier) && has_int(pad->buttons, b.index)) c = rw = digital_contribution(b, range);
+                    } else if (suppressed.count(b.index) != 0) {
+                        // a held modifier turned this button into a chord: the plain action stays quiet
+                    } else if (modifiers.count(b.index) != 0 && a.kind == ActionKind::Button && a.button_mode == ButtonMode::Edge) {
+                        // the modifier's own tap action fires on release, only when no chord used the hold
+                        if (tapped.count(b.index) != 0) c = rw = digital_contribution(b, range);
+                    } else if (has_int(pad->buttons, b.index)) {
+                        c = rw = digital_contribution(b, range);
+                    }
                     break;
                 case BindingType::JoyAxis:
                     digital = false;
@@ -898,7 +941,7 @@ ActionState Controls::evaluate(const InputSnapshot& in) const {
             if (pad == nullptr) continue;
         }
         ActionState one = empty_state();
-        evaluate_record(r, pad, in, one);
+        evaluate_record(r, pad, in, one, true);
         merge_into(total, one, r.cls);
     }
     return total;
@@ -915,7 +958,7 @@ ActionState Controls::evaluate_device(const std::string& device_key, const Input
         }
         if (pad == nullptr && !in.pads.empty()) pad = &in.pads.front(); // the monitor feeds exactly the selected pad
     }
-    evaluate_record(*r, pad, in, out);
+    evaluate_record(*r, pad, in, out, false);
     return out;
 }
 

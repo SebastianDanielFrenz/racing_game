@@ -84,6 +84,8 @@ add_library(rg_core STATIC
     src/building_footprints.cpp
     src/deck_installer.cpp
     src/flat_ground.cpp
+    src/engine_soak.cpp
+    src/drive_power.cpp
     src/session.cpp
     src/aero_map_selection.cpp
     src/player_mode.cpp
@@ -110,6 +112,13 @@ add_library(rg_core STATIC
     src/credits.cpp
     src/settings.cpp
     src/lod_settings.cpp
+    src/radio.cpp
+    src/audio_sniff.cpp
+    src/car_speakers.cpp
+    src/loudness.cpp
+    src/opus_stream.cpp
+    src/radio_library.cpp
+    src/radio_mood.cpp
     src/ui_theme.cpp
     src/route_planner.cpp
     src/map_view.cpp
@@ -120,6 +129,14 @@ add_library(rg_core STATIC
     src/exposure.cpp
     src/climate.cpp
     src/wet_look.cpp
+    src/snow_look.cpp
+    src/tyre_smoke.cpp
+    src/tyre_spray.cpp
+    src/wake_trail.cpp
+    src/smoke_collision.cpp
+    src/smoke_sim.cpp
+    src/smoke_grid.cpp
+    src/smoke_runtime.cpp
     src/rail_meshes.cpp
     src/weather_sync.cpp
     src/world_service_client.cpp
@@ -199,6 +216,9 @@ target_include_directories(rg_core
 # reopening this decision, add a second OBJECT library or per-source
 # COMPILE_OPTIONS for that one file.
 target_link_libraries(rg_core
+    PRIVATE
+        ogg
+        opus
     PUBLIC
         rg_crop_looks
         ps_core

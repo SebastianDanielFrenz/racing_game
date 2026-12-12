@@ -15,6 +15,7 @@ public:
     godot::Array apply(const godot::Dictionary& snapshot, const godot::Dictionary& channels, bool driving_enabled);
     void discard_pending();
     void configure_cabin(const godot::Dictionary& values);
+    void set_hold_requirement(const godot::String& id, double seconds);
     godot::Array advance(const godot::Dictionary& snapshot, const godot::Dictionary& channels, bool enabled, double dt);
     void configure_auto_shift(bool enabled);
     bool get_auto_shift() const;

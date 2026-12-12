@@ -150,16 +150,31 @@ void apply_road_tiers_to_class_table(g2m::classes::SurfaceIdTable& table, const 
         table.by_tier[t] = static_cast<std::uint16_t>(ids[t < ids.size() ? t : ids.size() - 1]);
 }
 
+double surface_snow_mm(const ps::environment::EnvironmentSnapshot* snapshot, ps::SurfaceId id) {
+    if (snapshot == nullptr || !snapshot->has_surfaces) return 0.0;
+    if (id == ps::kInvalidSurfaceId || static_cast<std::int32_t>(id) >= snapshot->surface_count) return 0.0;
+    const double v = snapshot->surfaces[id].snow_mm;
+    return std::isfinite(v) ? v : 0.0;
+}
+
+double surface_water_mm(const ps::environment::EnvironmentSnapshot* snapshot, ps::SurfaceId id) {
+    if (snapshot == nullptr || !snapshot->has_surfaces) return 0.0;
+    if (id == ps::kInvalidSurfaceId || static_cast<std::int32_t>(id) >= snapshot->surface_count) return 0.0;
+    const double v = snapshot->surfaces[id].water_mm;
+    return std::isfinite(v) ? v : 0.0;
+}
+
 std::array<double, kRoadTierCount> road_tier_snow_mm(const ps::environment::EnvironmentSnapshot* snapshot,
                                                      const RoadTierSurfaceIds& ids) {
     std::array<double, kRoadTierCount> out{};
-    if (snapshot == nullptr || !snapshot->has_surfaces) return out;
-    for (std::size_t t = 0; t < out.size(); ++t) {
-        const ps::SurfaceId id = ids[t];
-        if (id == ps::kInvalidSurfaceId || static_cast<std::int32_t>(id) >= snapshot->surface_count) continue;
-        const double v = snapshot->surfaces[id].snow_mm;
-        out[t] = std::isfinite(v) ? v : 0.0;
-    }
+    for (std::size_t t = 0; t < out.size(); ++t) out[t] = surface_snow_mm(snapshot, ids[t]);
+    return out;
+}
+
+std::array<double, kRoadTierCount> road_tier_water_mm(const ps::environment::EnvironmentSnapshot* snapshot,
+                                                      const RoadTierSurfaceIds& ids) {
+    std::array<double, kRoadTierCount> out{};
+    for (std::size_t t = 0; t < out.size(); ++t) out[t] = surface_water_mm(snapshot, ids[t]);
     return out;
 }
 

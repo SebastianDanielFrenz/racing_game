@@ -33,6 +33,14 @@
     "prefetch_margin_tiles": 1,
     "prefetch_max_tiles": 24,
     "loader_workers": 16,
+    "floor_catch": {
+      "enabled": true,
+      "drop_m": 40.0,
+      "no_contact_s": 1.0,
+      "rewind_s": 2.0,
+      "stuck_no_contact_s": 5.0,
+      "stuck_speed_mps": 0.5
+    },
     "road_surfaces": {
       "enabled": true,
       "paved": "asphalt",
@@ -55,10 +63,27 @@
     "fallback_height_m": 8.0,
     "storey_height_m": 3.0
   },
+  "deck_end_fill": {
+    "_source": "geo2map ae4d97e (merge c6023db) data/carve/carve_default.json deck_end, all [D]: fill_start 1.5 m because the 1 m lattice reads nodes up to 1.42 m past the plane; fill_fade 1 m as the underpass walls; reach 30 m (twice the widest blend, assumed); forward_cos 0.5 (a road leaving the node within 60 degrees of the deck is a fork, not its approach, assumed). enabled=false is the old behaviour.",
+    "enabled": true,
+    "fill_start_m": 1.5,
+    "fill_fade_m": 1.0,
+    "reach_m": 30.0,
+    "forward_cos": 0.5,
+    "strip_enabled": true,
+    "strip_margin_m": 1.0,
+    "clearance_m": 2.5,
+    "shoulder_m": 1.0,
+    "_strip_source": "geo2map 8c20dcd (merge 0e8eb82) deck_end.strip_margin_mm 1000, clearance_mm 2500 and wall.high_shoulder_mm 1000, all [D]: inside a profiled deck's strip (paved width + strip_margin, from fill_start inside an open end) the fill of any road not at least clearance_m below the deck fades out, except a flat shoulder_m past its paved edge (at least its core), over fill_fade_m. strip_enabled=false is the end-plane rule only."
+  },
   "road_separation": {
     "clearance_m": 2.5,
     "margin_m": 3.0,
     "approach_reach_m": 60.0
+  },
+  "view_stream": {
+    "road_threads": 4,
+    "road_threads_source": "[M] GAME-2-6 stream margin 2026-12-07 (S:/claude_code/_scratch/GAME-2-6/margin/report.md): home store, 164 m/s fly, geo2map aa01848: road-ahead p5 1408 -> 1984 m, worst 1152 -> 1408 m; frame avg/p99 and gate episodes unchanged"
   },
   "road_visuals": {
     "enabled": true,

@@ -4,6 +4,7 @@
 // stores and the spawn point a real-terrain session (R2+) is built from.
 // Engine-neutral (no Godot type), same rule as session.h.
 #pragma once
+#include "rg/floor_catch.h"
 #include "rg/terrain_smoothing.h"
 
 #include <cstdint>
@@ -135,6 +136,9 @@ struct WorldConfig {
         // Background shape prefetch; both zero preserves the synchronous path.
         std::uint32_t prefetch_margin_tiles = 0;
         std::uint32_t prefetch_max_tiles = 0;
+        // Floor catch (RACE-18): a car with no wheel contact that has dropped drop_m below its last grounded z is put
+        // back where it last drove (rg/floor_catch.h). "physics.floor_catch" in the world config.
+        FloorCatchConfig floor_catch;
         double spawn_clearance_m = 0.10;
         // Start-up gate: fail when NOTHING moved (resident/missing/in-flight/failed counts) for startup_timeout_s
         // (no-progress timeout; a cold derive after a pin bump legitimately takes minutes), or when the whole wait
@@ -166,6 +170,9 @@ struct WorldConfig {
     bool fields_served = false;
     std::string rail_config_path; // rg.rail/1 file, resolved at load when rail_served: "rail_config" (relative to the config) or rail.json beside it
     TerrainSmoothing terrain_smoothing;
+    // "terrain"."source" (RACE-18): "game_carve" (default) = the game carves the road bed into the raw DEM itself (rg.height.carved);
+    // "carved" = the ground is geo2map's pre-baked g2m.terrain.carved, served as is. The release always holds the carved layer, so one bake serves both.
+    bool terrain_source_carved=false;
     double road_verge_drop_m=0.06;
     // "road_carving" block: "unpaved" (default true) levels every unpaved way like a paved road (RoadSurfacePatch); false = paved only.
     bool road_carve_unpaved=true;
@@ -173,6 +180,10 @@ struct WorldConfig {
     double road_separation_clearance_m=2.5;
     double road_separation_margin_m=3.0;
     double road_separation_approach_reach_m=60.0;
+    // "deck_end_fill" block: no road fill past the end plane of a profiled bridge deck (rg::DeckEndFill; geo2map ae4d97e values [D]).
+    bool deck_end_fill_enabled=true;
+    double deck_end_fill_start_m=1.5, deck_end_fill_fade_m=1.0, deck_end_fill_reach_m=30.0, deck_end_fill_forward_cos=0.5;
+    bool deck_strip_fill_enabled=true; double deck_strip_margin_m=1.0, deck_strip_clearance_m=2.5, deck_strip_shoulder_m=1.0;
     PhysicsTerrainConfig physics;
     std::string surface_map; // resolved to an absolute path (see below)
     std::string palette;     // resolved to an absolute path (see below)

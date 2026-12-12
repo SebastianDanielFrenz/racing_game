@@ -116,7 +116,10 @@ var _sky_server_url := ""
 var _server_env_override := OS.get_environment("RG_SERVER_URL")
 var _sky: Node            # sky_controller.gd
 var _weather_widget: CanvasLayer # weather_widget.gd (top right)
+var _radio: Node # radio_player.gd (in-car radio; rg::Radio through RgRadio, docs/radio_plan.md)
 var _telemetry: CanvasLayer # telemetry_overlay.gd (RACE-13; off by default, drawn from RgSimulation.get_telemetry)
+var _tyre_smoke: Node3D        # tyre_smoke.gd (RACE-17)
+var _tyre_spray: Node3D        # tyre_spray.gd (water / snow / dust kicked up by the tyres)
 var _weather_fx: Node3D          # weather_fx.gd (wet look, rain / snow)
 var _overlay: Node
 var _visuals: Node
@@ -539,12 +542,47 @@ func _add_sun_and_sky() -> void:
 	_telemetry.simulation = _simulation
 	_telemetry.vehicle_name = VEHICLE_NAME
 	add_child(_telemetry)
+	_radio = load("res://scripts/radio_player.gd").new()
+	_radio.name = "Radio"
+	_radio.simulation = _simulation
+	_radio.sky_controller = _sky
+	_radio.camera_director = _director
+	_radio.vehicle_name = VEHICLE_NAME
+	add_child(_radio)
+	_radio.now_playing.connect(_on_radio_now_playing)
+	var logo_layer := CanvasLayer.new()
+	logo_layer.name = "RadioLogoLayer"
+	logo_layer.layer = 5
+	add_child(logo_layer)
+	var radio_logo := Control.new()
+	radio_logo.set_script(load("res://scripts/radio_logo.gd"))
+	radio_logo.name = "RadioLogo"
+	radio_logo.logos_path = _rg_data_path("radio/logos.json")
+	radio_logo.player = _radio
+	logo_layer.add_child(radio_logo)
 	# Wet road look + rain / snow particles (weather_fx.gd, rg/wet_look.h).
 	if _simulation != null and _simulation.has_method("get_wet_look"):
 		_weather_fx = load("res://scripts/weather_fx.gd").new()
 		_weather_fx.name = "WeatherFx"
 		_weather_fx.simulation = _simulation
 		add_child(_weather_fx)
+		# Tyre smoke (tyre_smoke.gd, rg/tyre_smoke.h): lit, in world space, never inside the car.
+		if _simulation.has_method("load_tyre_smoke"):
+			_tyre_smoke = load("res://scripts/tyre_smoke.gd").new()
+			_tyre_smoke.name = "TyreSmoke"
+			_tyre_smoke.simulation = _simulation
+			_tyre_smoke.main = self
+			_tyre_smoke.weather_fx = _weather_fx
+			_tyre_smoke.vehicle_name = VEHICLE_NAME
+			add_child(_tyre_smoke)
+		# Tyre spray (tyre_spray.gd, rg/tyre_spray.h): the rule is core data, this node applies it to GPU particles.
+		if _simulation.has_method("load_tyre_spray"):
+			_tyre_spray = load("res://scripts/tyre_spray.gd").new()
+			_tyre_spray.name = "TyreSpray"
+			_tyre_spray.simulation = _simulation
+			_tyre_spray.main = self
+			_tyre_spray.vehicle_name = VEHICLE_NAME
+			add_child(_tyre_spray)
 
 func get_sky_controller() -> Node:
 	return _sky
@@ -818,6 +856,40 @@ func _build_scene(user_args: PackedStringArray) -> void:
 		weather_cheat_shots.main = self
 		weather_cheat_shots.out_dir = user_args[weather_cheat_index + 1]
 		add_child(weather_cheat_shots)
+	var snow_shots_index := user_args.find("--snow-look-shots")
+	if snow_shots_index >= 0 and snow_shots_index + 1 < user_args.size():
+		var snow_shots := Node.new()
+		snow_shots.name = "SnowLookShots"
+		snow_shots.set_script(load("res://scripts/snow_look_shots.gd"))
+		snow_shots.main = self
+		snow_shots.out_dir = user_args[snow_shots_index + 1]
+		add_child(snow_shots)
+	var smoke_shots_index := user_args.find("--tyre-smoke-shots")
+	var smoke_day_index := user_args.find("--tyre-smoke-day-shots")
+	if smoke_day_index >= 0 and (smoke_shots_index < 0 or smoke_day_index < smoke_shots_index):
+		smoke_shots_index = smoke_day_index
+	if smoke_shots_index >= 0 and smoke_shots_index + 1 < user_args.size():
+		var smoke_shots := Node.new()
+		smoke_shots.name = "TyreSmokeShots"
+		smoke_shots.set_script(load("res://scripts/tyre_smoke_shots.gd"))
+		smoke_shots.main = self
+		smoke_shots.out_dir = user_args[smoke_shots_index + 1]
+		smoke_shots.day_only = smoke_day_index == smoke_shots_index
+		var only_index := user_args.find("--tyre-smoke-shots-only")
+		if only_index >= 0 and only_index + 1 < user_args.size():
+			smoke_shots.only = user_args[only_index + 1].split(",")
+		add_child(smoke_shots)
+	var spray_shots_index := user_args.find("--tyre-spray-shots")
+	if spray_shots_index >= 0 and spray_shots_index + 1 < user_args.size():
+		var spray_shots := Node.new()
+		spray_shots.name = "TyreSprayShots"
+		spray_shots.set_script(load("res://scripts/tyre_spray_shots.gd"))
+		spray_shots.main = self
+		spray_shots.out_dir = user_args[spray_shots_index + 1]
+		var spray_only_index := user_args.find("--tyre-spray-shots-only")
+		if spray_only_index >= 0 and spray_only_index + 1 < user_args.size():
+			spray_shots.only = user_args[spray_only_index + 1].split(",")
+		add_child(spray_shots)
 	var telemetry_shots_index := user_args.find("--telemetry-shots")
 	if telemetry_shots_index >= 0 and telemetry_shots_index + 1 < user_args.size():
 		var telemetry_shots := Node.new()
@@ -834,6 +906,14 @@ func _build_scene(user_args: PackedStringArray) -> void:
 		palette_shots.main = self
 		palette_shots.out_dir = user_args[palette_shots_index + 1]
 		add_child(palette_shots)
+	var settings_tab_shots_index := user_args.find("--settings-tab-shots")
+	if settings_tab_shots_index >= 0 and settings_tab_shots_index + 1 < user_args.size():
+		var settings_tab_shots := Node.new()
+		settings_tab_shots.name = "SettingsTabShots"
+		settings_tab_shots.set_script(load("res://scripts/settings_tab_shots.gd"))
+		settings_tab_shots.main = self
+		settings_tab_shots.out_dir = user_args[settings_tab_shots_index + 1]
+		add_child(settings_tab_shots)
 	var garage_shots_index := user_args.find("--garage-shots")
 	if garage_shots_index >= 0 and garage_shots_index + 1 < user_args.size():
 		var garage_shots := Node.new()
@@ -932,6 +1012,8 @@ const AUDIO_SETTLE_S := 0.1
 var _quitting := false
 
 func _release_world_nodes() -> void:
+	if _radio != null:
+		_radio.shutdown_world()
 	if _rails != null:
 		_rails.shutdown()
 		_rails.queue_free()
@@ -1023,6 +1105,7 @@ func _world_running() -> void:
 		push_warning("Could not remember last driven car: %s" % remembered.get("error", "?"))
 	_simulation.set_road_ahead_wanted(_drive_view == "cinematic")
 	_apply_audio_settings()
+	_configure_radio()
 	call_deferred("_post_load_ready")
 
 func _post_load_ready() -> void:
@@ -1568,6 +1651,8 @@ func _forward_driving(live: bool, delta: float) -> void:
 	var cabin_cockpit: Node3D = _visuals.get_cockpit() if _visuals != null and _visuals.has_method("get_cockpit") else null
 	if cabin_cockpit != null:
 		cabin_cockpit.set("driver_actions", _input_map.driver_actions) # cockpit switches submit through the shared instance
+		cabin_cockpit.set("radio", _radio) # the cockpit radio buttons and knobs drive the in-car radio
+		cabin_cockpit.set("on_radio_changed", radio_state_changed)
 	var up: int = _input_map.consume_shift_up_count()
 	var down: int = _input_map.consume_shift_down_count()
 	# Mounted common cockpit (car_hyper, cockpit_mouse.gd): clicks count only while the car is driven live.
@@ -1901,6 +1986,7 @@ func _process_body(delta: float) -> void:
 	if _input_map.consume_switch_world() > 0 and (in_drive or _screen == "loading"):
 		switch_world()
 	_telemetry_input(in_drive)
+	_radio_input(in_drive)
 	for _i in range(_input_map.consume_log_marker()):
 		if in_drive and world_state == "running": _log_owner_mark()
 	if _input_map.consume_reset_car() > 0 and in_drive and world_state == "running":
@@ -1927,6 +2013,8 @@ func _process_body(delta: float) -> void:
 		_vehicle_audio.director = _director
 		_vehicle_audio.vehicle_name = VEHICLE_NAME
 		_vehicle_audio.cabin = _drive_selection.get("cabin", {}) # the car's cabin insulation (wind / tyre level re the reference saloon)
+		if _radio != null:
+			_radio.speakers = _drive_selection.get("speakers", {}) # the car's own speaker character for the radio ({} = flat)
 		add_child(_vehicle_audio)
 		_fpv_audio = Node.new()
 		_fpv_audio.name = "FpvAudio"
@@ -2026,6 +2114,8 @@ func _apply_vehicle(sel: Dictionary) -> void:
 	_hud.vehicle_name = VEHICLE_NAME
 	if _telemetry != null:
 		_telemetry.vehicle_name = VEHICLE_NAME
+	if _radio != null:
+		_radio.vehicle_name = VEHICLE_NAME  # Auto read a stale name -> never valid telemetry -> always "parked"
 	_gauge.set_vehicle_name(VEHICLE_NAME)
 	_seat_ui.vehicle_name = VEHICLE_NAME
 	if str(sel.get("warning", "")) != "":
@@ -2253,6 +2343,7 @@ func _build_shell(user_args: PackedStringArray) -> void:
 	_shell_ui.set_script(load("res://scripts/shell_ui.gd"))
 	_shell_ui.shell = _shell
 	_shell_ui.fixed_keys_path = _rg_data_path("controls/fixed_keys.json")
+	_shell_ui.settings_tabs_path = _rg_data_path("settings/settings_tabs.json")
 	_shell_ui.controls = _controls
 	_shell_ui.input_map = _input_map
 	_shell_ui.controls_changed.connect(func(): _input_map.sync_menu_actions())
@@ -2355,9 +2446,59 @@ func _show_screen(screen_name: String) -> void:
 	if screen_name != "drive" and screen_name != "loading":
 		_input_map.release_mouse()
 
+# In-car radio (docs/radio_plan.md). The music SOURCE is read from the settings when a world loads and is never changed while
+# driving; stations, power, skip and volume are driving controls (keys here, the cockpit radio knob in cockpit_controls.gd).
+func _configure_radio() -> void:
+	if _radio == null or _shell == null:
+		return
+	_radio.car_speakers_on = bool(_shell.get_setting("audio.radio_car_speakers"))
+	_radio.speed_volume_on = bool(_shell.get_setting("audio.radio_speed_volume"))
+	_radio.speed_volume_amount = float(_shell.get_setting("audio.radio_speed_volume_amount"))
+	_radio.configure({
+		"source": str(_shell.get_setting("radio.source")),
+		"folder": str(_shell.get_setting("radio.folder")),
+		"service_url": str(_shell.get_setting("radio.service_url")),
+		"volume": float(_shell.get_setting("audio.radio_volume")),
+		"station": int(_shell.get_setting("radio.station")),
+		"power": bool(_shell.get_setting("radio.power")),
+	})
+
+func _radio_input(in_drive: bool) -> void:
+	if _radio == null or _input_map == null:
+		return
+	var changed := false
+	for action in _input_map.RADIO_ACTIONS:
+		var presses: int = _input_map.consume_radio(action)
+		if presses > 0 and in_drive and world_state == "running":
+			_radio.control(action, presses)
+			changed = true
+	if changed:
+		radio_state_changed()
+
+# Persists what the player set on the radio (power, station, volume); the cockpit controls call it too.
+func radio_state_changed() -> void:
+	if _radio == null or _shell == null:
+		return
+	var st: Dictionary = _radio.get_state()
+	if not bool(st.get("ready", false)):
+		return
+	_shell.set_setting("radio.power", bool(st.get("power", false)))
+	_shell.set_setting("radio.station", int(st.get("station", 0)))
+	_shell.set_setting("audio.radio_volume", float(st.get("volume", 0.7)))
+	_shell.save_settings()
+
+func _on_radio_now_playing(text: String, seconds: float) -> void:
+	if _hud != null and _screen == "drive":
+		_hud.show_message(text, seconds)
+
+func get_radio() -> Node:
+	return _radio
+
 # Telemetry overlay (RACE-13): the toggle and tab presses are consumed every frame (a press in a menu never arrives later);
 # the switch and the last tab live in the settings file (graphics.telemetry_overlay / graphics.telemetry_tab).
 func _telemetry_input(in_drive: bool) -> void:
+	if _input_map.consume_debug_text_toggle() % 2 == 1 and _hud != null:
+		_hud.debug_text = not _hud.debug_text
 	var toggles: int = _input_map.consume_telemetry_toggle()
 	var steps: int = _input_map.consume_telemetry_tab_steps()
 	if _telemetry == null or not in_drive:
@@ -2451,6 +2592,8 @@ func _unload_world() -> void:
 
 func _set_paused(paused: bool) -> void:
 	_paused = paused
+	if _radio != null:
+		_radio.paused = paused
 	_simulation.set_paused(paused)
 	if _vehicle_audio != null:
 		_vehicle_audio.muted = paused
@@ -2728,6 +2871,11 @@ func _apply_setting(key: String) -> void:
 		"graphics.rain_density":
 			if _weather_fx != null:
 				_weather_fx.density = float(value)
+		"graphics.smoke_density":
+			if _tyre_smoke != null:
+				_tyre_smoke.density = float(value)
+			if _tyre_spray != null:
+				_tyre_spray.density = float(value)
 		"difficulty.tyre_wear", "difficulty.tyre_wear_multiplier", "difficulty.tyre_wear_visual_scale", "difficulty.tyre_wear_zones":
 			# Read when the next world loads (the physics World is built with it).
 			_apply_tyre_wear_settings()
@@ -2739,8 +2887,24 @@ func _apply_setting(key: String) -> void:
 			_director.set_base_fov(float(value))
 		"camera.body_motion":
 			_director.set_body_motion_strength(float(value))
-		"audio.master_volume", "audio.engine_volume", "audio.tyre_volume":
+		"audio.master_volume", "audio.engine_volume", "audio.tyre_volume", "audio.wind_volume":
 			_apply_audio_settings()
+		"audio.radio_volume":
+			if _radio != null and _radio.radio != null:
+				_radio.radio.set_volume(float(value))
+		"audio.radio_car_speakers":
+			if _radio != null:
+				_radio.car_speakers_on = bool(value)
+		"audio.radio_speed_volume":
+			if _radio != null:
+				_radio.speed_volume_on = bool(value)
+		"audio.radio_speed_volume_amount":
+			if _radio != null:
+				_radio.speed_volume_amount = float(value)
+		"radio.source", "radio.folder", "radio.service_url":
+			# live (owner 2026-12-11): rebuild the radio's source now; with no world running it is configured at the next load
+			if world_state == "running":
+				_configure_radio()
 		"network.server_url":
 			OS.set_environment("RG_SERVER_URL", _server_env_override if _server_env_override != "" else str(value).strip_edges())
 		"map_data.store_dir":
@@ -2762,11 +2926,14 @@ func _apply_tyre_wear_settings() -> void:
 	_simulation.set_tyre_wear(bool(_shell.get_setting("difficulty.tyre_wear")), float(_shell.get_setting("difficulty.tyre_wear_multiplier")), float(_shell.get_setting("difficulty.tyre_wear_visual_scale")), bool(_shell.get_setting("difficulty.tyre_wear_zones")))
 
 func _apply_audio_settings() -> void:
+	if _radio != null and _shell != null:
+		_radio.master_volume = float(_shell.get_setting("audio.master_volume"))
 	if _vehicle_audio == null:
 		return
 	_vehicle_audio.master_volume = float(_shell.get_setting("audio.master_volume"))
 	_vehicle_audio.engine_volume = float(_shell.get_setting("audio.engine_volume"))
 	_vehicle_audio.tyre_volume = float(_shell.get_setting("audio.tyre_volume"))
+	_vehicle_audio.wind_volume = float(_shell.get_setting("audio.wind_volume"))
 	if _fpv_audio != null:
 		_fpv_audio.master_volume = float(_shell.get_setting("audio.master_volume"))
 

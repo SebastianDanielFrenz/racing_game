@@ -1,0 +1,33 @@
+{
+  "format": "rg.snow_look/1",
+  "_comment": "Snow look (core rg/snow_look.h): the physics snow pack of a surface class (mm, the value the HUD prints) -> what the renderer shows. Two look classes: ground (fields, verges, terrain) and road (every ploughed / salted road tier; the tiers differ by their own snow pack). Curves are [mm, value] pieces, linear in between, clamped at the ends. cover: ground covered, patchy until ~0.8, white at 1. deep: raised look (softened normals, little texture relief, bluish white). tracks (road): wheel paths still bare. Slush: snow on a wet surface (water film >= slush_water_mm) at air >= slush_min_air_c turns grey-brown and glossy. Road track: wheel paths are wet dark asphalt (track.albedo), soft edged (edge_m = half the falloff width), wandering by wander_m and broken up by low-frequency noise (break_up), only in the driven lanes (the renderer keeps them off the shoulder and the markings); they fade out between the 2 and 10 mm points. fine_noise: tyre-texture noise on packed snow. Fields turn white from ~2 mm and look deep from ~10 mm; a road keeps dark wheel paths until ~10 mm and is only fully white from ~20 mm.",
+  "slush_water_mm": 0.3,
+  "slush_min_air_c": -0.5,
+  "ground": {
+    "cover": [[0, 0], [0.1, 0.12], [0.5, 0.4], [2, 0.85], [5, 1]],
+    "deep": [[5, 0], [20, 0.5], [100, 1]],
+    "albedo": [0.86, 0.88, 0.92],
+    "deep_albedo": [0.93, 0.95, 1.0],
+    "slush_albedo": [0.55, 0.53, 0.5],
+    "roughness": 0.8,
+    "slush_roughness": 0.25,
+    "relief_keep": 0.3,
+    "deep_relief_keep": 0.1,
+    "soften_deep": 0.85
+  },
+  "road": {
+    "cover": [[0, 0], [0.3, 0.1], [2, 0.5], [8, 0.9], [20, 1]],
+    "deep": [[20, 0], [100, 1]],
+    "tracks": [[0, 1], [2, 0.9], [6, 0.6], [10, 0.2], [14, 0]],
+    "albedo": [0.9, 0.92, 0.97],
+    "deep_albedo": [0.94, 0.96, 1.0],
+    "fine_noise": 0.08,
+    "track": {"albedo": [0.21, 0.22, 0.25], "roughness": 0.3, "edge_m": 0.2, "wander_m": 0.25, "break_up": 0.5, "separation_m": 0.8, "half_width_m": 0.3},
+    "slush_albedo": [0.4, 0.38, 0.36],
+    "roughness": 0.75,
+    "slush_roughness": 0.18,
+    "relief_keep": 0.4,
+    "deep_relief_keep": 0.1,
+    "soften_deep": 0.8
+  }
+}

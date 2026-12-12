@@ -56,8 +56,13 @@ struct Binding {
     // half-span axis likewise. Ignored for a Unit action and for a Full-span axis.
     float sign = 1.0F;
     AxisTuning tuning; // JoyAxis / MouseMotion
+    // JoyButton chord (2026-12-10): a second pad button that must be HELD for this binding to act (-1 = none). While the
+    // modifier is held the chorded binding fires and the plain binding of `index` does not; a plain EDGE action of the
+    // modifier button itself fires on RELEASE, and only when no chord used the hold (tap vs chord; see Controls::evaluate).
+    int modifier = -1;
 
     bool operator==(const Binding& o) const;
+    [[nodiscard]] bool is_chord() const { return type == BindingType::JoyButton && modifier >= 0; }
     [[nodiscard]] bool is_analogue() const { return type == BindingType::JoyAxis || type == BindingType::MouseMotion; }
 };
 
