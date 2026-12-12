@@ -1,4 +1,5 @@
 #include "rg/session.h"
+#include "rg/floor_catch.h"
 #include "rg/startup_watch.h"
 #include "rg/aero_map_selection.h"
 #include "rg/engine_thermal_info.h"
@@ -133,6 +134,7 @@ struct Session::Terrain {
           streamer(grid, *resident, loader, streamer_config(cfg)),
           source(std::make_shared<g2m::ps_bridge::G2mTerrainSource>(grid, resident, surface)) {
         interest_points.reserve(4);
+        floor_catch = FloorCatch(cfg.physics.floor_catch);
     }
 
     // Road mode (G2.5a-grip R-c): grip comes from per-cell OSM road classes
@@ -150,6 +152,7 @@ struct Session::Terrain {
           streamer(grid, *resident, loader, streamer_config(cfg)),
           source(std::make_shared<g2m::ps_bridge::G2mTerrainSource>(grid, resident, std::move(road))) {
         interest_points.reserve(4);
+        floor_catch = FloorCatch(cfg.physics.floor_catch);
     }
 
     // Served class mode: road grip and render colour resolve the same terrain.class cell, which is built from the
@@ -163,6 +166,7 @@ struct Session::Terrain {
           streamer(grid, *resident, loader, streamer_config(cfg)),
           source(std::make_shared<g2m::ps_bridge::G2mTerrainSource>(grid, resident, std::move(classes))) {
         interest_points.reserve(4);
+        floor_catch = FloorCatch(cfg.physics.floor_catch);
     }
 
     // physics.lookahead_s / lookahead_cap_m; env RG_STREAM_LOOKAHEAD_S / RG_STREAM_LOOKAHEAD_CAP_M override them
@@ -194,6 +198,7 @@ struct Session::Terrain {
     std::shared_ptr<g2m::ps_bridge::G2mTerrainSource> source;
     std::unique_ptr<GateTrace> trace; // RG_STREAM_TRACE only
     ps_godot::FallDetector fall_detector;
+    FloorCatch floor_catch;
     std::vector<g2m::phys::InterestPoint> interest_points; // Session::physics_interest_points' buffer
 };
 
@@ -1457,6 +1462,28 @@ void Session::post_step(bool from_loop) {
             std::fprintf(stderr, "%s\n", report.c_str());
         }
     }
+    if (have_vehicle_) {
+        // Floor catch (RACE-18): the FallDetector above cannot judge a drop over a NoData hole (its terrain height is
+        // FLT_MAX there, filtered by kHoleHeightThreshold), so a car that left the data fell for ever. This guard
+        // needs no terrain height: no wheel contact for a while and far below the last grounded z -> relocate to
+        // the pose it had a moment before it last touched ground (the recovery path: zero velocity, upright).
+        const ps::Pose cp = world_->get_pose(chassis_body_);
+        bool contact = false;
+        const std::size_t wheels = world_->vehicle_wheel_count(vehicle_id_);
+        for (std::size_t w = 0; w < wheels && !contact; ++w) contact = world_->wheel_state(vehicle_id_, w).load > 0.0;
+        if (!relocation_ && !relocate_pending_.load(std::memory_order_acquire)) {
+            const auto pick = t.floor_catch.update(world_->sim_time(), cp.position.x, cp.position.y, cp.position.z,
+                                                   flip_upright_yaw(cp.orientation), contact);
+            if (pick) {
+                status_.floor_catches.fetch_add(1, std::memory_order_relaxed);
+                std::fprintf(stderr,
+                             "RG_FLOOR_CATCH tick=%llu sim_time=%.2f chassis=(%.1f, %.1f, %.1f) last_grounded_z=%.1f -> relocate to (%.1f, %.1f) yaw=%.1f deg\n",
+                             static_cast<unsigned long long>(world_->tick()), world_->sim_time(), cp.position.x, cp.position.y,
+                             cp.position.z, t.floor_catch.last_grounded_z(), pick->x, pick->y, pick->yaw_rad * 57.29577951308232);
+                request_relocate(pick->x, pick->y, pick->yaw_rad);
+            }
+        }
+    }
     status_.fill_misses.store(t.source->fill_miss_count(), std::memory_order_relaxed);
     status_.nodata_fills.store(t.source->nodata_fill_count(), std::memory_order_relaxed);
     status_.resident_tiles.store(world_->terrain_resident_tile_count(), std::memory_order_relaxed);
@@ -1553,6 +1580,7 @@ StreamingStatus Session::streaming_status() const {
     s.fill_misses = status_.fill_misses.load(std::memory_order_relaxed);
     s.nodata_fills = status_.nodata_fills.load(std::memory_order_relaxed);
     s.falls = status_.falls.load(std::memory_order_relaxed);
+    s.floor_catches = status_.floor_catches.load(std::memory_order_relaxed);
     s.resident_tiles = status_.resident_tiles.load(std::memory_order_relaxed);
     s.starved_tiles = status_.starved_tiles.load(std::memory_order_relaxed);
     s.relief_overflow = status_.relief_overflow.load(std::memory_order_relaxed);

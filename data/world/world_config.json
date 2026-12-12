@@ -33,6 +33,12 @@
     "prefetch_margin_tiles": 1,
     "prefetch_max_tiles": 24,
     "loader_workers": 16,
+    "floor_catch": {
+      "enabled": true,
+      "drop_m": 40.0,
+      "no_contact_s": 1.0,
+      "rewind_s": 2.0
+    },
     "road_surfaces": {
       "enabled": true,
       "paved": "asphalt",

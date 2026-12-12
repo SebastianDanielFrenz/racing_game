@@ -4,6 +4,7 @@
 // stores and the spawn point a real-terrain session (R2+) is built from.
 // Engine-neutral (no Godot type), same rule as session.h.
 #pragma once
+#include "rg/floor_catch.h"
 #include "rg/terrain_smoothing.h"
 
 #include <cstdint>
@@ -135,6 +136,9 @@ struct WorldConfig {
         // Background shape prefetch; both zero preserves the synchronous path.
         std::uint32_t prefetch_margin_tiles = 0;
         std::uint32_t prefetch_max_tiles = 0;
+        // Floor catch (RACE-18): a car with no wheel contact that has dropped drop_m below its last grounded z is put
+        // back where it last drove (rg/floor_catch.h). "physics.floor_catch" in the world config.
+        FloorCatchConfig floor_catch;
         double spawn_clearance_m = 0.10;
         // Start-up gate: fail when NOTHING moved (resident/missing/in-flight/failed counts) for startup_timeout_s
         // (no-progress timeout; a cold derive after a pin bump legitimately takes minutes), or when the whole wait

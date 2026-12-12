@@ -52,7 +52,7 @@ Run replay(const rg::WorldConfig& cfg, const rg::Route& route, bool enabled,
     world.set_surface_table(table);
     world.set_terrain_source(source, g2m::ps_bridge::make_terrain_config(cfg.physics.radius_m,
         cfg.physics.max_tile_fills_per_tick, enabled ? 1 : 0, enabled ? 24 : 0));
-    g2m::phys::InterestPoint point{0, tm.spawn_x, tm.spawn_y, 0, 0, cfg.physics.radius_m};
+    g2m::phys::InterestPoint point{0, route.spawn.x, route.spawn.y, 0, 0, cfg.physics.radius_m}; // the route starts at its own spawn
     std::uint64_t freezes = 0;
     const auto gate = [&] {
         const auto begin = Clock::now();
@@ -162,9 +162,11 @@ int main(int argc, char** argv) {
         const auto route = rg::load_route(root + "/data/routes/home_r1_drive.json", &err);
         if (!route) throw std::runtime_error(err);
         const auto& origin = cfg->session_origin_utm;
+        // The replay route is its own drive (Engelsruhe start), not the world's spawn: only the session origin must
+        // match the world; the spawn arguments are the route's own, so only zone/e0/n0 can fail.
         err = rg::route_matches_world(*route, origin.zone, origin.e0, origin.n0,
-            cfg->spawn.e, cfg->spawn.n, cfg->spawn.yaw_deg);
-        if (!err.empty() && !std::getenv("RG_PROBE_SKIP_MATCH")) throw std::runtime_error(err); // skip: measurement on a route whose spawn is not the config spawn
+            origin.e0 + route->spawn.x, origin.n0 + route->spawn.y, route->spawn_yaw_deg);
+        if (!err.empty()) throw std::runtime_error(err);
         const auto off = replay(*cfg, *route, false, root + "/out/prefetch_off_" + std::to_string(workers) + ".csv", workers);
         const auto on = replay(*cfg, *route, true, root + "/out/prefetch_on_" + std::to_string(workers) + ".csv", workers);
         if (off.hashes != on.hashes) throw std::runtime_error("per-tick hashes differ");
