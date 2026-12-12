@@ -74,6 +74,12 @@ func _make_part(kind: int, pool: int) -> Array:
 	pm.angle_max = 360.0
 	pm.scale_min = 0.7
 	pm.scale_max = 1.3
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.1, 0.6, 1.0])
+	grad.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 1), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+	var gt := GradientTexture1D.new()
+	gt.gradient = grad
+	pm.color_ramp = gt
 	p.process_material = pm
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1, 1)
@@ -130,7 +136,7 @@ func _bind(v: Node3D) -> void:
 			parts.append(made[0])
 			mats.append(made[1])
 			pms.append(made[2])
-		_emitters.append({"root": root, "parts": parts, "mats": mats, "pms": pms, "radius": float(simulation.get_wheel_radius(vehicle_name, i))})
+		_emitters.append({"root": root, "parts": parts, "mats": mats, "pms": pms, "radius": float(simulation.get_wheel_radius(vehicle_name, i)), "inited": [false, false, false, false]})
 
 func _find_sun() -> void:
 	_sun = null
@@ -172,8 +178,8 @@ func _process(delta: float) -> void:
 	var v: Node3D = visuals.get_vehicle_visual() if visuals.has_method("get_vehicle_visual") else null
 	if v == null or not v.model_loaded():
 		return
-	if v != _visual:
-		_bind(v)
+	if v != _visual or _emitters.size() != v.get_wheel_entries().size():
+		_bind(v) # also when the wheel entries appear after the model (they were empty at first bind)
 	if not enabled:
 		for e in _emitters:
 			for p in e["parts"]:
@@ -214,7 +220,8 @@ func _apply(em: Dictionary, k: int, c: Dictionary, vel: Vector3, fwd: Vector3, l
 		return
 	var pm: ParticleProcessMaterial = em["pms"][k]
 	var mat: ShaderMaterial = em["mats"][k]
-	if not _inited[k]:
+	var inited: Array = em["inited"]
+	if not inited[k]:
 		p.lifetime = float(c["lifetime_s"])
 		var curve := Curve.new()
 		curve.min_value = 0.0
@@ -224,7 +231,7 @@ func _apply(em: Dictionary, k: int, c: Dictionary, vel: Vector3, fwd: Vector3, l
 		var ct := CurveTexture.new()
 		ct.curve = curve
 		pm.scale_curve = ct
-		_inited[k] = true
+		inited[k] = true
 	var el := deg_to_rad(float(c["elevation_deg"]))
 	var back := -fwd.normalized()
 	var rel := (back * cos(el) + up.normalized() * sin(el)) * float(c["exit_speed_mps"])
@@ -249,6 +256,21 @@ func _apply(em: Dictionary, k: int, c: Dictionary, vel: Vector3, fwd: Vector3, l
 	mat.set_shader_parameter("light_color", Vector3(_light.r, _light.g, _light.b))
 	p.amount_ratio = frac
 	p.emitting = true
+
+func debug_state() -> String:
+	var out := PackedStringArray()
+	out.append("emitters=%d density=%.2f enabled=%s dump=%d" % [_emitters.size(), density, str(enabled), last_dump.size()])
+	if last_dump.size() > 2:
+		var c2: Dictionary = last_dump[2]["channels"][0]
+		out.append("w2water ratio=%.2f rate=%.1f life=%.2f pool=%d" % [float(c2["ratio"]), float(c2["rate_per_s"]), float(c2["lifetime_s"]), int(c2["pool"])])
+	for i in range(_emitters.size()):
+		var e: Dictionary = _emitters[i]
+		for k in range(4):
+			var p: GPUParticles3D = e["parts"][k]
+			if p.emitting:
+				var pm: ParticleProcessMaterial = e["pms"][k]
+				out.append("w%d/%s amount=%d ratio=%.2f life=%.2f pos=%s dir=%s v=%.1f sc=%.2f" % [i, MATERIALS[k], p.amount, p.amount_ratio, p.lifetime, str(p.global_position), str(pm.direction), pm.initial_velocity_max, pm.scale_max])
+	return " | ".join(out)
 
 func stats() -> Dictionary:
 	return {"avg_ms": float(frame_total_us) / 1000.0 / maxf(float(frames), 1.0), "frames": frames}

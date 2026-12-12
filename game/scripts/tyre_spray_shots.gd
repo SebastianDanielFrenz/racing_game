@@ -118,6 +118,7 @@ func _case(c: Array) -> void:
 		parts.append("w%d%s[%s]" % [wi, "R" if d[wi]["rear"] else "F", " ".join(PackedStringArray([
 			"water %.0f/s" % float(ch[0]["rate_per_s"]), "mist %.0f/s" % float(ch[1]["rate_per_s"]), "snow %.0f/s" % float(ch[2]["rate_per_s"]), "dust %.0f/s" % float(ch[3]["rate_per_s"])]))])
 	print("RG_SPRAY %s v=%.1f %s" % [String(c[0]), float(sim.get_body_speed_mps("chassis")), " ".join(parts)])
+	print("RG_SPRAY STATE %s" % spray.debug_state())
 	await _shot(String(c[0]))
 	_cam_off()
 	sim.set_tyre_spray_override(-1.0, -1.0)

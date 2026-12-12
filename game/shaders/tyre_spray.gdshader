@@ -52,13 +52,13 @@ void fragment() {
 		discard;
 	}
 	float n = texture(noise_tex, qr * 0.5 + vec2(v_seed, fract(v_seed * 7.0))).r;
-	float shape = smoothstep(1.0, 0.15, r + (n - 0.5) * edge_noise * 1.4);
+	float shape = smoothstep(1.0, 0.15, r + (n - 0.5) * edge_noise * 1.4) * (1.0 - smoothstep(0.65, 1.0, r)); // never a hard disc edge
 	float depth = textureLod(depth_tex, SCREEN_UV, 0.0).r;
 	vec4 ndc = vec4(SCREEN_UV * 2.0 - 1.0, depth, 1.0);
 	vec4 scene = INV_PROJECTION_MATRIX * ndc;
 	float gap = VERTEX.z - scene.z / scene.w;
 	float soft = clamp(gap / soft_m, 0.0, 1.0);
-	float life = smoothstep(0.0, fade_in, v_phase) * (1.0 - smoothstep(fade_out, 1.0, v_phase));
+	float life = 1.0; // the fade in/out is the process material's colour ramp
 	float shade = 1.0 - core_shade * (1.0 - r) * (0.5 + 0.5 * n);
 	ALBEDO = v_col.rgb * light_color * shade;
 	ALPHA = clamp(v_col.a * shape * soft * life, 0.0, 1.0);
