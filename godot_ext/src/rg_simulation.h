@@ -21,6 +21,7 @@
 #include "rg/smoke_collision.h"
 #include "rg/telemetry_model.h"
 #include "rg/tyre_smoke.h"
+#include "rg/tyre_spray.h"
 #include "rg/world_config.h"
 #include "rg/world_terrain.h"
 #include "rg/weather_cheat.h"
@@ -382,6 +383,15 @@ public:
     // rgba (PackedByteArray)}; the renderer only uploads them. get_tyre_smoke_cost() reports the sim-thread cost.
     // set_tyre_smoke_wetness feeds the law's rain suppression. sync_tyre_smoke_world() keeps the building footprints
     // loaded around the car so the static SDF has them (flat world: no-op).
+    // Tyre spray (rg/tyre_spray.h): load_tyre_spray(data/world/tyre_spray.json) -> "" or the error; get_tyre_spray_config() ->
+    // {scene_particle_budget, pools [water, mist, snow, dust]}; update_tyre_spray(dt) -> one Dictionary per wheel
+    // {rear, surface, channels: [4 x {name, amount, rate_per_s, ratio, size_m, size_end_m, exit_speed_mps, elevation_deg,
+    // spread_deg, side, lifetime_s, opacity, gravity_scale, drag_per_s, rgb, pool}]} (empty without a vehicle or config).
+    godot::String load_tyre_spray(const godot::String& path);
+    godot::Dictionary get_tyre_spray_config() const;
+    godot::Array update_tyre_spray(double dt_s);
+    // Shots / tests only: replace the water film and the snow depth under every wheel (negative = off, the physics values).
+    void set_tyre_spray_override(double water_film_mm, double snow_depth_mm);
     godot::Array get_tyre_smoke_grids();
     godot::Dictionary get_tyre_smoke_cost() const;
     void set_tyre_smoke_wetness(double wetness);
@@ -517,6 +527,11 @@ private:
     std::optional<rg::TyreSmokeConfig> tyre_smoke_cfg_;
     rg::Session::WeatherCheatCarry cheat_carry_; // the player's weather cheat, handed from one Session to the next (Change car)
     std::vector<rg::TyreSmokeWheel> tyre_smoke_wheels_;
+    std::optional<rg::TyreSprayConfig> tyre_spray_cfg_;
+    std::vector<rg::TyreSprayWheel> tyre_spray_wheels_;
+    std::vector<bool> tyre_spray_rear_;
+    double tyre_spray_override_water_mm_ = -1.0, tyre_spray_override_snow_mm_ = -1.0;
+    const void* tyre_spray_owner_ = nullptr;
     const void* tyre_smoke_owner_ = nullptr;
     std::string tyre_smoke_path_; // re-applied to every new Session (load_tyre_smoke runs before the world loads)
     std::unique_ptr<rg::BuildingsStaticSource> smoke_buildings_source_; // wraps cinematic_obstacles_ for the smoke SDF

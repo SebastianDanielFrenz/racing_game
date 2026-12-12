@@ -119,6 +119,7 @@ var _weather_widget: CanvasLayer # weather_widget.gd (top right)
 var _radio: Node # radio_player.gd (in-car radio; rg::Radio through RgRadio, docs/radio_plan.md)
 var _telemetry: CanvasLayer # telemetry_overlay.gd (RACE-13; off by default, drawn from RgSimulation.get_telemetry)
 var _tyre_smoke: Node3D        # tyre_smoke.gd (RACE-17)
+var _tyre_spray: Node3D        # tyre_spray.gd (water / snow / dust kicked up by the tyres)
 var _weather_fx: Node3D          # weather_fx.gd (wet look, rain / snow)
 var _overlay: Node
 var _visuals: Node
@@ -574,6 +575,14 @@ func _add_sun_and_sky() -> void:
 			_tyre_smoke.weather_fx = _weather_fx
 			_tyre_smoke.vehicle_name = VEHICLE_NAME
 			add_child(_tyre_smoke)
+		# Tyre spray (tyre_spray.gd, rg/tyre_spray.h): the rule is core data, this node applies it to GPU particles.
+		if _simulation.has_method("load_tyre_spray"):
+			_tyre_spray = load("res://scripts/tyre_spray.gd").new()
+			_tyre_spray.name = "TyreSpray"
+			_tyre_spray.simulation = _simulation
+			_tyre_spray.main = self
+			_tyre_spray.vehicle_name = VEHICLE_NAME
+			add_child(_tyre_spray)
 
 func get_sky_controller() -> Node:
 	return _sky
@@ -870,6 +879,17 @@ func _build_scene(user_args: PackedStringArray) -> void:
 		if only_index >= 0 and only_index + 1 < user_args.size():
 			smoke_shots.only = user_args[only_index + 1].split(",")
 		add_child(smoke_shots)
+	var spray_shots_index := user_args.find("--tyre-spray-shots")
+	if spray_shots_index >= 0 and spray_shots_index + 1 < user_args.size():
+		var spray_shots := Node.new()
+		spray_shots.name = "TyreSprayShots"
+		spray_shots.set_script(load("res://scripts/tyre_spray_shots.gd"))
+		spray_shots.main = self
+		spray_shots.out_dir = user_args[spray_shots_index + 1]
+		var spray_only_index := user_args.find("--tyre-spray-shots-only")
+		if spray_only_index >= 0 and spray_only_index + 1 < user_args.size():
+			spray_shots.only = user_args[spray_only_index + 1].split(",")
+		add_child(spray_shots)
 	var telemetry_shots_index := user_args.find("--telemetry-shots")
 	if telemetry_shots_index >= 0 and telemetry_shots_index + 1 < user_args.size():
 		var telemetry_shots := Node.new()
@@ -2854,6 +2874,8 @@ func _apply_setting(key: String) -> void:
 		"graphics.smoke_density":
 			if _tyre_smoke != null:
 				_tyre_smoke.density = float(value)
+			if _tyre_spray != null:
+				_tyre_spray.density = float(value)
 		"difficulty.tyre_wear", "difficulty.tyre_wear_multiplier", "difficulty.tyre_wear_visual_scale", "difficulty.tyre_wear_zones":
 			# Read when the next world loads (the physics World is built with it).
 			_apply_tyre_wear_settings()

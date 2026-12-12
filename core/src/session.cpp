@@ -2589,6 +2589,18 @@ WeatherSnapshot Session::capture_weather() const {
             if (sc.snow_mm > 0 && sc.snow_density_kg_m3 > 0) w.wheel_snow_depth_mm = sc.snow_mm * 1000.0 / sc.snow_density_kg_m3;
         }
     }
+    if (have_vehicle_ && e->has_surfaces) {
+        const int n = std::min<int>(world_->vehicle_wheel_count(vehicle_id_), kMaxConditionWheels);
+        for (int i = 0; i < n; ++i) {
+            const ps::SurfaceId id = world_->wheel_telemetry(vehicle_id_, i).surface;
+            if (id == ps::kInvalidSurfaceId || static_cast<std::int32_t>(id) >= e->surface_count) continue;
+            const auto& sc = e->surfaces[id];
+            WheelSurfaceCondition& wc = w.wheel_conditions[static_cast<std::size_t>(i)];
+            wc.water_mm = sc.water_mm;
+            wc.ice_mm = sc.ice_mm;
+            if (sc.snow_mm > 0 && sc.snow_density_kg_m3 > 0) wc.snow_depth_mm = sc.snow_mm * 1000.0 / sc.snow_density_kg_m3;
+        }
+    }
     return w;
 }
 

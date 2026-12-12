@@ -8,6 +8,9 @@ shader_type spatial;
 //   - short self-shadow march toward the sun through the same density;
 //   - stops at opaque scene geometry using the depth texture;
 //   - fewer steps for a far grid (steps near/far from the JSON);
+//   - S3 look: a second, finer noise octave eats the THIN parts of the cloud into wisps while the dense core stays solid
+//     (wisp_strength), the sun term is a 3-octave multiple-scattering sum (Wrenninge) so a deep cloud is not black in its
+//     core, and the sky ambient is brighter on top than underneath;
 //   - works on Mobile, Forward+ and in stereo (CAMERA_POSITION_WORLD and the depth reconstruction are per eye).
 // S2e: depth_test_disabled + only the BACK faces of the box are shaded. With the depth test on, the box's far faces below the
 // road (and behind the car) fail it, so a camera inside or near the cloud lost every ray that leaves the box through a face
@@ -44,6 +47,9 @@ uniform float noise_scale = 0.12;      // noise cells per metre
 uniform float noise_strength = 0.45;   // density x (1 +/- strength)
 uniform float noise_wind = 0.15;       // pattern advection per m/s of wind (texture units / s)
 uniform float noise_rise = 0.06;       // vertical pattern drift (texture units / s)
+uniform float detail_scale = 0.37;     // second octave: noise cells per metre
+uniform float wisp_strength = 0.8;     // how much the detail octave erodes thin smoke (0 = off)
+uniform float ms_gain = 1.0;           // multiple scattering: weight of the 2nd/3rd octave (0 = single scattering only)
 uniform float time_s = 0.0;
 uniform vec3 wind_world = vec3(0.0);
 
@@ -125,12 +131,20 @@ void fragment() {
 		vec3 nuv = p_world * noise_scale + wind_world * (noise_wind * time_s) + vec3(0.0, noise_rise * time_s, 0.0);
 		float n = texture(noise_tex, nuv).r;
 		density *= mix(1.0 - noise_strength, 1.0 + noise_strength, n);
+		// Detail octave, advected faster and the other way round so the billows slide over each other; thin smoke (low
+		// density) is eaten by its low values into wisps, a dense core (dn -> 1) is untouched.
+		vec3 nuv2 = p_world * detail_scale - wind_world * (noise_wind * 1.7 * time_s) + vec3(0.37, noise_rise * 2.3 * time_s, 0.11);
+		float n2 = texture(noise_tex, nuv2).g;
+		float dn = clamp(density / max(density_full, 1e-5) * 0.8, 0.0, 1.0);
+		float wisp = smoothstep(0.36, 0.64, mix(n2, 1.0, dn * dn * dn));
+		density *= mix(1.0, wisp * 1.7, wisp_strength);
 		if (density > 0.002) {
 			vec3 tint = s.rgb;
-			vec3 light = max(ambient_color, vec3(ambient_min));
+			float up_t = clamp(cell.z / max(grid_dims.z, 1.0), 0.0, 1.0);
+			vec3 light = max(ambient_color, vec3(ambient_min)) * mix(0.78, 1.08, up_t);
 			if (sun_energy > 0.0) {
-				// Short shadow march toward the sun: the smoke shadows itself.
-				float shadow = 1.0;
+				// Short shadow march toward the sun: the smoke shadows itself (optical depth, then 3 scattering octaves).
+				float od = 0.0;
 				vec3 lp = pos;
 				for (int j = 0; j < 32; j++) {
 					if (j >= shadow_steps) {
@@ -142,11 +156,21 @@ void fragment() {
 						break;
 					}
 					float la = texture(density_tex, (lcell + 0.5) / grid_dims).a;
-					float ld = la * la * density_full * density_scale;
-					shadow *= exp(-sigma_per_m * ld * ds);
+					od += sigma_per_m * la * la * density_full * density_scale * ds;
 				}
-				float phase = hg_phase(dot(-rd, sun_dir), g_forward) * 4.0 * 3.14159265;
-				light += sun_color * (sun_energy * mix(phase, 1.0, sun_iso) * shadow);
+				float cos_t = dot(-rd, sun_dir);
+				float sun_term = 0.0;
+				float a = 1.0;
+				float b = 1.0;
+				float c = 1.0;
+				for (int o = 0; o < 3; o++) {
+					float ph = hg_phase(cos_t, g_forward * c) * 4.0 * 3.14159265;
+					sun_term += a * exp(-od * b) * mix(ph, 1.0, sun_iso);
+					a *= 0.5 * ms_gain;
+					b *= 0.5;
+					c *= 0.5;
+				}
+				light += sun_color * (sun_energy * sun_term);
 			}
 			float ext = exp(-sigma_per_m * density * step_len);
 			scattered += transmittance * tint * light * (1.0 - ext) * light_gain;

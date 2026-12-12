@@ -110,6 +110,9 @@ func _set_look_uniforms(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("noise_strength", float(cfg.get("grid_noise_strength", 0.45)))
 	mat.set_shader_parameter("noise_wind", float(cfg.get("grid_noise_wind", 0.15)))
 	mat.set_shader_parameter("noise_rise", float(cfg.get("grid_noise_rise_per_s", 0.06)))
+	mat.set_shader_parameter("detail_scale", float(cfg.get("grid_detail_scale", 0.37)))
+	mat.set_shader_parameter("wisp_strength", float(cfg.get("grid_wisp_strength", 0.0)))
+	mat.set_shader_parameter("ms_gain", float(cfg.get("light_multi_scatter", 0.0)))
 
 # The body's bounding box in the model's axes (wheels, suspension and steering nodes left out) -> the cabin box the rain and
 # snow shaders cull against (the smoke grids have their own cabin guard in core).
