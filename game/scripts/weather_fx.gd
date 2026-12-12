@@ -18,6 +18,8 @@ var _snow: GPUParticles3D
 var _cfg: Dictionary = {}
 var _ok := false
 var _last_origin := Vector3.ZERO
+var _snow_look := PackedFloat32Array()
+const SNOW_LOOK_RESPONSE_S := 2.0
 
 func _ready() -> void:
 	process_priority = 50
@@ -28,6 +30,12 @@ func _ready() -> void:
 	if err != "":
 		push_warning("weather_fx: " + err)
 		return
+	if simulation.has_method("load_snow_look"):
+		var serr: String = simulation.load_snow_look(SurfaceMaterials.data_dir().path_join("world/snow_look.json"))
+		if serr != "":
+			push_warning("weather_fx: " + serr)
+		else:
+			SurfaceMaterials.set_snow_look_static(simulation.get_snow_look_static())
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
 	_cfg = parsed.get("particles", {}) if parsed is Dictionary else {}
 	_rain = _make_particles(false)
@@ -96,6 +104,16 @@ func _process(delta: float) -> void:
 	wet_look = simulation.get_wet_look(delta)
 	SurfaceMaterials.set_wet(float(wet_look.get("wetness", 0.0)), float(wet_look.get("puddles", 0.0)), float(wet_look.get("snow", 0.0)))
 	SurfaceMaterials.set_tier_snow(wet_look.get("tier_snow", PackedFloat32Array()))
+	# Snow look: smoothed with the wet look's time constant (the film under wheel 0 jumps when it leaves the ground).
+	var target: PackedFloat32Array = wet_look.get("snow_look", PackedFloat32Array())
+	if target.size() > 0:
+		if _snow_look.size() != target.size():
+			_snow_look = target.duplicate()
+		else:
+			var a := 1.0 - exp(-delta / SNOW_LOOK_RESPONSE_S)
+			for i in target.size():
+				_snow_look[i] += (target[i] - _snow_look[i]) * a
+		SurfaceMaterials.set_snow_look(_snow_look)
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null:
 		return
