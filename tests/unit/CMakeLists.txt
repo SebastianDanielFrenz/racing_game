@@ -135,6 +135,7 @@ add_executable(rg_unit_tests
   test_road_ahead.cpp
   test_camera_math.cpp
   test_camera_motion.cpp
+  test_vehicle_display.cpp
   test_tyre_sound.cpp
   test_wind_noise.cpp
   test_cabin_acoustics.cpp

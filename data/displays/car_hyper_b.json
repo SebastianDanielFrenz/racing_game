@@ -1,0 +1,56 @@
+{
+  "format": "rg.vehicle_display/1",
+  "source": "Hypercar B cabin screens (rg/vehicle_display.h). The file name is the model's stem; nodes are the two display quads of car_hyper_b.glb (0.28 x 0.058 m and 0.28 x 0.117 m, size_px keeps those aspects). Value ids are '<group>.<key>' of what RgSimulation publishes: powertrain = get_vehicle_powertrain, nitrous = get_vehicle_nitrous, thermal = get_vehicle_thermal, weather = get_weather_state, wheel.<name> = the per-wheel getters. Bar ranges and warning limits are display choices [AS], not physics limits.",
+  "displays": [
+    {"id": "cluster", "node": "instrument_cluster_display", "content": "cluster", "size_px": [1024, 212]},
+    {
+      "id": "centre", "node": "infotainment_display", "content": "pages", "size_px": [1024, 428], "touch": true,
+      "layout": {"menu_height": 0.17, "rows": 6, "scroll_width": 0.09},
+      "start_page": "power",
+      "pages": [
+        {"id": "power", "title": "Power", "kind": "stats", "sections": [
+          {"title": "Engine", "rows": [
+            {"label": "Power", "value": "powertrain.drive_power_kw", "unit": "kW", "decimals": 0, "bar": [0, 1000]},
+            {"label": "Engine speed", "value": "powertrain.rpm", "unit": "rpm", "decimals": 0, "bar": [0, 8000]},
+            {"label": "Boost", "value": "powertrain.boost_bar", "unit": "bar", "decimals": 2, "bar": [0, 2]},
+            {"label": "Fuel flow", "value": "powertrain.fuel_flow_g_s", "unit": "g/s", "decimals": 1},
+            {"label": "Fuel", "value": "powertrain.fuel_mass_kg", "unit": "kg", "decimals": 1, "warn_below": 8, "critical_below": 3}
+          ]},
+          {"title": "Nitrous", "when": "nitrous.present", "rows": [
+            {"label": "State", "text": "nitrous.state"},
+            {"label": "Bottle", "value": "nitrous.bottle_kg", "unit": "kg", "decimals": 2, "warn_below": 1.0, "critical_below": 0.2},
+            {"label": "Bottle pressure", "value": "nitrous.bottle_bar", "unit": "bar", "decimals": 1},
+            {"label": "Flow", "value": "nitrous.flow_g_s", "unit": "g/s", "decimals": 0},
+            {"label": "Charge air", "value": "nitrous.charge_temperature_k", "offset": -273.15, "unit": "C", "decimals": 0}
+          ]}
+        ]},
+        {"id": "temps", "title": "Temps", "kind": "stats", "sections": [
+          {"title": "Engine", "when": "thermal.present", "rows": [
+            {"label": "Coolant", "value": "thermal.coolant_c", "unit": "C", "decimals": 0, "bar": [40, 130], "warn_above": 110, "critical_above": 120},
+            {"label": "Oil", "value": "thermal.oil_c", "unit": "C", "decimals": 0, "bar": [40, 160], "warn_above": 135, "critical_above": 150},
+            {"label": "Fan", "text": "thermal.fan"}
+          ]},
+          {"title": "Outside", "rows": [
+            {"label": "Air", "value": "weather.air_temp_c", "unit": "C", "decimals": 1},
+            {"label": "Road", "text": "wheel.FL.surface"}
+          ]}
+        ]},
+        {"id": "tyres", "title": "Tyres", "kind": "stats", "sections": [
+          {"title": "Wheel load", "rows": [
+            {"label": "Front left", "value": "wheel.FL.load_n", "scale": 0.001, "unit": "kN", "decimals": 2, "bar": [0, 12]},
+            {"label": "Front right", "value": "wheel.FR.load_n", "scale": 0.001, "unit": "kN", "decimals": 2, "bar": [0, 12]},
+            {"label": "Rear left", "value": "wheel.RL.load_n", "scale": 0.001, "unit": "kN", "decimals": 2, "bar": [0, 12]},
+            {"label": "Rear right", "value": "wheel.RR.load_n", "scale": 0.001, "unit": "kN", "decimals": 2, "bar": [0, 12]}
+          ]},
+          {"title": "Slip", "rows": [
+            {"label": "Front left", "value": "wheel.FL.slip_ratio", "scale": 100, "unit": "%", "decimals": 0, "warn_above": 15, "warn_below": -15},
+            {"label": "Front right", "value": "wheel.FR.slip_ratio", "scale": 100, "unit": "%", "decimals": 0, "warn_above": 15, "warn_below": -15},
+            {"label": "Rear left", "value": "wheel.RL.slip_ratio", "scale": 100, "unit": "%", "decimals": 0, "warn_above": 15, "warn_below": -15},
+            {"label": "Rear right", "value": "wheel.RR.slip_ratio", "scale": 100, "unit": "%", "decimals": 0, "warn_above": 15, "warn_below": -15}
+          ]}
+        ]},
+        {"id": "service", "title": "Service", "kind": "maintenance", "empty_text": "No service data for this car"}
+      ]
+    }
+  ]
+}

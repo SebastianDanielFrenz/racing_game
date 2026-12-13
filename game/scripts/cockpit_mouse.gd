@@ -130,6 +130,10 @@ func _allowed(camera: Camera3D) -> bool:
 		return false
 	return true
 
+# The same rules for another pointer target in the cabin (vehicle_displays.gd: the touch screens).
+func pointer_allowed(camera: Camera3D) -> bool:
+	return _allowed(camera)
+
 # `at` as InputEvent.position / Viewport.get_mouse_position report it. Under the UI scale (content_scale_factor 1.5)
 # that is the same space Camera3D.unproject_position / project_ray_* use - measured with the real cursor on a drawn
 # button, get_mouse_position() == unproject_position(button). Do not scale it: x1.5 put every pick off the drawn

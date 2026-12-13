@@ -50,6 +50,7 @@ var _wheel_nodes: Array = []
 var _model_root: Node3D
 var model_options: Array = [] # optional model parts switched on (model_options.gd), applied with the colours
 var hidden_nodes: Array = [] # model nodes the setup's removed (weight-reduction) parts hide, chosen by rg_core (strip_visual.h)
+var _displays: Node3D # vehicle_displays.gd, for a model with data/displays/<stem>.json
 var _cockpit: Node3D # cockpit_controls.gd, for a model with a <model>.cockpit.json next to it
 var _load_ok: bool = false
 var _steering_wheel: Node3D
@@ -74,6 +75,10 @@ func get_cockpit() -> Node3D:
 		_cockpit.set("vehicle_name", vehicle_name)
 		return _cockpit
 	return null
+
+# The cabin screens (vehicle_displays.gd) of a model with a display file, or null.
+func get_displays() -> Node:
+	return _displays if _displays != null and is_instance_valid(_displays) else null
 
 # The mouse adapter of the mounted common cockpit controls (cockpit_mouse.gd; car_hyper), or null.
 func get_cockpit_mouse() -> Node:
@@ -158,6 +163,19 @@ func _load_model() -> void:
 		cluster.set("simulation", simulation)
 		cluster.set("vehicle_name", vehicle_name)
 		_model_root.add_child(cluster)
+	# Cabin screens (data/displays/<model stem>.json, rg/vehicle_display.h): before the mesh merge, which keeps a mesh
+	# with a material override as its own instance.
+	var displays_script := load("res://scripts/vehicle_displays.gd")
+	if displays_script.has_displays(model_absolute_path):
+		_displays = Node3D.new()
+		_displays.name = "VehicleDisplays"
+		_displays.set_script(displays_script)
+		_displays.set("simulation", simulation)
+		_displays.set("vehicle_name", vehicle_name)
+		_model_root.add_child(_displays)
+		if not _displays.setup(_model_root, model_absolute_path):
+			_displays.queue_free()
+			_displays = null
 	var cockpit_json := model_absolute_path.get_basename() + ".cockpit.json"
 	if FileAccess.file_exists(cockpit_json):
 		_cockpit = Node3D.new()

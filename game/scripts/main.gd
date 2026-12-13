@@ -1987,6 +1987,7 @@ func _process_body(delta: float) -> void:
 		switch_world()
 	_telemetry_input(in_drive)
 	_radio_input(in_drive)
+	_display_input(in_drive)
 	for _i in range(_input_map.consume_log_marker()):
 		if in_drive and world_state == "running": _log_owner_mark()
 	if _input_map.consume_reset_car() > 0 and in_drive and world_state == "running":
@@ -2462,6 +2463,17 @@ func _configure_radio() -> void:
 		"station": int(_shell.get_setting("radio.station")),
 		"power": bool(_shell.get_setting("radio.power")),
 	})
+
+# Cabin screens (vehicle_displays.gd): the menu keys reach the driven car's screens while driving.
+func _display_input(in_drive: bool) -> void:
+	if _input_map == null:
+		return
+	var displays: Node = _visuals.get_displays() if _visuals != null and _visuals.has_method("get_displays") else null
+	for action in _input_map.DISPLAY_ACTIONS:
+		var presses: int = _input_map.consume_display(action)
+		if displays != null and in_drive and world_state == "running":
+			for _i in presses:
+				displays.handle_action(action)
 
 func _radio_input(in_drive: bool) -> void:
 	if _radio == null or _input_map == null:

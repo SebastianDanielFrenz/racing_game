@@ -130,7 +130,7 @@ float value(const Controls& c, const rg::ActionState& s, const std::string& acti
 TEST_CASE("controls: the shipped schema and default profiles load and are consistent", "[controls]") {
     Controls c = make_controls();
     CHECK(c.ready());
-    CHECK(c.schema().size() == 67); // +debug_text_toggle (owner 2026-12-11)
+    CHECK(c.schema().size() == 71); // +debug_text_toggle (owner 2026-12-11), +4 display_* (car screen menu, 2026-12-13)
     // sabotage: removing trailer_hook or trailer_spawn from data/controls/actions.json fails this count (and the frozen bindings below).
     // Every action has a label, every signed axis names both directions.
     for (const rg::ActionDef& a : c.schema().actions()) {
@@ -191,7 +191,7 @@ TEST_CASE("controls: the default profiles equal the bindings the game had before
         {"cam_move_y", "key:Q:-1, key:Ctrl:-1, key:E, key:Space"}, {"cam_fast", "key:Shift"},
         {"cam_look_x", "key:Left:-1, key:Right"}, {"cam_look_y", "key:Down:-1, key:Up"},
         {"jump", "key:Space"}, {"interact", "key:G"}, {"cycle_mode", "key:V"}, {"switch_world", "key:F8"}, {"reset_car", "key:R"}, {"log_marker", "key:Delete"}, {"telemetry_toggle", "key:F1"}, {"debug_text_toggle", "key:Kp 5"}, {"telemetry_prev_tab", "key:BracketLeft"}, {"telemetry_next_tab", "key:BracketRight"},
-        {"radio_power", "key:Period"}, {"radio_next_station", "key:Slash"}, {"radio_prev_station", "key:Semicolon"}, {"radio_auto", "key:Apostrophe"}, {"radio_skip", "key:Backslash"}, {"radio_volume_up", "key:Equal"}, {"radio_volume_down", "key:Minus"}, // radio: no pad default, every pad button is taken
+        {"radio_power", "key:Period"}, {"radio_next_station", "key:Slash"}, {"radio_prev_station", "key:Semicolon"}, {"radio_auto", "key:Apostrophe"}, {"radio_skip", "key:Backslash"}, {"radio_volume_up", "key:Equal"}, {"radio_volume_down", "key:Minus"}, {"display_next", "key:Kp 6"}, {"display_previous", "key:Kp 4"}, {"display_select", "key:Kp 2"}, {"display_back", "key:Kp 8"}, // radio: no pad default, every pad button is taken
         {"menu_confirm", "key:Enter, key:Kp Enter, key:Space"}, {"menu_back", "key:Escape"},
     };
     for (const auto& [action, expected] : keyboard) {
