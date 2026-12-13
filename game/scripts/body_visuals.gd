@@ -126,6 +126,10 @@ func get_cockpit() -> Node3D:
 func get_cockpit_mouse() -> Node:
 	return _vehicle_visual.get_cockpit_mouse() if _vehicle_visual != null else null
 
+# The cabin screens of the shown car (vehicle_displays.gd), or null.
+func get_displays() -> Node:
+	return _vehicle_visual.get_displays() if _vehicle_visual != null and _vehicle_visual.has_method("get_displays") else null
+
 # R6: the garage's car for the next world (a different model, colours from its setup).
 # The same car again only re-binds; a different one replaces the visual.
 # `model_options`: the optional model parts the setup switches on (e.g. "roof", model_options.gd).

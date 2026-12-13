@@ -20,6 +20,7 @@ add_library(rg_godot SHARED
   src/rg_garage_browser.cpp
   src/rg_camera_math.cpp
   src/rg_camera_motion.cpp
+  src/rg_vehicle_display.cpp
   src/rg_radio.cpp
   src/rg_opus_decoder.cpp
   src/rg_loudness.cpp

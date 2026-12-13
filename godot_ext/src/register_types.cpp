@@ -11,6 +11,7 @@
 #include "rg_cockpit.h"
 #include "rg_camera_math.h"
 #include "rg_camera_motion.h"
+#include "rg_vehicle_display.h"
 #include "rg_radio.h"
 #include "rg_opus_decoder.h"
 #include "rg_loudness.h"
@@ -62,6 +63,7 @@ void initialize_rg_godot_module(ModuleInitializationLevel p_level) {
     ClassDB::register_class<rg_godot::RgGarage>();
     ClassDB::register_class<rg_godot::RgCameraMath>();
     ClassDB::register_class<rg_godot::RgCameraMotion>();
+    ClassDB::register_class<rg_godot::RgVehicleDisplay>();
     ClassDB::register_class<rg_godot::RgRadio>();
     ClassDB::register_class<rg_godot::RgOpusDecoder>();
     ClassDB::register_class<rg_godot::RgLoudness>();

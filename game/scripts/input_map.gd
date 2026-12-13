@@ -102,6 +102,9 @@ var _debug_text_toggle_count := 0
 # In-car radio edge presses since the last consume_radio(): action id -> count.
 const RADIO_ACTIONS := ["radio_power", "radio_next_station", "radio_prev_station", "radio_auto", "radio_skip", "radio_volume_up", "radio_volume_down"]
 var _radio_counts := {}
+# Cabin screen menu presses (rg/vehicle_display.h) since the last consume_display(): action id -> count.
+const DISPLAY_ACTIONS := ["display_next", "display_previous", "display_select", "display_back"]
+var _display_counts := {}
 var _telemetry_tab_steps := 0 # +1 per next-tab press, -1 per previous-tab press
 
 # Raw input collected between two polls by _input.
@@ -352,6 +355,7 @@ func _clear_edges() -> void:
 	_telemetry_toggle_count = 0
 	_debug_text_toggle_count = 0
 	_radio_counts.clear()
+	_display_counts.clear()
 	_telemetry_tab_steps = 0
 	_shift_up_count = 0
 	_shift_down_count = 0
@@ -438,6 +442,9 @@ func poll() -> void:
 	for radio_action in RADIO_ACTIONS:
 		if _edge(radio_action, held.call(radio_action)):
 			_radio_counts[radio_action] = int(_radio_counts.get(radio_action, 0)) + 1
+	for display_action in DISPLAY_ACTIONS:
+		if _edge(display_action, held.call(display_action)):
+			_display_counts[display_action] = int(_display_counts.get(display_action, 0)) + 1
 	if _edge("telemetry_next_tab", held.call("telemetry_next_tab")):
 		_telemetry_tab_steps += 1
 	if _edge("telemetry_prev_tab", held.call("telemetry_prev_tab")):
@@ -660,6 +667,12 @@ func consume_telemetry_toggle() -> int:
 func consume_radio(action: String) -> int:
 	var count := int(_radio_counts.get(action, 0))
 	_radio_counts.erase(action)
+	return count
+
+# Cabin screen: the presses of one menu action since the last call (consumed every frame, like the radio's).
+func consume_display(action: String) -> int:
+	var count := int(_display_counts.get(action, 0))
+	_display_counts.erase(action)
 	return count
 
 func consume_telemetry_tab_steps() -> int:
